@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import native_caller, native_hook_render
+from codex_plugin_scanner.guard.native_hook_availability import native_worker_dispatch
 
 _SHELL = {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "pytest -q"}}
 _PROBE = {**_SHELL, "cursor_route_probe": True}
@@ -27,16 +28,17 @@ def _respond(
     binding: Callable[[], Mapping[str, object] | None] = _unexpected_binding,
     deadline: float | None = None,
 ) -> dict[str, object] | None:
-    return native_hook_render.native_early_response(
-        "cursor",
-        "cursor",
+    return native_worker_dispatch(
         dict(payload),
+        default="cursor",
+        harness="cursor",
+        event=None,
         guard_home=root / "guard",
         home_dir=root,
         workspace=root / "work",
         binding=binding,
         deadline=deadline,
-    )
+    ).get("response")
 
 
 @pytest.fixture

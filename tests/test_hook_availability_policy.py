@@ -94,7 +94,7 @@ def _dispatch_metadata(harness, **fields):
 
 
 def _dispatch_reply(harness, event, route):
-    return {"worker_dispatch": {"harness": harness, "event": event, "route": route, "call": "review", "claim": True}}
+    return {"harness": harness, "event": event, "route": route, "call": "review", "claim": True}
 
 
 @pytest.mark.parametrize(
@@ -106,20 +106,23 @@ def test_worker_event_route_projects_only_routing_metadata(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
-    def project(request, *, guard_home, deadline):
+    def project(_driver, limit, frame, _respond, **_transport):
+        request = frame["library"]
         assert request == {
             "event": "copilotPermissionRequest",
             "worker_dispatch": _dispatch_metadata("copilot", tool_name="Read"),
         }
-        assert guard_home == tmp_path
-        assert deadline == 123.0
+        assert limit == 123.1
         if route is None:
             return {"event_name": "PermissionRequest"}
         return _dispatch_reply("copilot", event, route)
 
-    monkeypatch.setattr(policy, "_native_availability", project)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", project)
     plan = policy.native_worker_dispatch(
-        {
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={
             "event": "copilotPermissionRequest",
             "tool_name": "Read",
             "tool_input": {"path": "sample.txt"},
@@ -145,7 +148,8 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
-    def project(request, **_transport):
+    def project(_driver, _limit, frame, _respond, **_transport):
+        request = frame["library"]
         if forwarded is None:
             assert request == {
                 "hook_event_name": "PostToolUse",
@@ -155,9 +159,12 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
         assert request["worker_dispatch"] == _dispatch_metadata("claude-code", tool_name=forwarded)
         return _dispatch_reply("claude-code", "PostToolUse", "claude_question")
 
-    monkeypatch.setattr(policy, "_native_availability", project)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", project)
     plan = policy.native_worker_dispatch(
-        {"hook_event_name": "PostToolUse", "tool_name": tool_name},
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={"hook_event_name": "PostToolUse", "tool_name": tool_name},
         default="claude-code",
         harness="claude-code",
         event=None,
@@ -182,19 +189,23 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
         lambda *_args, **_kwargs: {"event_name": "PermissionRequest"},
     )
 
-    def standalone(request, *, deadline):
+    def standalone(_driver, limit, frame, _respond, **_transport):
+        request = frame["library"]
         assert request == {
             "event": "copilotPermissionRequest",
             "worker_dispatch": _dispatch_metadata("copilot"),
         }
-        assert deadline == 123.0
+        assert limit == 123.1
         if standalone_route is None:
             return {"event_name": "PermissionRequest"}
         return _dispatch_reply("copilot", "copilotPermissionRequest", standalone_route)
 
-    monkeypatch.setattr(policy, "_runtime_availability", standalone)
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", standalone)
     plan = policy.native_worker_dispatch(
-        {"event": "copilotPermissionRequest"},
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={"event": "copilotPermissionRequest"},
         default="copilot",
         harness="copilot",
         event=None,

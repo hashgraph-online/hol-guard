@@ -285,6 +285,9 @@ def test_installed_hook_observations_match_real_current_and_previous_push(tmp_pa
             harness="omp",
             event=None,
             guard_home=route_home,
+            home_dir=tmp_path,
+            workspace=None,
+            binding=lambda: None,
             deadline=time.monotonic() + 15,
         )
         assert (route["event"], route["route"], route.get("response")) == ("PreToolUse", "hook_review", None)

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import logging
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 from typing import Any, TypedDict
 
+_LOGGER = logging.getLogger(__name__)
 _DISPATCH = "worker_dispatch"
 _RUNTIME_HARNESS_QUERY = "runtime_harness_query"
 _RUNTIME_HARNESS_VALUES = "runtime_harness_values"
@@ -81,10 +83,10 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
 
     request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
     cache_key = None
-    for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES):
+    for key in (_RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES):
         if key in payload:
             request[key] = payload[key]
-    if not any(key in request for key in (_DISPATCH, _RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
+    if not any(key in request for key in (_RUNTIME_HARNESS_QUERY, _RUNTIME_HARNESS_VALUES)):
         cache_key = tuple((key, value) for key, value in request.items() if isinstance(value, str))
         with _RUNTIME_AVAILABILITY_LOCK:
             cached = _RUNTIME_AVAILABILITY_CACHE.get(cache_key)
@@ -93,8 +95,6 @@ def _runtime_availability(payload: Mapping[str, object], *, deadline: float | No
     # Event-only binaries silently ignore both harness overrides and worker
     # routes. Require the verified routing helper for every non-event query.
     route_features = (offline_availability()["worker_route_feature"],) if cache_key is None else ()
-    if _DISPATCH in request:
-        route_features = ("hook-worker-dispatch-v1",)
     answer = runtime_answer(
         _OUTAGE["facts_feature"],
         _OUTAGE["facts_command"],
@@ -123,17 +123,11 @@ def _native_availability(
 
     if guard_home is not None:
         resident = native_hook_availability(payload, guard_home=guard_home, deadline=deadline)
-        if isinstance(resident, Mapping):
-            # Old residents can answer event queries without understanding
-            # dispatch. Only retry the read-only projection on that omission.
-            if _DISPATCH in payload:
-                if _DISPATCH in resident:
-                    return dict(resident)
-            elif (
-                not (_RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload)
-                or "runtime_harness" in resident
-            ):
-                return dict(resident)
+        if isinstance(resident, Mapping) and (
+            not (_RUNTIME_HARNESS_QUERY in payload or _RUNTIME_HARNESS_VALUES in payload)
+            or "runtime_harness" in resident
+        ):
+            return dict(resident)
     return _runtime_availability(payload, deadline=deadline)
 
 
@@ -230,8 +224,11 @@ def canonical_harness(harness: str) -> str:
 
 
 def native_worker_dispatch(
-    payload: Mapping[str, object],
+    payload: dict[str, object],
     *,
+    home_dir: Path,
+    workspace: Path | None,
+    binding: Callable[[], Mapping[str, object] | None],
     guard_home: Path,
     deadline: float | None,
     default: str,
@@ -260,9 +257,68 @@ def native_worker_dispatch(
     if harness is None and values:
         request[_RUNTIME_HARNESS_VALUES] = values
     request[_DISPATCH] = metadata
-    result = _native_availability(request, guard_home=guard_home, deadline=deadline)
-    plan = result.get(_DISPATCH) if result else None
-    if not isinstance(plan, dict) or type(plan.get("claim")) is not bool:
+    from .native_caller import contained_sink_command_prefix
+    from .native_hook_direct import _DRIVER, native_hook_direct
+    from .native_hook_edge import _capture_deadline
+    from .native_hook_render import native_render_cli
+    from .native_stdio import NestedExchange, driver_exchange
+
+    def direct(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
+        value = native_hook_direct(
+            harness=step["harness"],
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+            lifecycle_only=step["lifecycle_only"],
+            nested=nested,
+        )
+        return {"ok": True, "value": value}
+
+    def respond(step: dict[str, Any]) -> dict[str, object]:
+        nonlocal deadline
+        try:
+            if deadline is not None and monotonic() >= deadline:
+                return {"ok": True}
+            if step["op"] == "binding":
+                snapshot = binding()
+                if snapshot is None:
+                    return {"ok": True}
+                deadline, _ = _capture_deadline(deadline)
+                return {
+                    "ok": True,
+                    "snapshot": {k: snapshot.get(k) for k in step["keys"]},
+                    "harness_postures": snapshot.get("harness_postures"),
+                }
+            if step["op"] == "launcher":
+                argv = contained_sink_command_prefix(deadline=deadline)
+                return {
+                    "ok": True,
+                    "command": list(argv),
+                    "remaining_ms": None if deadline is None else int((deadline - monotonic()) * 1000),
+                }
+            params = dict(
+                step["params"],
+                payload=payload,
+                workspace=str(workspace) if workspace is not None else None,
+                home_dir=str(home_dir),
+                guard_home=str(guard_home),
+            )
+            rendered = native_render_cli(
+                step["kind"], step["harness"], params, guard_home=guard_home, deadline=deadline
+            )
+            return {"ok": True, "value": rendered[1] if rendered else None}
+        except Exception:
+            _LOGGER.warning("Shell route inputs unavailable", exc_info=True)
+            return {"ok": True}
+
+    # A finished probe may still have a fallback to deliver when the
+    # last resident call times out. No callback gets this delivery margin.
+    limit = monotonic() + 60 if deadline is None else deadline + 0.1
+    plan = driver_exchange(_DRIVER, limit, {"library": request}, respond, nested_responder=direct)
+
+    if not plan or type(plan.get("claim")) is not bool:
         return {}
     if not all(isinstance(plan.get(key), str) and plan[key] for key in ("event", "route", "call", "harness")):
         return {}
@@ -274,6 +330,8 @@ def native_worker_dispatch(
         )
         if not isinstance(expected, dict) or not _same_field(plan.get("response"), expected):
             return {}
+    elif "response" in plan and (plan["call"] not in ("cursor", "question") or not isinstance(plan["response"], dict)):
+        return {}
     return plan
 
 

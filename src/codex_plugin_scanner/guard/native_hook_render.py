@@ -11,12 +11,10 @@ returns ``None``; nothing is ever rendered in Python.
 from __future__ import annotations
 
 import json
-import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 from . import native_hook_availability as _native_hook_availability
@@ -49,7 +47,6 @@ _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _CLI_HOOK_EMIT_MAX_REQUEST_BYTES = _TRANSPORT["limits"]["cli_hook_emit"]
 _CURSOR_ROUTE_MAX_REQUEST_BYTES = _TRANSPORT["limits"]["cursor_shell_route"]
-_LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
 native_render_fail_closed_response = _native_hook_availability.native_render_fail_closed_response
@@ -252,81 +249,6 @@ def native_cli_hook_emit(
             return canonical
     rendered = native_render_cli("cli_hook_emit", harness, params, guard_home=guard_home, deadline=deadline)
     return rendered[1] if rendered is not None else None
-
-
-def native_early_response(
-    call: str,
-    harness: str,
-    payload: dict[str, object],
-    *,
-    home_dir: Path,
-    guard_home: Path,
-    workspace: Path | None,
-    binding: Callable[[], Mapping[str, object] | None],
-    deadline: float | None,
-) -> dict[str, object] | None:
-    """Relay a lifecycle transaction or shell probe on one worker channel."""
-    from .native_caller import contained_sink_command_prefix
-    from .native_hook_direct import _DRIVER, native_hook_direct
-    from .native_hook_edge import _capture_deadline
-    from .native_stdio import NestedExchange, driver_exchange
-
-    def direct(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
-        value = native_hook_direct(
-            harness=harness,
-            guard_home=guard_home,
-            payload=payload,
-            workspace=workspace,
-            home_dir=home_dir,
-            deadline=deadline,
-            lifecycle_only=step["lifecycle_only"],
-            nested=nested,
-        )
-        return {"ok": True, "value": value}
-
-    def respond(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal deadline
-        try:
-            if deadline is not None and time.monotonic() >= deadline:
-                return {"ok": True}
-            if step["op"] == "binding":
-                snapshot = binding()
-                if snapshot is None:
-                    return {"ok": True}
-                deadline, _ = _capture_deadline(deadline)
-                return {
-                    "ok": True,
-                    "snapshot": {k: snapshot.get(k) for k in step["keys"]},
-                    "harness_postures": snapshot.get("harness_postures"),
-                }
-            if step["op"] == "launcher":
-                argv = contained_sink_command_prefix(deadline=deadline)
-                return {
-                    "ok": True,
-                    "command": list(argv),
-                    "remaining_ms": None if deadline is None else int((deadline - time.monotonic()) * 1000),
-                }
-            params = dict(
-                step["params"],
-                payload=payload,
-                workspace=str(workspace) if workspace is not None else None,
-                home_dir=str(home_dir),
-                guard_home=str(guard_home),
-            )
-            rendered = native_render_cli(
-                step["kind"], step["harness"], params, guard_home=guard_home, deadline=deadline
-            )
-            return {"ok": True, "value": rendered[1] if rendered else None}
-        except Exception:
-            _LOGGER.warning("Shell route inputs unavailable", exc_info=True)
-            return {"ok": True}
-
-    # A finished probe may still have a fallback to deliver when the
-    # last resident call times out. No callback gets this delivery margin.
-    limit = time.monotonic() + 60 if deadline is None else deadline + 0.1
-    result = driver_exchange(_DRIVER, limit, {"early": call}, respond, nested_responder=direct)
-    response = result.get("response") if result else None
-    return response if isinstance(response, dict) else None
 
 
 __all__ = [

@@ -5,23 +5,33 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
 impl<R: BufRead, W: Write> Session<R, W> {
-    pub(super) fn early(&mut self, call: &Value) -> Result<Value, String> {
-        match call.as_str() {
+    /// Resolve the route and its continuation together. In particular, a
+    /// missing lifecycle acknowledgement cannot restore the original claim.
+    pub(super) fn library(&mut self, input: &Value) -> Result<Value, String> {
+        let mut facts =
+            crate::hook_payload_facts_op::availability_query(input.as_object().ok_or(INVALID)?);
+        let mut plan = facts["worker_dispatch"].take();
+        let mut early = match plan["call"].as_str() {
+            Some("permission" | "review") => return Ok(plan),
             Some("question") => {
-                let answer = self.call(json!({"op":"direct","lifecycle_only":true}))?;
+                let answer = self
+                    .call(json!({"op":"direct","lifecycle_only":true,"harness":plan["harness"]}))?;
                 if answer["value"]["harness_response"]
                     .as_object()
                     .is_some_and(|v| v.is_empty())
                 {
-                    return Ok(json!({"response":{}}));
+                    json!({"response":{}})
+                } else {
+                    json!({})
                 }
-                // The dispatch plan already removed claim authority, even
-                // when the lifecycle request lost its acknowledgement.
-                Ok(json!({}))
             }
-            Some("cursor") => self.cursor(),
-            _ => Err(INVALID.into()),
+            Some("cursor") => self.cursor()?,
+            _ => return Err(INVALID.into()),
+        };
+        if early["response"].is_object() {
+            plan["response"] = early["response"].take();
         }
+        Ok(plan)
     }
 
     fn cursor(&mut self) -> Result<Value, String> {

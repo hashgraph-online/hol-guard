@@ -322,6 +322,9 @@ class HookWorker(HookWorkerNativeMixin):
         payload.setdefault(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
         plan = native_worker_dispatch(
             payload,
+            home_dir=home_dir,
+            workspace=workspace,
+            binding=lambda: self._native_policy_snapshot(workspace, deadline=deadline),
             guard_home=guard_home,
             deadline=deadline,
             default=default_harness,
@@ -342,24 +345,8 @@ class HookWorker(HookWorkerNativeMixin):
                 workspace=workspace,
                 deadline=deadline,
             )
-        harness, resolved_event, call = plan["harness"], plan["event"], plan["call"]
-        if call == "permission":
+        if "response" in plan:
             return plan["response"]
-        if call in ("question", "cursor"):
-            from ..native_hook_render import native_early_response
-
-            routed = native_early_response(
-                call,
-                harness,
-                payload,
-                home_dir=home_dir,
-                guard_home=guard_home,
-                workspace=workspace,
-                binding=lambda: self._native_policy_snapshot(workspace, deadline=deadline),
-                deadline=deadline,
-            )
-            if routed is not None:
-                return routed
         # Send even unknown or malformed event labels to Rust. The edge
         # returns no semantic result for unsupported events, which this
         # method turns into a deterministic deny/fail-safe response.
@@ -369,8 +356,8 @@ class HookWorker(HookWorkerNativeMixin):
             return self._review_native_edge(
                 post_tool_evidence=post_tool_evidence,
                 payload=payload,
-                harness=harness,
-                event_name=resolved_event,
+                harness=plan["harness"],
+                event_name=plan["event"],
                 default_harness=default_harness,
                 guard_home=guard_home,
                 home_dir=home_dir,
