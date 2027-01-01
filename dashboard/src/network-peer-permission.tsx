@@ -16,7 +16,7 @@ type Permission = {
 };
 
 // Keep a single attempt across view switches. Never retain the approval proof.
-type Attempt = { id: string; coordinate: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
+type Attempt = { id: string; coordinate: boolean; introduce: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
 const attempts = new Map<string, Attempt>();
 const storage = "guard-peer-attempts-v1";
 
@@ -27,14 +27,14 @@ try {
     if (typeof row?.key === "string" && /^[a-f0-9]{64}$/.test(row.key) && typeof row.id === "string" &&
         /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(row.id) && typeof row.coordinate === "boolean" &&
         Number.isSafeInteger(row.until) && row.until > Date.now() && row.until <= Date.now() + 3600000) {
-      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, until: row.until, started: true });
+      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, introduce: row.coordinate && row.introduce === true, until: row.until, started: true });
     }
   }
 } catch { /* In-memory retries still work when browser storage is disabled. */ }
 
 function remember() {
   const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now()
-    ? { key, id: a.id, coordinate: a.coordinate, until: a.until } : null).filter(Boolean);
+    ? { key, id: a.id, coordinate: a.coordinate, introduce: a.introduce, until: a.until } : null).filter(Boolean);
   try { sessionStorage.setItem(storage, JSON.stringify(rows)); } catch { /* Keep the in-memory attempt. */ }
 }
 
@@ -79,7 +79,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
   const detail = coordinate
-    ? names + " can check progress, ask for help and request a review for one hour. They can respond with a choice on tasks you’ve shared with both. No chat text or files are sent."
+    ? names + " can check progress, ask for help and request a review for one hour. "
+      + (retry?.introduce === false ? "Only tasks shared with both agents are included. " : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ")
+      + "No chat text or files are sent."
     : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
 
   async function connect(proof?: ContextProof) {
@@ -88,7 +90,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
     if (attempt && attempt.coordinate !== coordinate) { setCoordinate(attempt.coordinate); return; }
     if (!attempt) {
-      attempt = { coordinate, id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempt = { coordinate, introduce: coordinate, id: crypto.randomUUID(), until: Date.now() + 3600000 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
@@ -109,7 +111,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
         attempt.started = true;
         remember();
         const result = await requestContextWorkspace("workspace-grant", {
-          action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate, scope_id: scope, network_id: network, epoch, routes,
+          action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate,
+          ...(attempt.introduce ? { task_introductions: true } : {}),
+          scope_id: scope, network_id: network, epoch, routes,
         }, proof);
         const approvals = result.approvals;
         if (!Array.isArray(approvals) || approvals.length !== 2 ||
@@ -175,7 +179,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
         <input type="checkbox" className="mt-1" checked={coordinate}
           disabled={busy || !!gate || (!!pending && !expired) || !!retry}
           onChange={e => setCoordinate(e.target.checked)} />
-        Also let them ask for help and reviews on shared tasks.
+        Also let them ask for help and reviews{retry?.introduce === false ? " on shared tasks" : ", including help with new tasks"}.
       </label>
       <p>Use two agents linked to your Guard account. They’ll see each other’s name. Your draft stays here.</p>
       <p>Send the invitations first, then confirm the other agent in each private chat.</p>

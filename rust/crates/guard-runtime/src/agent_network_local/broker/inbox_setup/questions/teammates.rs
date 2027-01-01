@@ -80,7 +80,7 @@ fn ordered<T>(
 pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     home: &Path,
     owner: &Owner,
-    action: Step,
+    mut action: Step,
 ) -> Reply {
     if let Step::SetTeammateAccess {
         handle,
@@ -155,6 +155,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         return Err(changed());
     }
     let group = mls_lifecycle::restore_group(&state, &endpoint.network)?;
+    dispatch::prepare_task(&mut action, &grant);
     let origin = dispatch::return_route(&action, &grant, endpoint)?;
     let mut peers = Vec::new();
     for proposal in &state.context_proposals {
@@ -260,6 +261,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             peers.push(json!({
                 "handle":handle, "name":peer.name, "project":peer.project,
                 "status_only":!peer.task_coordination,
+                "can_introduce_tasks":peer.task_introductions && peer.task_coordination,
                 "expires_at":expiry, "can_ask":enabled && peer.can_ask,
                 "can_receive":enabled && peer.can_receive,
                 "state":match access { None => "invited", Some(a) if a.allowed => "connected", _ => "stopped" }
@@ -442,6 +444,19 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         let (kind, task) = question
                             .split_once(':')
                             .map_or(("status", None), |(k, t)| (k, Some(t)));
+                        if kind == "invite_help" {
+                            if let Step::ReplyToTeammate { text, .. } = &action {
+                                if !dispatch::decision(kind, text) {
+                                    return Err(changed());
+                                }
+                                drop(lock);
+                                return route.send(id, text, expiry, None);
+                            }
+                            return Ok(json!({
+                                "state":"peer_question", "question_id":id, "question":kind,
+                                "project":peer.project, "task":task, "expires_at":expiry
+                            }));
+                        }
                         let note = project_brief::peer_note(
                             home,
                             &endpoint.peer_notes,

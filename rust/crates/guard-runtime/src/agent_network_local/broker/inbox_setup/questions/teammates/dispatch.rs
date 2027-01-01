@@ -1,8 +1,36 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
-// The adapter supplies the existing shared task key. Only a pair-specific
-// tag crosses the encrypted link. An omitted key means project-wide progress.
+// Generate the same reference before binding the return route, including on
+// retry after a lost receipt. A follow-up to another peer supplies it directly.
+pub(super) fn prepare_task(action: &mut Step, grant: &PairedGrant) {
+    if let Step::AskTeammate {
+        task,
+        handle,
+        project,
+        conversation,
+        request_id,
+        text,
+    } = action
+    {
+        if text == "invite_help" && task.is_none() {
+            let mut bytes = Sha256::digest(
+                json!([
+                    "cluster-task-v1",
+                    grant.grant_id,
+                    handle,
+                    project,
+                    conversation,
+                    request_id
+                ])
+                .to_string(),
+            );
+            *task = Some(delivery::message_uuid(&mut bytes));
+        }
+    }
+}
+
+// Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
 pub(super) fn task_tag(link: &str, task: Option<&str>) -> Result<Option<String>, (u16, Value)> {
     task.map(|key| {
         if key.is_empty()
@@ -28,24 +56,37 @@ pub(super) fn status_value(value: &str) -> bool {
 
 // Accept a closed vocabulary in both directions. The receiver resolves
 // the opaque tag against its own approved CIGAR records.
-fn question_kind(text: &str, coordination: bool) -> Option<&str> {
+fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
     if text == "status" {
         return Some("status");
     }
     let (kind, tag) = text.split_once(':')?;
+    // An introduction carries only an opaque task reference. A recipient
+    // must never infer or disclose an existing note from this request.
+    if kind == "invite_help" {
+        return (peer.task_coordination
+            && peer.task_introductions
+            && is_uuid(tag)
+            && tag.as_bytes()[14] == b'4'
+            && matches!(tag.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+            && !tag.bytes().any(|b| b.is_ascii_uppercase()))
+        .then_some(kind);
+    }
     if !delivery::is_digest(tag) {
         return None;
     }
     match kind {
         "status" => Some("status"),
-        "offer_help" | "request_help" | "request_review" if coordination => Some(kind),
+        "offer_help" | "request_help" | "request_review" if peer.task_coordination => Some(kind),
         _ => None,
     }
 }
 
 pub(super) fn decision(kind: &str, text: &str) -> bool {
     match kind {
-        "request_help" | "offer_help" => matches!(text, "available" | "declined" | "unknown"),
+        "invite_help" | "request_help" | "offer_help" => {
+            matches!(text, "available" | "declined" | "unknown")
+        }
         "request_review" => matches!(text, "ready" | "needs_changes" | "unknown"),
         _ => false,
     }
@@ -144,6 +185,15 @@ impl Dispatch<'_> {
         expiry: &str,
         origin: Option<String>,
     ) -> Reply {
+        if text == "invite_help" {
+            let task = task.ok_or_else(changed)?;
+            if task == request || task == self.handle || task == self.peer.link {
+                return Err(changed());
+            }
+            let mut receipt = self.send(request, &format!("invite_help:{task}"), expiry, origin)?;
+            receipt["task"] = json!(task);
+            return Ok(receipt);
+        }
         let tag = task_tag(&self.peer.link, task)?;
         if text != "status"
             && !(self.peer.task_coordination
@@ -194,7 +244,7 @@ impl Dispatch<'_> {
         let text = doc["text"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
-        question_kind(text, self.peer.task_coordination)?;
+        question_kind(text, self.peer)?;
         Some((id, text.to_owned()))
     }
 
@@ -222,11 +272,7 @@ impl Dispatch<'_> {
         let kind = if reply {
             None
         } else {
-            Some(
-                question_kind(text, peer.task_coordination)
-                    .ok_or_else(changed)?
-                    .to_owned(),
-            )
+            Some(question_kind(text, peer).ok_or_else(changed)?.to_owned())
         };
         if let Some(done) = endpoint.completed.iter().find(|e| {
             e.request == request
