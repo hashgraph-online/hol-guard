@@ -1,6 +1,6 @@
 import { ActionButton, EmptyState } from "./approval-center-primitives";
 
-export function NetworkUnavailable({ alphaEligible, joining, onNavigate, connection, onRetry }: { connection?: "loading" | "error" | "ready"; onRetry?: () => void; alphaEligible: boolean | null | undefined; joining?: boolean; onNavigate: (path: string) => void }) {
+export function NetworkUnavailable({ alphaEligible, joining, onNavigate, connection = "ready", onRetry }: { connection?: "loading" | "error" | "ready"; onRetry?: () => void; alphaEligible: boolean | null | undefined; joining?: boolean; onNavigate: (path: string) => void }) {
   if (alphaEligible === undefined || (alphaEligible === null && connection === "loading")) return <p role="status">Checking Cluster access…</p>;
   if (alphaEligible === null) return <section>
     <h1 className="text-2xl font-semibold tracking-tight text-brand-dark">Clusters</h1>
