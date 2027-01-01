@@ -14,6 +14,8 @@ mod cli;
 mod contained;
 #[path = "worker_direct.rs"]
 mod direct;
+#[path = "worker_workspace_directory.rs"]
+mod directory;
 #[path = "worker_dispatch.rs"]
 mod dispatch;
 #[path = "worker_early.rs"]
@@ -31,7 +33,7 @@ mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v39";
+pub(crate) const FEATURE: &str = "worker-delivery-v40";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;

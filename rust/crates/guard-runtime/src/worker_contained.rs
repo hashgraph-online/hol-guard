@@ -39,7 +39,7 @@ fn entry_effect(route: &str) -> Value {
 impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
-            Some("workspace_list") => return self.workspace_list(&facts["steps"]),
+            Some("workspace_list") => return self.workspace_list(facts),
             Some("report") => {
                 return crate::contained_wrapper_plan_op::report(facts)
                     .ok_or_else(|| INVALID.into())
@@ -67,8 +67,8 @@ impl<R: BufRead, W: Write> Session<R, W> {
 
     /// Drive the unboxed Windows list by index. Keep the launch plans and
     /// command text with the host that obtained the second live receipt.
-    fn workspace_list(&mut self, steps: &Value) -> Result<Value, String> {
-        let steps = steps
+    fn workspace_list(&mut self, facts: &Value) -> Result<Value, String> {
+        let steps = facts["steps"]
             .as_array()
             .filter(|s| (1..=8).contains(&s.len()))
             .ok_or(INVALID)?;
@@ -101,13 +101,15 @@ impl<R: BufRead, W: Write> Session<R, W> {
                     };
                     self.call(json!({"op":kind,"index":index}))?;
                 }
-                "enter" | "list" | "remove" | "run" | "read" | "host" => {
-                    let result = self.call(json!({"op":kind,"index":index}))?;
-                    status = result["status"].as_i64().ok_or(INVALID)?;
-                    // Later paths were prepared relative to this directory.
+                "enter" | "list" => {
+                    status = self.directory_step(index, step, &facts["root"])?;
                     if kind == "enter" && status != 0 {
                         break;
                     }
+                }
+                "remove" | "run" | "read" | "host" => {
+                    let result = self.call(json!({"op":kind,"index":index}))?;
+                    status = result["status"].as_i64().ok_or(INVALID)?;
                 }
                 _ => return Err(INVALID.into()),
             }

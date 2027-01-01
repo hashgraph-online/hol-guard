@@ -295,24 +295,6 @@ def _host_text(program: str, arguments: list[str]) -> str:
     return f" && {program} " + " ".join(words)
 
 
-def _list_step(step: Mapping[str, object], *, root: Path) -> int:
-    """List a directory inside the root the way `ls` prints to a pipe."""
-    directory = Path(str(step["directory"])).resolve()
-    if not directory.is_relative_to(root.resolve()):
-        raise _reject("Invalid workspace sandbox plan.")
-    # A directory removed or unreadable since planning fails this step the
-    # way `ls` does, and the list goes on as the shell would.
-    try:
-        names = sorted(entry.name for entry in directory.iterdir() if not entry.name.startswith("."))
-    except OSError as error:
-        sys.stderr.write(f"ls: cannot access '{directory}': {error.strerror or 'unreadable'}\n")
-        sys.stderr.flush()
-        return 2
-    sys.stdout.write("".join(f"{name}\n" for name in names))
-    sys.stdout.flush()
-    return 0
-
-
 def _read_step(step: Mapping[str, object], *, root: Path) -> int:
     """Answer a reader list (`grep`, `rg`, `find`, `sed -n`, ...) inside Guard.
 
@@ -585,21 +567,17 @@ def _execute_steps(
         if kind != step.get("kind"):
             raise _reject("Invalid workspace sandbox plan.")
         status = 0
-        if kind == "enter":
-            current = Path(str(step["directory"]))
-            if _is_link(current) is not False or not current.is_dir():
-                sys.stderr.write(f"bash: cd: {current.name}: No such file or directory\n")
-                sys.stderr.flush()
-                status = 1
-            elif step.get("announce"):
-                sys.stdout.write(f"{current.as_posix()}\n")
-                sys.stdout.flush()
+        if kind in ("enter", "list"):
+            text = request.get("text")
+            if not isinstance(text, str) or type(request.get("error")) is not bool:
+                raise _reject("Invalid workspace sandbox plan.")
+            stream = sys.stderr if request["error"] else sys.stdout
+            stream.write(text)
+            stream.flush()
         elif kind in ("print", "fail"):
             stream = sys.stderr if kind == "fail" else sys.stdout
             stream.write(str(step["text"]))
             stream.flush()
-        elif kind == "list":
-            status = _list_step(step, root=root)
         elif kind == "remove":
             status = _remove_step(step, root=root)
         elif kind == "run":
@@ -614,11 +592,11 @@ def _execute_steps(
             raise _reject("Invalid workspace sandbox plan.")
         return {"ok": True, "status": status}
 
-    schedule = [{key: step.get(key) for key in ("link", "kind", "status")} for step in steps]
+    schedule = [{key: step.get(key) for key in ("link", "kind", "status", "directory", "announce")} for step in steps]
     reply = driver_exchange(
         _DRIVER,
         time.monotonic() + 120 + chain_execution_budget(timeout_seconds),
-        {"contained": {"phase": "workspace_list", "steps": schedule}},
+        {"contained": {"phase": "workspace_list", "steps": schedule, "root": str(root)}},
         perform,
         propagate=True,
     )
