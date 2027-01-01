@@ -195,14 +195,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       }
     } catch {
       if (signal.aborted) return;
-      if (step === "limit" && folder) {
-        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
-        return setStep("limit");
-      }
-      if (team && folder) {
+      if (folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
-        return setStep("unknown");
+        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+        return setStep("limit");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -301,7 +298,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (old) setRevokedId(old.scope_id);
       setStep(old ? "revoked" : "review");
     } catch {
-      if (!signal.aborted) setStep("unknown");
+      if (signal.aborted) return;
+      setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+      setStep("limit");
     }
   }
   async function save(proof?: ContextProof) {

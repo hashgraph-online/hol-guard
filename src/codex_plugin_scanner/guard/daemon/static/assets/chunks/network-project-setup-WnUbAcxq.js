@@ -1,6 +1,6 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, n as fetchWithGuardAuth, f as fetchContextAssistance, G as fetchSettings, l as listContextWorkspaces, a8 as controlContextAssistance, ck as manageContextWorkspace, cj as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { f as readRecentProjects, R as RECENT_PROJECTS_KEY, h as rememberProject, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError } from "./selection-settings-CSGg0sfd.js";
-import { c as canExpand, a as projectReviewText, b as projectNames, t as teamFolderLabel, d as canEnableNotes, n as needsRoom, e as activeProjects, f as notesChange, g as reusableProjects, s as setupClusterTeam, h as confirmedProject, i as projectLimitHelp } from "./network-workspace-BtWj67UT.js";
+import { c as canExpand, a as projectReviewText, b as projectNames, t as teamFolderLabel, d as canEnableNotes, n as needsRoom, e as activeProjects, f as notesChange, g as reusableProjects, s as setupClusterTeam, h as confirmedProject, i as projectLimitHelp } from "./network-workspace-DcO9Akgc.js";
 import { C as CloudConnector } from "./network-cloud-connector-Ckct1QMe.js";
 import "./index-BXh5k1Oo.js";
 import "./workspace-model-BB4u2Iu2.js";
@@ -351,14 +351,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       }
     } catch {
       if (signal.aborted) return;
-      if (step === "limit" && folder) {
-        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
-        return setStep("limit");
-      }
-      if (team && folder) {
+      if (folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
-        return setStep("unknown");
+        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+        return setStep("limit");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -459,7 +456,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       if (old) setRevokedId(old.scope_id);
       setStep(old ? "revoked" : "review");
     } catch {
-      if (!signal.aborted) setStep("unknown");
+      if (signal.aborted) return;
+      setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+      setStep("limit");
     }
   }
   async function save(proof) {
