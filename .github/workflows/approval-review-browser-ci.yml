@@ -102,4 +102,5 @@ jobs:
           e2e/network-owned-identity.spec.ts e2e/network-work.spec.ts
           e2e/network-shortcuts.spec.ts e2e/network-apps.spec.ts
           e2e/network-pairing.spec.ts e2e/network-signed-out.spec.ts
+          e2e/network-connection.spec.ts
           --project chromium
