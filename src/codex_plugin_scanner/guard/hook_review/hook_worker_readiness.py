@@ -7,6 +7,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from ..native_policy_publisher_transitions import (
+    BINDING_COVERED_ONLY,
+    BINDING_INITIAL,
+    BINDING_OBSERVATION,
+    BINDING_OPTIONS,
+    BINDING_PENDING,
+    BINDING_PREPARATION,
+    BINDING_READERS,
+)
 from ..native_runtime import NativeRuntimeStatus, native_runtime_status
 from ..native_stdio import driver_path, exchange
 from .hook_fail_closed import WORKSPACE_STEPS
@@ -15,6 +24,7 @@ _DRIVER = WORKSPACE_STEPS["driver"]
 
 if TYPE_CHECKING:
     from .hook_worker import HookWorker
+    from .hook_worker_native import _HookWorkerNativeHost
 
 
 def _drive(
@@ -95,33 +105,40 @@ def _overlay_pending(worker: HookWorker, workspace: Path | None) -> bool:
     return bool(callable(pending) and pending(workspace))
 
 
-def _publication_binding(
-    worker: HookWorker, workspace: Path | None, *, for_readiness: bool
+def read_workspace_binding(
+    worker: HookWorker | _HookWorkerNativeHost,
+    workspace: Path | None,
+    mode: str,
+    *,
+    proof: bool = False,
+    deadline: float | None = None,
 ) -> dict[str, object] | None:
+    """Run the pinned publisher reads against the live handles. Never cache an ACK."""
     from . import hook_worker as owner
 
-    current_snapshot_binding = getattr(worker.policy_snapshot_publisher, "current_snapshot_binding", None)
-    current_readiness_binding = (
-        getattr(worker.policy_snapshot_publisher, "current_workspace_readiness_binding", None)
-        if for_readiness and worker._publish_native_policy
-        else None
-    )
-    if callable(current_readiness_binding):
-        snapshot = current_readiness_binding(workspace)
-        if isinstance(snapshot, dict):
-            return snapshot
-    elif callable(current_snapshot_binding):
-        snapshot = current_snapshot_binding()
-        if isinstance(snapshot, dict):
-            return snapshot
-    current_snapshot = getattr(worker.policy_snapshot_publisher, "current_snapshot", None)
-    if callable(current_snapshot):
-        snapshot = current_snapshot()
-        if isinstance(snapshot, dict):
-            return snapshot
-    if worker._publish_native_policy:
-        return None
-    return owner.acked_snapshot_binding_for_store(worker.store)
+    publisher = worker.policy_snapshot_publisher
+    if workspace is None and mode in BINDING_OPTIONS:
+        mode = "global"
+    for name in BINDING_READERS[mode]:
+        if name == "acked_snapshot_binding_for_store":
+            return owner.acked_snapshot_binding_for_store(worker.store)
+        read = getattr(publisher, name, None)
+        if not callable(read):
+            continue
+        if name == "current_covered_workspace_binding":
+            options = dict(BINDING_OPTIONS[mode])
+            if proof:
+                options["include_proof"] = True
+            if deadline is not None:
+                options["probe_deadline"] = deadline
+            binding = read(workspace, **options)
+        elif name == "current_workspace_readiness_binding":
+            binding = read(workspace)
+        else:
+            binding = read()
+        if isinstance(binding, dict):
+            return binding
+    return None
 
 
 def prepare_workspace_policy(
@@ -134,25 +151,16 @@ def prepare_workspace_policy(
 ) -> dict[str, object] | None:
     """Prepare an ACKed workspace policy for direct Python callers."""
 
-    publisher = worker.policy_snapshot_publisher
-    if not worker._publish_native_policy:
-        return _publication_binding(worker, workspace, for_readiness=for_readiness)
-
     from . import hook_worker as owner
 
+    publisher = worker.policy_snapshot_publisher
+    initial = BINDING_INITIAL[worker._publish_native_policy, for_readiness]
+
     def acknowledged_binding() -> dict[str, object] | None:
-        # A timed hook must probe a pending workspace even if the watcher
-        # previously found it overlay-free.
-        return observed_workspace_policy_binding(
-            publisher,
-            workspace,
-            include_proof=for_readiness,
-            established_only=for_readiness,
-            settled_only=not for_readiness,
-        )
+        return read_workspace_binding(worker, workspace, initial, proof=for_readiness)
 
     binding = acknowledged_binding()
-    if binding is not None:
+    if binding is not None or not worker._publish_native_policy:
         return binding
     readiness_deadline = now + owner._NATIVE_POLICY_READY_TIMEOUT_SECONDS
     if deadline is not None:
@@ -166,11 +174,8 @@ def prepare_workspace_policy(
 
     def confirm_binding() -> bool:
         nonlocal confirmed_binding
-        confirmed_binding = observed_workspace_policy_binding(
-            publisher,
-            workspace,
-            include_proof=for_readiness,
-            probe_deadline=readiness_deadline,
+        confirmed_binding = read_workspace_binding(
+            worker, workspace, "confirm", proof=for_readiness, deadline=readiness_deadline
         )
         return confirmed_binding is not None
 
@@ -205,16 +210,9 @@ def workspace_readiness_facts(
 
     publisher = worker.policy_snapshot_publisher
     if worker._publish_native_policy and isinstance(getattr(publisher, "guard_home", None), Path):
-        binding = observed_workspace_policy_binding(
-            publisher, workspace, include_proof=include_proof, established_only=True
-        )
+        binding = read_workspace_binding(worker, workspace, "established", proof=include_proof)
         if binding is not None:
-            facts: dict[str, object] = {
-                "workspace_preparation": {"acknowledged": True, "covered_by_ack": True, "overlay_pending": False}
-            }
-            if include_proof and "direct_lane_proof" in binding:
-                facts["direct_lane_proof"] = binding["direct_lane_proof"]
-            return facts
+            return _preparation("established", binding, include_proof, False, False)
         if time.monotonic() >= deadline:
             return _readiness_observation(
                 worker, workspace, covered=False, include_proof=include_proof, observed_only=True
@@ -339,33 +337,18 @@ def workspace_readiness_step(
     return response
 
 
-def observed_workspace_policy_binding(
-    publisher: object,
-    workspace: Path | None,
-    *,
-    include_proof: bool = False,
-    probe_deadline: float | None = None,
-    established_only: bool = False,
-    settled_only: bool = False,
-) -> dict[str, object] | None:
-    """Re-read current ACK coverage without registering or waiting for publication."""
-
-    if workspace is None:
-        current_binding = getattr(publisher, "current_snapshot_binding", None)
-        binding = current_binding() if callable(current_binding) else None
-    else:
-        current_binding = getattr(publisher, "current_covered_workspace_binding", None)
-        kwargs: dict[str, object] = {}
-        if include_proof:
-            kwargs["include_proof"] = True
-        if probe_deadline is not None:
-            kwargs["probe_deadline"] = probe_deadline
-        if established_only:
-            kwargs["established_only"] = True
-        if settled_only:
-            kwargs["settled_only"] = True
-        binding = current_binding(workspace, **kwargs) if callable(current_binding) else None
-    return binding if isinstance(binding, dict) else None
+def _preparation(
+    mode: str,
+    binding: dict[str, object] | None,
+    include_proof: bool,
+    covered: bool,
+    pending: bool,
+) -> dict[str, object]:
+    fields = BINDING_PREPARATION[mode in BINDING_COVERED_ONLY, binding is not None, covered, pending]
+    response: dict[str, object] = {"workspace_preparation": dict(fields)}
+    if include_proof and binding is not None and "direct_lane_proof" in binding:
+        response["direct_lane_proof"] = binding["direct_lane_proof"]
+    return response
 
 
 def _readiness_observation(
@@ -376,24 +359,13 @@ def _readiness_observation(
     include_proof: bool,
     observed_only: bool = False,
 ) -> dict[str, object]:
-    if observed_only and workspace is not None and worker._publish_native_policy:
-        # During reply grace, a named workspace needs an ACK from the current
-        # publisher. An unknown or unsettled workspace cannot start more work.
-        binding = observed_workspace_policy_binding(
-            worker.policy_snapshot_publisher, workspace, include_proof=include_proof
-        )
-        overlay_pending = binding is None
-        covered = binding is not None
-    else:
-        overlay_pending = _overlay_pending(worker, workspace)
-        binding = _publication_binding(worker, workspace, for_readiness=include_proof)
-    response: dict[str, object] = {
-        "workspace_preparation": {
-            "acknowledged": binding is not None,
-            "covered_by_ack": covered,
-            "overlay_pending": overlay_pending,
-        }
-    }
-    if include_proof and binding is not None and "direct_lane_proof" in binding:
-        response["direct_lane_proof"] = binding["direct_lane_proof"]
-    return response
+    mode = BINDING_OBSERVATION[
+        worker._publish_native_policy,
+        workspace is not None,
+        observed_only,
+        include_proof,
+        callable(getattr(worker.policy_snapshot_publisher, "current_workspace_readiness_binding", None)),
+    ]
+    pending = mode in BINDING_PENDING and _overlay_pending(worker, workspace)
+    binding = read_workspace_binding(worker, workspace, mode, proof=include_proof)
+    return _preparation(mode, binding, include_proof, covered, pending)

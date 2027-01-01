@@ -34,7 +34,7 @@ from .hook_worker_native_evidence import (
     final_pre_tool_handoff_supported,
     submit_edge_receipt,
 )
-from .hook_worker_readiness import observed_workspace_policy_binding
+from .hook_worker_readiness import read_workspace_binding
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -274,7 +274,7 @@ def _review_native_edge_once(
         and workspace_policy_observed
         and getattr(worker, "_publish_native_policy", False) is True
     ):
-        policy_snapshot = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
+        policy_snapshot = read_workspace_binding(worker, workspace, "covered")
     if policy_snapshot is None:
         policy_snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
     if snapshot_holder is not None:
