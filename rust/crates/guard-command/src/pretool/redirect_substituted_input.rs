@@ -88,18 +88,46 @@ pub(super) fn rejudge(
     let Some(rewritten) = rewrite(&command) else {
         return raw;
     };
-    let judged = judge(&super::payload_with_command(payload, &command, &rewritten));
+    let mut restated = super::payload_with_command(payload, &command, &rewritten);
+    let judged = judge(&restated);
     // The sandbox launcher rebuilds its shape from the raw text, which still
-    // holds the substitution, so a sandbox verdict for the rewritten text
-    // stands only when the raw text launches as judged.
-    if judged.minimum_action == "sandbox-required"
-        && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
+    // holds the substitution. A sandbox verdict stands only when the raw
+    // text launches as judged.
+    if judged.minimum_action != "sandbox-required"
+        || super::chain_literals::launch::launches_as_judged(&judged, &command, context)
     {
-        // No raw launch proof: keep the terminal refusal rather than offer
-        // an ordinary approval without required containment.
+        return judged;
+    }
+    if judged.reason_code != crate::pretool::workspace_contained::REASON
+        || judged.action.sensitive_target
+        || judged.reason == crate::contained_entry::UNFINISHED_ENTRY_REASON
+    {
         return raw;
     }
-    judged
+    // As for restated_input, only optional contained entry is disabled here.
+    // A policy that intrinsically requires a sandbox keeps that floor.
+    let Some(fields) = restated.as_object_mut() else {
+        return raw;
+    };
+    fields.insert(
+        crate::contained_entry::UNREACHABLE_FIELD.into(),
+        true.into(),
+    );
+    let without_entry = judge(&restated);
+    // Only a completed plain review is evidence of the prior approval route.
+    // An unavailable, mandatory, or unexpectedly permissive second result
+    // cannot furnish an ordinary approval for the original command.
+    if without_entry.minimum_action == "review"
+        && without_entry.policy_action == "review"
+        && without_entry.decision == "deny"
+        && without_entry.reason_code == "native_command_review_required"
+        && !without_entry.action.sensitive_target
+        && !without_entry.explicitly_benign
+    {
+        without_entry
+    } else {
+        raw
+    }
 }
 
 /// The text with each substitution body that reads one file through `<`
