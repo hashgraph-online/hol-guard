@@ -340,6 +340,12 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
     } catch (failure) {
       if (matchingReply(delivery, proposals)) {
         onOutboxChange?.();
+        if (failure instanceof AgentNetworkContextApprovalStaleError) {
+          finish(delivery.binding);
+          resetSend();
+          setError("Guard can no longer check this delivery. Your reply is still available.");
+          return;
+        }
         setError("Guard couldn’t verify the device receipt. Wait a minute and check again. Your reply is still available.");
       } else {
         showSendError(failure, delivery.binding);
