@@ -77,7 +77,9 @@ class OutputFilter:
             return reply["ended"], reply["line"], reply["status"]
         # The child already ran. Never report an authorization refusal or replay it.
         print(f"Guard could not format the completed command report (exit {exit_code}).", file=sys.stderr)
-        if self.pipe_status:
+        if self.kind == "all":
+            return exit_code, None, exit_code
+        if self.kind == "pipe" and self.pipe_status:
             return self.pipe_status[-1], None, self.pipe_status[-1]
         return 125, None, 125
 

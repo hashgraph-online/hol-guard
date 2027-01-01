@@ -436,6 +436,9 @@ def _worker_failures(root: Path) -> list[str]:
     # direct call. Every link must still reach the snapshot-bound native edge.
     for path, name, class_name, callee in review_chain:
         node = function_node(path, name, class_name=class_name)
+        # A nested retry callback cannot establish that the initial review ran.
+        if name == "review_native_edge":
+            node.body = [statement for statement in node.body if not isinstance(statement, ast.FunctionDef)]
         if callee not in function_calls(node):
             failures.append(f"{class_name or 'module'}.{name} does not invoke {callee}")
     native_edge_snapshot = function_node(

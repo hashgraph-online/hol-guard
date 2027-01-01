@@ -93,9 +93,10 @@ def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypa
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
-        capabilities=SimpleNamespace(features=(readiness._PUBLISHER["feature"],)),
+        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
     )
-    monkeypatch.setattr(readiness, "_exchange_observations", Mock(return_value="unavailable"))
+    exchange = Mock(return_value="unavailable")
+    monkeypatch.setattr(readiness, "_exchange_observations", exchange)
     observation = Mock(side_effect=AssertionError("unexpected compatibility publication"))
     outcome = readiness._drive(
         time.monotonic() + 1,
@@ -104,6 +105,7 @@ def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypa
         runtime_status=status,
     )
     assert outcome == ("acknowledged" if acknowledged else "refused")
+    exchange.assert_called_once()
     observation.assert_not_called()
 
 
