@@ -114,14 +114,16 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
       setReview(null);
       setError("Automatic replies are no longer available. Review this draft before sending it for a person to answer.");
     }
-    if (!recipient || chosen || binding || busy || unavailableStatus) return;
+    // Keep an unsubmitted draft addressed during a refresh outage. Once
+    // approval was attempted, check pending sends before allowing a retry.
+    if (!recipient || chosen || binding || busy || (unavailableStatus && !envelope)) return;
     setRecipient(undefined);
     setSender(undefined);
     resetSend();
     setReview(null);
     setError(recipients.length ? "Recipient changed. Choose who should receive your draft again." :
       "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
-  }, [recipient, recipients.length, chosen, binding, busy, question, unavailableStatus]);
+  }, [recipient, recipients.length, chosen, binding, busy, question, unavailableStatus, envelope]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
