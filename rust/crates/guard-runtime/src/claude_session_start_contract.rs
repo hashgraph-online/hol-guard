@@ -341,7 +341,8 @@ fn group_matches(
     };
     let matcher_ok = match &group.matcher {
         Some(expected) => matcher.and_then(Value::as_str) == Some(expected.as_str()),
-        None => matcher.is_none(),
+        // An install joins a catch-all group whose matcher is blank.
+        None => matcher.is_none_or(|own| own.as_str().is_some_and(|text| text.trim().is_empty())),
     };
     matcher_ok && *handler == expected
 }

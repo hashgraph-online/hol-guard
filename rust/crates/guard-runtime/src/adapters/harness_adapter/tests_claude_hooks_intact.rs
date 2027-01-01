@@ -135,6 +135,50 @@ fn an_altered_or_missing_guard_entry_is_not_verified() {
 }
 
 #[test]
+fn hooks_another_settings_file_turns_off_are_not_verified() {
+    let install = Install::new(false);
+    let managed = install.home.root.join("managed-settings.json");
+    for key in ["disableAllHooks", "allowManagedHooksOnly"] {
+        fs::write(&managed, json!({key: true}).to_string()).unwrap();
+        assert!(!install.after(|settings| settings["theme"] = json!("dark")));
+        fs::write(&managed, json!({key: false}).to_string()).unwrap();
+        assert!(install.after(|settings| settings["theme"] = json!("dark")));
+    }
+}
+
+#[test]
+fn a_blank_matcher_is_the_catch_all_an_install_joins() {
+    let install = Install::new(false);
+    let matcher = |text: &str| {
+        install.after(|settings| settings["hooks"]["Stop"][0]["matcher"] = json!(text))
+    };
+    assert!(matcher(""));
+    assert!(matcher(" "));
+    assert!(!matcher("Bash"));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_sandbox_that_lost_guards_exclusions_is_not_verified() {
+    let install = Install::new(false);
+    assert!(install.after(|settings| settings["sandbox"]["enabled"] = json!(true)));
+    assert!(!install.after(|settings| {
+        settings["sandbox"] = json!({"enabled": true, "excludedCommands": ["git:*"]});
+    }));
+    assert!(install.after(|settings| settings["sandbox"] = json!({"enabled": false})));
+}
+
+#[test]
+fn a_check_never_publishes_a_missing_runtime_copy() {
+    let install = Install::new(true);
+    let copies = install.home.guard().join("native-runtime");
+    assert!(copies.exists());
+    fs::remove_dir_all(&copies).unwrap();
+    assert!(!install.after(|settings| settings["theme"] = json!("dark")));
+    assert!(!copies.exists());
+}
+
+#[test]
 fn unreadable_settings_and_files_only_guard_writes_still_fail() {
     let install = Install::new(false);
     fs::write(settings(&install.home), "{not json").unwrap();

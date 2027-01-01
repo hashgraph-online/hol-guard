@@ -171,6 +171,13 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
     found
 }
 
+/// Whether a settings file Claude Code reads turns Guard's hooks off.
+pub(super) fn hooks_off(ctx: &Ctx, settings: &Path) -> bool {
+    overrides(ctx, &layers(ctx, settings), settings)
+        .iter()
+        .any(|item| item["code"] == "disable_all_hooks" || item["code"] == "managed_hooks_only")
+}
+
 /// The uninstall command for this install. It names the same home and Guard
 /// home the install used, so the undo edits the file reported here and never
 /// a different installation.

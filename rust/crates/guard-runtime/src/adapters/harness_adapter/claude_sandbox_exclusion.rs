@@ -118,11 +118,25 @@ fn entry(argv: &[String]) -> String {
     format!("{}:*", crate::mcp_proxy_shlex::join(argv))
 }
 
+/// Whether `settings` turn Claude's sandbox on without any of Guard's
+/// entries, so Guard's box calls would start inside it and fail.
+pub(super) fn missing(settings: &serde_json::Value) -> bool {
+    let sandbox = &settings[SANDBOX];
+    sandbox["enabled"] == true
+        && !sandbox[EXCLUDED].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .any(owned_text)
+        })
+}
+
 /// Whether Guard wrote `item`: a prefix rule ending in one of its sinks.
 fn owned(item: &PyVal) -> bool {
-    let PyVal::Str(text) = item else {
-        return false;
-    };
+    matches!(item, PyVal::Str(text) if owned_text(text))
+}
+
+fn owned_text(text: &str) -> bool {
     [
         format!(" {NATIVE_SINK_VERB}:*"),
         format!(" {}:*", PYTHON_SINK.join(" ")),
