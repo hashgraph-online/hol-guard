@@ -387,7 +387,7 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
     run_here(arguments).status
 }
 
-pub(crate) use ended::run_here;
+pub(crate) use ended::{run_here, Shown};
 
 /// Plans the text again and runs it only when the switch is still on and the
 /// plan is the one the sink was given.

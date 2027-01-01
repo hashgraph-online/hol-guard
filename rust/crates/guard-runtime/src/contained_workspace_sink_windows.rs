@@ -1,12 +1,14 @@
 //! Guard's own sink for a list that runs whole in one private copy on Windows.
 //!
 //! The hook hands a workspace sandbox here instead of to Guard's Python
-//! program, so a list the box runs starts without one. Every check stays: the request
-//! is claimed once and held to its digest and folder, the live resident
-//! authorizes the call before planning and again after it, and the box plans
-//! the text a third time and holds it to the plan it was shown. A list the box
-//! does not run is handed on to Guard's Python sink before any of it starts:
-//! the snapshot names that sink, under the same digest as the call itself.
+//! program, so a list the box runs starts without one. Every check stays: the
+//! request is claimed once and held to its digest and folder, the live
+//! resident authorizes the call before planning and again after it, and the
+//! box plans the text a third time and holds it to the plan it was shown. A
+//! script that only reads the project runs here too, under the checks
+//! `readonly` lists. A list the box does not run is handed on to Guard's
+//! Python sink before any of it starts: the snapshot names that sink, under
+//! the same digest as the call itself.
 
 use std::io::Write;
 use std::path::Path;
@@ -27,6 +29,12 @@ mod daemon;
 mod failure_record;
 #[path = "contained_workspace_sink_windows_other.rs"]
 mod other;
+// The reading every sink shares; this one runs only a program on its own.
+#[allow(dead_code)]
+#[path = "contained_readonly_program.rs"]
+mod program;
+#[path = "contained_workspace_sink_windows_readonly.rs"]
+mod readonly;
 #[cfg(test)]
 #[path = "contained_workspace_sink_windows_tests.rs"]
 mod tests;
@@ -43,6 +51,8 @@ const LAST_WORDS: Duration = Duration::from_secs(1);
 /// Why a list goes to Guard's other sink. Nothing of it has started.
 const NOT_BOXED: &str = "receipt_not_boxed";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
+const SANDBOX_UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
+const NATIVE_BUDGET_MILLISECONDS: u64 = 30_000;
 const NOT_AUTHORIZED_AGAIN: &str = "Guard could not re-authorize this workspace sandbox execution.";
 
 /// What the sink's record asks of a run: whether anything of it started.
@@ -114,7 +124,10 @@ fn sink(
     let ran = authority
         .authorize(&payload)
         .ok_or_else(|| Failure::unauthorized_at("first_authorize"))
-        .and_then(|receipt| boxed(&payload, &authority, &receipt, signals, seen));
+        .and_then(|receipt| match readonly::route(&receipt) {
+            Some(route) => readonly::run(&payload, &authority, &receipt, route, signals, seen),
+            None => boxed(&payload, &authority, &receipt, signals, seen),
+        });
     seen.diagnosis = authority.diagnosis();
     match (ran, other) {
         (Err(failure), Some(other)) if failure.site == Some(NOT_BOXED) => {
@@ -243,12 +256,41 @@ fn stop_after(seconds: u64) -> Outcome<()> {
 
 /// Whether this sink takes the call `response` answers: a workspace sandbox
 /// started in the workspace itself, which the box runs or Guard's other sink
-/// is handed.
-pub(crate) fn runs(response: &Value, original: &Map<String, Value>, workspace: &str) -> bool {
-    response
-        .as_object()
-        .is_some_and(|receipt| boxed_only(receipt).is_some())
-        && !original.contains_key("cwd")
-        && original.get("command").is_some_and(Value::is_string)
+/// is handed, or a read-only script that is the whole command.
+pub(crate) fn runs(
+    response: &Value,
+    original: &Map<String, Value>,
+    workspace: &str,
+    home: &str,
+) -> bool {
+    let (Some(receipt), Some(command)) = (
+        response.as_object(),
+        original.get("command").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    !original.contains_key("cwd")
         && Path::new(workspace).is_dir()
+        && (boxed_only(receipt).is_some()
+            || (readonly::route(receipt).is_some()
+                && readonly::direct(command, workspace, home).is_some()))
+}
+
+/// Native authority's answer to `operation`, as Guard's other sink reads it.
+/// The shared `program` reader asks through this.
+fn native(operation: &str, mut input: Value) -> Outcome<Value> {
+    input["search_path"] = Value::String(crate::windows_box::search_path());
+    let budget = crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS);
+    crate::restricted_pytest_op::evaluate(operation, &input, &budget)
+        .map_err(unavailable)?
+        .get_mut("value")
+        .map(Value::take)
+        .ok_or_else(|| unavailable("invalid_reply"))
+}
+
+fn unavailable(code: &str) -> Failure {
+    Failure::new(
+        SANDBOX_UNAVAILABLE,
+        format!("Native restricted execution preparation is unavailable ({code}); execution was not started."),
+    )
 }
