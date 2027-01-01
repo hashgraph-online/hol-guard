@@ -41,6 +41,11 @@ fn an_unproven_step_around_the_fetch_keeps_the_review() {
         format!("cd {primary}\ngit fetch https://example.invalid/x.git main"),
         format!("cd {primary}\ngit fetch --upload-pack=./run origin main"),
         format!("cd {primary}\ngit fetch origin main\ngit push --force origin main"),
+        // A quoted redirect is an ordinary word, so the shell enters nothing.
+        format!("'2>&1' cd {primary}\ngit fetch origin main"),
+        format!("'2>&1' cd {primary}; git fetch origin main"),
+        format!("cd '2>&1' {primary}\ngit fetch origin main"),
+        format!("cd {primary} '2>&1'; git fetch origin main"),
         // A step that could change what a later proof read before the list ran.
         format!("cd {primary}\ngh pr list\ngit fetch --all"),
         format!("cd {primary}\ngit pull --ff-only origin main\ncat tracked.txt"),

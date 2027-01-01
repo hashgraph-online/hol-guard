@@ -65,6 +65,9 @@ pub(super) fn leading_routes(arguments: &[String]) -> Vec<String> {
 /// Git ones must be plain readers, so no write is proven against a directory a
 /// looser list entered.
 ///
+/// The `cd` must be the first word as written, with no redirect or quoted
+/// redirect beside it: `'2>&1' cd app` runs no `cd`, and `cd '2>&1' app` fails.
+///
 /// Each step is proven before the list runs, so no step may change what a later
 /// proof read: a `gh` step can add a remote, so none comes before a Git step,
 /// and a pull or merge can check out a link, so only Git steps, which read
@@ -74,7 +77,12 @@ pub(in crate::pretool) fn entered_on_its_own_line(
     cd_index: usize,
     context: super::super::PathContext<'_>,
 ) -> Option<super::super::worktree_add::WorktreeCwdProof> {
+    let plain_cd = |text: &str| text.starts_with("cd ") && !text.contains(['<', '>']);
     if cd_index != 0
+        || !model
+            .segments
+            .first()
+            .is_some_and(|segment| plain_cd(&segment.text))
         || !model.segments[1..].iter().all(|segment| {
             super::super::segment_proof::cwd_read_executable(segment.executable.as_deref())
         })
