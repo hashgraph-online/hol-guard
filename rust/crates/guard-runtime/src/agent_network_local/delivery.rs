@@ -180,6 +180,7 @@ pub(crate) fn list(home: &Path) -> (u16, Value) {
     (200, json!({"items":load(home).pending,"plaintext":false}))
 }
 
+#[cfg(feature = "agent_network_mls")]
 pub(super) fn message_uuid(random: &mut [u8]) -> String {
     random[6] = (random[6] & 0x0f) | 0x40;
     random[8] = (random[8] & 0x3f) | 0x80;
