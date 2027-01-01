@@ -166,9 +166,12 @@ pub fn take_pending() -> bool {
 /// Remove every directory moved aside. Nothing uses them any more, so this
 /// may run while sessions do.
 pub fn remove_dropped() {
-    let Some(parent) = parent().filter(|parent| closed_directory(parent)) else {
-        return;
-    };
+    if let Some(parent) = parent().filter(|parent| closed_directory(parent)) {
+        remove_dropped_in(&parent);
+    }
+}
+
+fn remove_dropped_in(parent: &Path) {
     let Ok(entries) = fs::read_dir(parent) else {
         return;
     };

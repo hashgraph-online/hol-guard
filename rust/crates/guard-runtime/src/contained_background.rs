@@ -85,7 +85,8 @@ pub(crate) fn run(guard_home: &Path) -> i32 {
     remove_copies(guard_home)
 }
 
-fn remove_copies(guard_home: &Path) -> i32 {
+/// Remove the undo copies runs moved aside, before returning.
+pub(crate) fn remove_copies(guard_home: &Path) -> i32 {
     let removed = Journal::open_existing(guard_home).and_then(|journal| journal.remove_dropped());
     i32::from(removed.is_err())
 }

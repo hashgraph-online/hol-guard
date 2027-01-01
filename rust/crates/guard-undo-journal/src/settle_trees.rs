@@ -60,13 +60,12 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
     let mut dropped = Vec::new();
     let mut tree_entries = others;
     for (tree, files) in unneeded {
-        let whole = match needed.get(&tree) {
-            None => true,
-            Some(kept) => kept.len() < files.len() && move_kept(writer, &tree, kept),
-        };
+        let kept = needed.get(&tree).map_or(&[][..], Vec::as_slice);
+        let whole = kept.is_empty() || (kept.len() < files.len() && move_kept(writer, &tree, kept));
         if whole {
             dropped.push(writer.blob_path(&tree));
-            tree_entries += files.len();
+            // A kept file is linked, not moved, so the old tree has it too.
+            tree_entries += files.len() + kept.len();
         } else {
             // A tree that stays holds its unneeded files too: they go, so
             // the journal keeps no more than the record counts.
