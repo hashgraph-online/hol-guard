@@ -285,7 +285,7 @@ class WorkerHost:
             self._installed_authority_retry_at = 0.0
         else:
             self._installed_authority_failures += 1
-            if self._installed_authority_failures >= 2:
+            if self._installed_authority_failures >= 3:
                 delay = min(
                     _INSTALLED_AUTHORITY_RETRY_SECONDS * (3 ** min(self._installed_authority_failures - 2, 8)),
                     300.0,
