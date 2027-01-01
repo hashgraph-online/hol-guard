@@ -225,6 +225,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
           ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
           : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply."}</p>
       </div>
+      <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
       {!onInviteSetup && !devices && !edit && !provider && !pending && !error && !consent &&
         (!page || current?.thisDevice) && (["Grok", "Muse"] as const).map(app => <ActionButton key={app} variant="outline" onClick={() => {
           setProvider(app);
@@ -237,6 +238,7 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
       }}>
         {open ? "Close profiles" : "Set up or manage profiles"}
       </ActionButton>
+      </div>
     </div>
     {open && <fieldset disabled={inviteExpired} className="mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4">
       {pending && <p role="status">Checking your device and profiles…</p>}

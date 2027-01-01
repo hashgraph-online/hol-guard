@@ -32,6 +32,6 @@ export function sessionLostCopy(reconnecting: boolean): { title: string; body: s
       }
     : {
         title: "This window needs a signed session",
-        body: "Guard is still running on this device. Reconnect this window to see your protection again.",
+        body: "Guard is still running on this device. If Reconnect doesn't work, open the dashboard again from HOL Guard Desktop, or run hol-guard dashboard in your own terminal.",
       };
 }

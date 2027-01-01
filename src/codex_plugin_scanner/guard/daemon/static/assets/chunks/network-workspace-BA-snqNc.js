@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DYm7Ap85.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-Ckct1QMe.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-1cFBmo2z.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BAlDUX0w.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-Ckct1QMe.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-B9ODHsqL.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, i as harnessDisplayName, k as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, m as updateAgentNetworkWork, n as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, o as ask, p as parseContextScope, q as fetchContextData, f as fetchContextAssistance, s as normalizeHarnessSlug, t as isConnectableAppHarness, v as listContextAgentSessions, x as registerAgentNetworkAgent, y as lazyWorkspace, S as SettingsSaveProofModal, z as prepareAgentNetworkContext, D as cancelAgentNetworkContextSend, E as submitAgentNetworkHookEffect, F as AgentNetworkContextApprovalStaleError, G as fetchSettings, I as ConfirmDialog, J as previewAgentNetworkContext, K as updateAgentNetworkContextProposal, L as HiMiniComputerDesktop, M as HiMiniArrowLeft, N as HiMiniChevronDown, O as applyAgentNetworkMembershipUpdate, P as refreshAgentNetworkKeys, Q as listAgentNetworkMembershipUpdates, R as createAgentNetworkJoinRequest, U as connectAgentNetworkRelay, V as prepareAgentNetworkInvite, W as clusterDevices, X as removeClusterDevice, Y as HiMiniChevronRight, Z as fetchAgentNetworkStatus, $ as fetchAgentNetworkContextProposals, a0 as fetchAgentNetworkAgents, a1 as fetchAgentNetworkAudit, a2 as fetchAgentNetworkRecovery, a3 as NetworkUnavailable, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as reactDomExports, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BIh0DvOL.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1642,8 +1642,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DYm7Ap85.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DYm7Ap85.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BAlDUX0w.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BAlDUX0w.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -1809,7 +1809,7 @@ function LocalAgentProjects({ startable, choose, setup, refresh, apps, roster, f
     nativeSetup && (savingTeam || projects && !ready(starterApps)) && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-white p-4", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: starterNames }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Choose a project once. Each agent gets its own memory on this Mac. ",
+        "Choose a project once. Each agent gets its own memory on this device. ",
         localOnly ? "Guard will start both apps when you send." : "Cloud agents need a connector before they can receive a request."
       ] }),
       savingTeam || starterApps.every((app) => attached.has(app)) ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Opening setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1885,7 +1885,7 @@ function LocalAgentProjects({ startable, choose, setup, refresh, apps, roster, f
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
               name,
-              /* @__PURE__ */ jsxRuntimeExports.jsx("small", { className: "block font-normal text-slate-600", children: app === "grok-bot" || app === "muse-cloud" ? "Cloud · via this Mac" : "On this Mac" })
+              /* @__PURE__ */ jsxRuntimeExports.jsx("small", { className: "block font-normal text-slate-600", children: app === "grok-bot" || app === "muse-cloud" ? "Cloud · via this device" : "On this device" })
             ] }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium text-blue-700", children: pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add" })
           ]
@@ -4133,7 +4133,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DYm7Ap85.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BAlDUX0w.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -4803,18 +4803,20 @@ function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "font-semibold", children: "This device" }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request." : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply." })
       ] }),
-      !onInviteSetup && !devices && !edit && !provider && !pending && !error && !consent && (!page || current?.thisDevice) && ["Grok", "Muse"].map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => {
-        setProvider(app);
-        if (page) prepareCloud(page, app);
-        else void run({ action: "list" }, app);
-      }, children: [
-        "Connect ",
-        app
-      ] }, app)),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
-        if (open) return close();
-        void run();
-      }, children: open ? "Close profiles" : "Set up or manage profiles" })
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex w-full flex-wrap items-center gap-2 lg:w-auto", children: [
+        !onInviteSetup && !devices && !edit && !provider && !pending && !error && !consent && (!page || current?.thisDevice) && ["Grok", "Muse"].map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs(ActionButton, { variant: "outline", onClick: () => {
+          setProvider(app);
+          if (page) prepareCloud(page, app);
+          else void run({ action: "list" }, app);
+        }, children: [
+          "Connect ",
+          app
+        ] }, app)),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", "aria-expanded": open, onClick: () => {
+          if (open) return close();
+          void run();
+        }, children: open ? "Close profiles" : "Set up or manage profiles" })
+      ] })
     ] }),
     open && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: inviteExpired, className: "mt-4 min-w-0 space-y-3 border-t border-slate-200 pt-4", children: [
       pending && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking your device and profiles…" }),
@@ -5834,9 +5836,11 @@ function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, epoch }
           setRetryHint("");
         }, children: "Choose another agent" })
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-slate-700", children: "Inviting someone else? Send these steps privately. They don’t grant access." }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "mt-5 text-sm font-semibold text-brand-dark", children: "1. Send the join steps" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-6 text-slate-700", children: "Send them privately to the person you’re inviting. The steps don’t grant access." }),
         /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "network-invite-steps", label: "Join instructions", value: joinInstructions }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "my-2 text-sm text-slate-700", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "mt-6 border-t border-brand-dark/10 pt-5 text-sm font-semibold text-brand-dark", children: "2. Review their request" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mb-4 mt-1 max-w-2xl text-sm leading-6 text-slate-700", children: [
           "Only accept a request from someone you’ve verified. Approval adds their device to ",
           /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { className: "break-all", children: name }),
           " immediately, even if they never receive the invite. They can read new messages once connected."
@@ -6268,7 +6272,29 @@ function LinkedInboxes({ recipients, open, ask: ask2, network }) {
     ] }, r.key_id)) })
   ] });
 }
-function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry, hasInboxes }) {
+function EmptyCluster({ canInvite, projects, announce }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "cluster-empty", className: "rounded-2xl bg-surface-1 p-5 text-sm leading-6 text-brand-dark sm:p-6", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: announce ? "status" : void 0, "aria-atomic": announce ? true : void 0, children: [
+      announce && /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
+        announce,
+        ". "
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "cluster-empty", className: "text-lg font-semibold", children: "No agents yet" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-2xl text-slate-700", children: "Agents added to this Cluster appear here." })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("dl", { className: "mt-5 grid gap-5 border-t border-brand-dark/10 pt-5" + (canInvite ? " md:grid-cols-2 md:gap-8" : ""), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "font-semibold", children: "Work with an agent on this device" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "text-slate-700", children: projects ? "Add an agent, then choose the projects it may use. Its app can stay closed while you do this." : "Add an agent, and Guard shows you how to connect it to this Cluster." })
+      ] }),
+      canInvite && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "font-semibold", children: "Bring in a teammate or another computer" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "text-slate-700", children: "Invite someone to copy the join steps. They send you a request, and you review it before they join." })
+      ] })
+    ] })
+  ] });
+}
+function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, canInvite, manageApp, retry, hasInboxes }) {
   const [query, setQuery] = reactExports.useState("");
   if (unavailable) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
     "Agent records unavailable. ",
@@ -6277,14 +6303,15 @@ function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manag
   if (loading) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking agents…" });
   const members = agents.filter((agent) => agent.state !== "revoked");
   if (!members.length && hasInboxes) return null;
-  if (!members.length && manageApp) return /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "sr-only", children: "No agents yet" });
+  if (!members.length && manageApp) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyCluster, { projects: true, canInvite });
+  if (!members.length && canAdd) return /* @__PURE__ */ jsxRuntimeExports.jsx(EmptyCluster, { canInvite, announce: clusterName });
   if (!members.length) return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "status", "aria-atomic": "true", className: "space-y-1 text-brand-dark", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "sr-only", children: [
       clusterName,
       ". "
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-base font-semibold", children: "No agents yet" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: canAdd ? "Choose an app on this device to work with your Cluster." : "Open Agents to check your setup on this device." })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-slate-700", children: "Open Agents to check your setup on this device." })
   ] });
   const labels2 = rosterLabels(members);
   const term = query.trim().toLowerCase();
@@ -6356,7 +6383,7 @@ function RosterRow({ agent, label: label2, manageApp }) {
     ] })
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-1cFBmo2z.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-B9ODHsqL.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -6810,6 +6837,7 @@ function NetworkWorkspace(props) {
           clusterName: networkLabel(savedNetwork),
           agents: roster,
           hasInboxes: !!linkedInboxes,
+          canInvite: savedNetwork.can_invite,
           canAdd,
           manageApp: localPicker && canAdd ? (app) => openAgentPicker(route, app) : void 0,
           retry: () => setRosterRevision((v) => v + 1),

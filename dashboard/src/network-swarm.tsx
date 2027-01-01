@@ -60,8 +60,30 @@ export function LinkedInboxes({ recipients, open, ask, network }: {
   </section>;
 }
 
-export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, manageApp, retry, hasInboxes }: {
-  hasInboxes?: boolean;
+function EmptyCluster({ canInvite, projects, announce }: { canInvite?: boolean; projects?: boolean; announce?: string }) {
+  return <section aria-labelledby="cluster-empty" className="rounded-2xl bg-surface-1 p-5 text-sm leading-6 text-brand-dark sm:p-6">
+    <div role={announce ? "status" : undefined} aria-atomic={announce ? true : undefined}>
+      {announce && <span className="sr-only">{announce}. </span>}
+      <h2 id="cluster-empty" className="text-lg font-semibold">No agents yet</h2>
+      <p className="max-w-2xl text-slate-700">Agents added to this Cluster appear here.</p>
+    </div>
+    <dl className={"mt-5 grid gap-5 border-t border-brand-dark/10 pt-5" + (canInvite ? " md:grid-cols-2 md:gap-8" : "")}>
+      <div>
+        <dt className="font-semibold">Work with an agent on this device</dt>
+        <dd className="text-slate-700">{projects
+          ? "Add an agent, then choose the projects it may use. Its app can stay closed while you do this."
+          : "Add an agent, and Guard shows you how to connect it to this Cluster."}</dd>
+      </div>
+      {canInvite && <div>
+        <dt className="font-semibold">Bring in a teammate or another computer</dt>
+        <dd className="text-slate-700">Invite someone to copy the join steps. They send you a request, and you review it before they join.</dd>
+      </div>}
+    </dl>
+  </section>;
+}
+
+export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd, canInvite, manageApp, retry, hasInboxes }: {
+  hasInboxes?: boolean; canInvite?: boolean;
   clusterName: string;
   manageApp?: (app: string) => void; retry?: () => void;
   agents: AgentNetworkAgent[]; loading: boolean; unavailable: boolean; canAdd?: boolean;
@@ -72,14 +94,13 @@ export function NetworkSwarm({ clusterName, agents, loading, unavailable, canAdd
   if (loading) return <p role="status">Checking agents…</p>;
   const members = agents.filter(agent => agent.state !== "revoked");
   if (!members.length && hasInboxes) return null;
-  // The status can interrupt the focused Overview button's announcement.
-  if (!members.length && manageApp) return <h2 className="sr-only">No agents yet</h2>;
+  // No live region: it can interrupt the focused Overview button's announcement.
+  if (!members.length && manageApp) return <EmptyCluster projects canInvite={canInvite} />;
+  if (!members.length && canAdd) return <EmptyCluster canInvite={canInvite} announce={clusterName} />;
   if (!members.length) return <div role="status" aria-atomic="true" className="space-y-1 text-brand-dark">
     <span className="sr-only">{clusterName}. </span>
     <h2 className="text-base font-semibold">No agents yet</h2>
-    <p className="text-sm text-slate-700">{canAdd
-      ? "Choose an app on this device to work with your Cluster."
-      : "Open Agents to check your setup on this device."}</p>
+    <p className="text-sm text-slate-700">Open Agents to check your setup on this device.</p>
   </div>;
   const labels = rosterLabels(members);
   const term = query.trim().toLowerCase();
