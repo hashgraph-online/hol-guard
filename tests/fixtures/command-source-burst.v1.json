@@ -1,0 +1,4968 @@
+{
+  "build": {
+    "base": "packaged",
+    "mcp_sources": [],
+    "schema": "guard.command-extension-build.v1",
+    "sources": [
+      {
+        "extension": {
+          "action_classes": [
+            "Burst patch apply",
+            "Burst patch safety override",
+            "Burst cloud job",
+            "Burst cloud session",
+            "Burst sandbox lifecycle change",
+            "Burst binary upgrade",
+            "Burst local state change",
+            "Burst local viewer"
+          ],
+          "aliases": [],
+          "conflicts": [],
+          "delegated_protection": null,
+          "dependencies": [],
+          "description": "Reviews burst commands that apply sandbox patches to the working tree, upload source and run paid cloud sandboxes, change or delete sandboxes, replace the burst binary, change local burst state, or open the local viewer. Status, list, doctor, watch, demo, print, version and help commands add no match. Checked against burst v0.2.0.",
+          "ecosystem_ids": [],
+          "executables": [
+            "burst"
+          ],
+          "extension_id": "command.burst",
+          "homepage": "https://github.com/serhii12/burst",
+          "icon": {
+            "kind": "none"
+          },
+          "license": "Apache-2.0",
+          "name": "burst command protection",
+          "permissions": [
+            {
+              "action_classes": [
+                "Burst patch apply"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst apply LEASE`, which writes a patch made in a cloud sandbox into the local Git working tree. Nothing is staged or committed. `--3way` merges the patch when the tree has moved on. `--check` only reviews the patch and changes nothing.",
+              "example_command": "burst apply l0123456789abcdef0123",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst patch apply",
+              "permission_id": "command.burst.permission.apply",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Run `burst apply LEASE --check` first and read its findings and file count."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst patch safety override"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+              "example_command": "burst apply --force l0123456789abcdef0123",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst patch safety override",
+              "permission_id": "command.burst.permission.apply-override",
+              "replacement_permission_id": null,
+              "risk_tier": "critical",
+              "safer_guidance": [
+                "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
+                "Open single paths with `--allow-path` only after you read that part of the patch."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst cloud job"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst run` and `burst wave`, which upload a snapshot of the Git working tree and run commands in paid cloud sandboxes. `--include` and `--include-ignored` add untracked or ignored files to the upload. `--env-file` sends its variables to the sandbox. `--allow-binary` accepts binary changes in the returned patch. `--no-patch` brings no patch back, but the upload and the cost stay.",
+              "example_command": "burst run -- make test",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst cloud job",
+              "permission_id": "command.burst.permission.run",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Check the command after `--`, the profile, `--ttl`, `--attempts` and, for a wave, the number of jobs before you approve the cost.",
+                "Read the files named by `--env-file`, `--include` and `--jobs` first.",
+                "Use `burst demo` to see the source scan and the patch review offline and for free."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst cloud session"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst up`, which opens a paid cloud sandbox that stays after the command ends, for 4 hours by default and 24 hours at most. `--upload` sends the Git working tree and `--hook` runs a command from the burst config in the sandbox.",
+              "example_command": "burst up --profile boat --name dev --ttl 4h --upload",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst cloud session",
+              "permission_id": "command.burst.permission.up",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Use a short `--ttl`, and end the session with `burst down` when the work is done.",
+                "List the open sessions with `burst ls` before you open another one."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst sandbox lifecycle change"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap`. They end sessions, stop jobs, bring the results of an interrupted job home, and delete cloud sandboxes. `down --all` and `cancel --all` act on every open session or job. `reap --dry-run` deletes nothing.",
+              "example_command": "burst down --all",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst sandbox lifecycle change",
+              "permission_id": "command.burst.permission.lifecycle",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Look at the targets with `burst ls` or `burst status`, and name one lease instead of `--all`.",
+                "Run `burst reap --dry-run` to see what a reap would delete."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst binary upgrade"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst upgrade`, which downloads the latest release from GitHub and replaces the local burst binary.",
+              "example_command": "burst upgrade",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst binary upgrade",
+              "permission_id": "command.burst.permission.upgrade",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Run `burst version --check` to compare versions without a download."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst local state change"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst init`, which writes the config and the key that signs sandbox ownership, and `burst prune`, which deletes finished leases with their logs and patches. `init` keeps files that exist.",
+              "example_command": "burst prune --older 14d",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst local state change",
+              "permission_id": "command.burst.permission.local-state",
+              "replacement_permission_id": null,
+              "risk_tier": "medium",
+              "safer_guidance": [
+                "Run `burst status` before a prune, and apply or copy every patch that you still need.",
+                "Use `burst print config-example` to read the config format without writing a file."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "Burst local viewer"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies `burst ui`, which serves job status and logs over HTTP on 127.0.0.1 or ::1 until it is stopped or has no reader for 30 minutes. The printed link holds the access token.",
+              "example_command": "burst ui",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Burst local viewer",
+              "permission_id": "command.burst.permission.ui",
+              "replacement_permission_id": null,
+              "risk_tier": "low",
+              "safer_guidance": [
+                "Use `burst watch --plain` or `burst status` to follow a wave without an open port."
+              ],
+              "typed_capabilities": []
+            }
+          ],
+          "project_markers": [],
+          "publisher": {
+            "display_name": "serhii12",
+            "id": "community.serhii12",
+            "url": "https://github.com/serhii12"
+          },
+          "reference_urls": [
+            "https://github.com/serhii12/burst/blob/v0.2.0/README.md",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/app.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/run.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/session.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/ops.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/setup.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/upgrade.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/ui.go",
+            "https://github.com/serhii12/burst/blob/v0.2.0/internal/patch/patch.go"
+          ],
+          "required": false,
+          "risk_classes": [
+            "destructive_shell",
+            "execution",
+            "local_write",
+            "network_egress",
+            "network_exposure",
+            "policy_bypass",
+            "supply_chain"
+          ],
+          "rules": [
+            {
+              "action_classes": [
+                "Burst patch apply"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst apply LEASE`, which writes a patch made in a cloud sandbox into the local Git working tree. Nothing is staged or committed. `--3way` merges the patch when the tree has moved on. `--check` only reviews the patch and changes nothing.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "apply"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.apply",
+              "risk_classes": [
+                "local_write"
+              ],
+              "rule_id": "command.burst.apply",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [
+                        "-check"
+                      ],
+                      "interspersed_flags": [
+                        "--3way",
+                        "--check",
+                        "--check",
+                        "--force",
+                        "--help",
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "--check"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  "title": "Patch check that changes nothing",
+                  "variant_id": "check"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--3way",
+                            "--check",
+                            "--force",
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--allow-path",
+                            "--config",
+                            "--repo",
+                            "-allow-path",
+                            "-config",
+                            "-repo"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "apply"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--3way",
+                            "--check",
+                            "--force",
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--allow-path",
+                            "--config",
+                            "--repo",
+                            "-allow-path",
+                            "-config",
+                            "-repo"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "apply"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Run `burst apply LEASE --check` first and read its findings and file count."
+              ],
+              "severity": "high",
+              "title": "Burst patch apply"
+            },
+            {
+              "action_classes": [
+                "Burst patch safety override"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+              "family": null,
+              "matcher": {
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "--force"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "--force=t"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "-force"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "--allow-path"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": false,
+                      "forbidden_flags": [],
+                      "interspersed_flags": [],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "-allow-path"
+                      ],
+                      "required_flags_in_all_arguments": false,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  }
+                ],
+                "op": "any.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.apply-override",
+              "risk_classes": [
+                "local_write",
+                "policy_bypass"
+              ],
+              "rule_id": "command.burst.apply-override",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [
+                        "-check"
+                      ],
+                      "interspersed_flags": [
+                        "--3way",
+                        "--check",
+                        "--check",
+                        "--force",
+                        "--help",
+                        "--json"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--allow-path",
+                        "--config",
+                        "--repo",
+                        "-allow-path",
+                        "-config",
+                        "-repo"
+                      ],
+                      "required_flags": [
+                        "--check"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "apply"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  "title": "Patch check that changes nothing",
+                  "variant_id": "check"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--3way",
+                            "--check",
+                            "--force",
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--allow-path",
+                            "--config",
+                            "--repo",
+                            "-allow-path",
+                            "-config",
+                            "-repo"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "apply"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--3way",
+                            "--check",
+                            "--force",
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--allow-path",
+                            "--config",
+                            "--repo",
+                            "-allow-path",
+                            "-config",
+                            "-repo"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "apply"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
+                "Open single paths with `--allow-path` only after you read that part of the patch."
+              ],
+              "severity": "critical",
+              "title": "Burst patch safety override"
+            },
+            {
+              "action_classes": [
+                "Burst cloud job"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst run` and `burst wave`, which upload a snapshot of the Git working tree and run commands in paid cloud sandboxes. `--include` and `--include-ignored` add untracked or ignored files to the upload. `--env-file` sends its variables to the sandbox. `--allow-binary` accepts binary changes in the returned patch. `--no-patch` brings no patch back, but the upload and the cost stay.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "paths": [
+                    [
+                      "run"
+                    ],
+                    [
+                      "wave"
+                    ]
+                  ],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": []
+                },
+                "op": "executable-path-set.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.run",
+              "risk_classes": [
+                "execution",
+                "network_egress"
+              ],
+              "rule_id": "command.burst.run",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--allow-binary",
+                            "--help",
+                            "--include-ignored",
+                            "--json",
+                            "--no-collect-on-cancel",
+                            "--no-patch",
+                            "--retry-after-start",
+                            "--strict"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--attempts",
+                            "--config",
+                            "--env-file",
+                            "--include",
+                            "--jobs",
+                            "--max-log",
+                            "--max-report",
+                            "--name",
+                            "--parallel",
+                            "--patch",
+                            "--profile",
+                            "--repo",
+                            "--report",
+                            "--setup",
+                            "--shards",
+                            "--size",
+                            "--timeout",
+                            "--ttl",
+                            "-attempts",
+                            "-config",
+                            "-env-file",
+                            "-include",
+                            "-jobs",
+                            "-max-log",
+                            "-max-report",
+                            "-name",
+                            "-parallel",
+                            "-patch",
+                            "-profile",
+                            "-repo",
+                            "-report",
+                            "-setup",
+                            "-shards",
+                            "-size",
+                            "-timeout",
+                            "-ttl"
+                          ],
+                          "paths": [
+                            [
+                              "run"
+                            ],
+                            [
+                              "wave"
+                            ]
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--allow-binary",
+                            "--help",
+                            "--include-ignored",
+                            "--json",
+                            "--no-collect-on-cancel",
+                            "--no-patch",
+                            "--retry-after-start",
+                            "--strict"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--attempts",
+                            "--config",
+                            "--env-file",
+                            "--include",
+                            "--jobs",
+                            "--max-log",
+                            "--max-report",
+                            "--name",
+                            "--parallel",
+                            "--patch",
+                            "--profile",
+                            "--repo",
+                            "--report",
+                            "--setup",
+                            "--shards",
+                            "--size",
+                            "--timeout",
+                            "--ttl",
+                            "-attempts",
+                            "-config",
+                            "-env-file",
+                            "-include",
+                            "-jobs",
+                            "-max-log",
+                            "-max-report",
+                            "-name",
+                            "-parallel",
+                            "-patch",
+                            "-profile",
+                            "-repo",
+                            "-report",
+                            "-setup",
+                            "-shards",
+                            "-size",
+                            "-timeout",
+                            "-ttl"
+                          ],
+                          "paths": [
+                            [
+                              "run"
+                            ],
+                            [
+                              "wave"
+                            ]
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Check the command after `--`, the profile, `--ttl`, `--attempts` and, for a wave, the number of jobs before you approve the cost.",
+                "Read the files named by `--env-file`, `--include` and `--jobs` first.",
+                "Use `burst demo` to see the source scan and the patch review offline and for free."
+              ],
+              "severity": "high",
+              "title": "Burst cloud job"
+            },
+            {
+              "action_classes": [
+                "Burst cloud session"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst up`, which opens a paid cloud sandbox that stays after the command ends, for 4 hours by default and 24 hours at most. `--upload` sends the Git working tree and `--hook` runs a command from the burst config in the sandbox.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "up"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.up",
+              "risk_classes": [
+                "execution",
+                "network_egress"
+              ],
+              "rule_id": "command.burst.up",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json",
+                            "--upload"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--hook",
+                            "--include",
+                            "--name",
+                            "--profile",
+                            "--repo",
+                            "--size",
+                            "--ttl",
+                            "-config",
+                            "-hook",
+                            "-include",
+                            "-name",
+                            "-profile",
+                            "-repo",
+                            "-size",
+                            "-ttl"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "up"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [
+                            "-hook"
+                          ],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json",
+                            "--upload"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--hook",
+                            "--include",
+                            "--name",
+                            "--profile",
+                            "--repo",
+                            "--size",
+                            "--ttl",
+                            "-config",
+                            "-hook",
+                            "-include",
+                            "-name",
+                            "-profile",
+                            "-repo",
+                            "-size",
+                            "-ttl"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "up"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Use a short `--ttl`, and end the session with `burst down` when the work is done.",
+                "List the open sessions with `burst ls` before you open another one."
+              ],
+              "severity": "high",
+              "title": "Burst cloud session"
+            },
+            {
+              "action_classes": [
+                "Burst sandbox lifecycle change"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap`. They end sessions, stop jobs, bring the results of an interrupted job home, and delete cloud sandboxes. `down --all` and `cancel --all` act on every open session or job. `reap --dry-run` deletes nothing.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "paths": [
+                    [
+                      "cancel"
+                    ],
+                    [
+                      "collect"
+                    ],
+                    [
+                      "down"
+                    ],
+                    [
+                      "reap"
+                    ]
+                  ],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": []
+                },
+                "op": "executable-path-set.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.lifecycle",
+              "risk_classes": [
+                "destructive_shell",
+                "network_egress"
+              ],
+              "rule_id": "command.burst.lifecycle",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "allow_leading_options": false,
+                      "executables": [
+                        "burst"
+                      ],
+                      "fail_secure_unknown_options": true,
+                      "forbidden_flags": [
+                        "-dry-run"
+                      ],
+                      "interspersed_flags": [
+                        "--dry-run",
+                        "--help",
+                        "--json",
+                        "--quiet",
+                        "--stateless"
+                      ],
+                      "interspersed_options_with_values": [],
+                      "inverse_flag_pairs": [],
+                      "leading_options_with_values": [],
+                      "options_with_values": [
+                        "--config",
+                        "-config"
+                      ],
+                      "required_flags": [
+                        "--dry-run"
+                      ],
+                      "required_flags_in_all_arguments": true,
+                      "required_option_values": [],
+                      "subcommands": [
+                        "reap"
+                      ]
+                    },
+                    "op": "executable.v1"
+                  },
+                  "title": "Reap preview that deletes nothing",
+                  "variant_id": "dry-run"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--all",
+                            "--dry-run",
+                            "--help",
+                            "--json",
+                            "--quiet",
+                            "--stateless",
+                            "--wait"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--out",
+                            "--wave",
+                            "-config",
+                            "-out",
+                            "-wave"
+                          ],
+                          "paths": [
+                            [
+                              "cancel"
+                            ],
+                            [
+                              "collect"
+                            ],
+                            [
+                              "down"
+                            ],
+                            [
+                              "reap"
+                            ]
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--all",
+                            "--dry-run",
+                            "--help",
+                            "--json",
+                            "--quiet",
+                            "--stateless",
+                            "--wait"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--out",
+                            "--wave",
+                            "-config",
+                            "-out",
+                            "-wave"
+                          ],
+                          "paths": [
+                            [
+                              "cancel"
+                            ],
+                            [
+                              "collect"
+                            ],
+                            [
+                              "down"
+                            ],
+                            [
+                              "reap"
+                            ]
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Look at the targets with `burst ls` or `burst status`, and name one lease instead of `--all`.",
+                "Run `burst reap --dry-run` to see what a reap would delete."
+              ],
+              "severity": "high",
+              "title": "Burst sandbox lifecycle change"
+            },
+            {
+              "action_classes": [
+                "Burst binary upgrade"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst upgrade`, which downloads the latest release from GitHub and replaces the local burst binary.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "upgrade"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.upgrade",
+              "risk_classes": [
+                "network_egress",
+                "supply_chain"
+              ],
+              "rule_id": "command.burst.upgrade",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "upgrade"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "upgrade"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Run `burst version --check` to compare versions without a download."
+              ],
+              "severity": "high",
+              "title": "Burst binary upgrade"
+            },
+            {
+              "action_classes": [
+                "Burst local state change"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst init`, which writes the config and the key that signs sandbox ownership, and `burst prune`, which deletes finished leases with their logs and patches. `init` keeps files that exist.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "paths": [
+                    [
+                      "init"
+                    ],
+                    [
+                      "prune"
+                    ]
+                  ],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": []
+                },
+                "op": "executable-path-set.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.local-state",
+              "risk_classes": [
+                "destructive_shell",
+                "local_write"
+              ],
+              "rule_id": "command.burst.local-state",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--older",
+                            "--pool",
+                            "-config",
+                            "-older",
+                            "-pool"
+                          ],
+                          "paths": [
+                            [
+                              "init"
+                            ],
+                            [
+                              "prune"
+                            ]
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--config",
+                            "--older",
+                            "--pool",
+                            "-config",
+                            "-older",
+                            "-pool"
+                          ],
+                          "paths": [
+                            [
+                              "init"
+                            ],
+                            [
+                              "prune"
+                            ]
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": []
+                        },
+                        "op": "executable-path-set.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Run `burst status` before a prune, and apply or copy every patch that you still need.",
+                "Use `burst print config-example` to read the config format without writing a file."
+              ],
+              "severity": "medium",
+              "title": "Burst local state change"
+            },
+            {
+              "action_classes": [
+                "Burst local viewer"
+              ],
+              "default_mode": "review",
+              "description": "Identifies `burst ui`, which serves job status and logs over HTTP on 127.0.0.1 or ::1 until it is stopped or has no reader for 30 minutes. The printed link holds the access token.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "burst"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "ui"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.burst.permission.ui",
+              "risk_classes": [
+                "network_exposure"
+              ],
+              "rule_id": "command.burst.ui",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--addr",
+                            "--config",
+                            "--wave",
+                            "-addr",
+                            "-config",
+                            "-wave"
+                          ],
+                          "required_flags": [
+                            "--help"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "ui"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      },
+                      {
+                        "config": {
+                          "allow_leading_options": false,
+                          "executables": [
+                            "burst"
+                          ],
+                          "fail_secure_unknown_options": true,
+                          "forbidden_flags": [],
+                          "interspersed_flags": [
+                            "--help",
+                            "--json"
+                          ],
+                          "interspersed_options_with_values": [],
+                          "inverse_flag_pairs": [],
+                          "leading_options_with_values": [],
+                          "options_with_values": [
+                            "--addr",
+                            "--config",
+                            "--wave",
+                            "-addr",
+                            "-config",
+                            "-wave"
+                          ],
+                          "required_flags": [
+                            "-h"
+                          ],
+                          "required_flags_in_all_arguments": true,
+                          "required_option_values": [],
+                          "subcommands": [
+                            "ui"
+                          ]
+                        },
+                        "op": "executable.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Command help",
+                  "variant_id": "help"
+                }
+              ],
+              "safer_alternatives": [
+                "Use `burst watch --plain` or `burst status` to follow a wave without an open port."
+              ],
+              "severity": "low",
+              "title": "Burst local viewer"
+            }
+          ],
+          "safer_alternatives": [
+            "Run `burst apply LEASE --check` before you apply a patch, and `burst reap --dry-run` before you delete sandboxes.",
+            "Use `burst status`, `burst ls` and `burst watch` to look at jobs and sessions without changing them."
+          ],
+          "source": "built-in",
+          "version": "1.0.0"
+        },
+        "schema": "guard.command-extension-source.v1"
+      }
+    ],
+    "trust": {
+      "classes": {
+        "external": [
+          "command.a2ui-spectra",
+          "command.aether-vault",
+          "command.agent-gauntlet",
+          "command.agent-guard",
+          "command.agentbridge",
+          "command.agentburp",
+          "command.agenticjobs",
+          "command.agentsocks",
+          "command.agi-memory",
+          "command.ahp-devtunnel-cli",
+          "command.ai-dev",
+          "command.answerloops",
+          "command.aparta",
+          "command.apex",
+          "command.appimg",
+          "command.astrix",
+          "command.batterycontrol",
+          "command.blitcp",
+          "command.blkcp",
+          "command.burst",
+          "command.ccx",
+          "command.claude-tmux",
+          "command.cloudg",
+          "command.codesage",
+          "command.codex-migrate",
+          "command.cogext",
+          "command.crisp-tui",
+          "command.cross-exam",
+          "command.cs",
+          "command.ctty",
+          "command.dataman",
+          "command.dearmour",
+          "command.digline",
+          "command.dispat",
+          "command.drip",
+          "command.envseal",
+          "command.errand",
+          "command.faf-cli",
+          "command.flashpilot",
+          "command.formicx",
+          "command.fusen",
+          "command.genclave",
+          "command.gitsync",
+          "command.givi",
+          "command.golive",
+          "command.google-workspace.gog",
+          "command.google-workspace.gws",
+          "command.hashdup",
+          "command.hcs-trace",
+          "command.heavens",
+          "command.hey-hi-hello",
+          "command.iterlay",
+          "command.keibidrop",
+          "command.kelados",
+          "command.kim",
+          "command.kindling",
+          "command.kintsua",
+          "command.kranz",
+          "command.leaktap",
+          "command.librarybridge",
+          "command.llm-search-eval",
+          "command.llmrig",
+          "command.local-agent-tools",
+          "command.macscope",
+          "command.master-of",
+          "command.mcp-a7s-analytics",
+          "command.mcp-aadi-portfolio",
+          "command.mcp-agent-inception",
+          "command.mcp-agent-nexus",
+          "command.mcp-agent-wire",
+          "command.mcp-agenthub",
+          "command.mcp-agentic-linkedin",
+          "command.mcp-agnt-hub",
+          "command.mcp-aictx",
+          "command.mcp-aifa-memory",
+          "command.mcp-aletheia-mem",
+          "command.mcp-apple-docs-2.0-mcp",
+          "command.mcp-arch",
+          "command.mcp-architecture-intelligence-platform",
+          "command.mcp-asdecided",
+          "command.mcp-aseprite",
+          "command.mcp-askjev",
+          "command.mcp-astrix",
+          "command.mcp-authscan-verify",
+          "command.mcp-authyouragent",
+          "command.mcp-authzloom",
+          "command.mcp-axpilot",
+          "command.mcp-azure-vm-pricing",
+          "command.mcp-battle-training",
+          "command.mcp-beesum-mcp",
+          "command.mcp-belay",
+          "command.mcp-birkin-mnemosyne",
+          "command.mcp-borer",
+          "command.mcp-bowyer",
+          "command.mcp-brickproof-adb",
+          "command.mcp-cae-lanes",
+          "command.mcp-cairnmind",
+          "command.mcp-cappz-market",
+          "command.mcp-ccm",
+          "command.mcp-cf-mail-mcp",
+          "command.mcp-ci-guard",
+          "command.mcp-claude-faf-mcp",
+          "command.mcp-clipcmd",
+          "command.mcp-clipugc",
+          "command.mcp-co-review",
+          "command.mcp-codex-claude-bridge",
+          "command.mcp-compose-bridge",
+          "command.mcp-context-pill",
+          "command.mcp-contribos",
+          "command.mcp-creatoros-studio",
+          "command.mcp-cursormesh",
+          "command.mcp-daecore",
+          "command.mcp-dataranger",
+          "command.mcp-dchub",
+          "command.mcp-deadbolt",
+          "command.mcp-debuganything",
+          "command.mcp-deed-page",
+          "command.mcp-delphi-debugger",
+          "command.mcp-design-guard",
+          "command.mcp-designos-studio",
+          "command.mcp-dev-mcp",
+          "command.mcp-devscriptor",
+          "command.mcp-dockside",
+          "command.mcp-docusense",
+          "command.mcp-duckdb-vectors",
+          "command.mcp-elephas",
+          "command.mcp-enola",
+          "command.mcp-evernode-mcp",
+          "command.mcp-fablecut",
+          "command.mcp-ferraus",
+          "command.mcp-fetchsandbox",
+          "command.mcp-figlens",
+          "command.mcp-filesystem",
+          "command.mcp-floo",
+          "command.mcp-flowstate",
+          "command.mcp-forgeloopbridge",
+          "command.mcp-formscout",
+          "command.mcp-ftp",
+          "command.mcp-fynk",
+          "command.mcp-g-krusch",
+          "command.mcp-garmin-coach-mcp",
+          "command.mcp-genealogy-mcp",
+          "command.mcp-gigamail",
+          "command.mcp-gitferry",
+          "command.mcp-google-mcp-universal",
+          "command.mcp-google-workspace.gmail",
+          "command.mcp-graphite",
+          "command.mcp-halflife",
+          "command.mcp-health-vietnam",
+          "command.mcp-hydrascope",
+          "command.mcp-infundo",
+          "command.mcp-instapods",
+          "command.mcp-insumer",
+          "command.mcp-jd-church-website-audit",
+          "command.mcp-keepawake",
+          "command.mcp-kinetaios",
+          "command.mcp-knotlog",
+          "command.mcp-komodo-mcp",
+          "command.mcp-kranz",
+          "command.mcp-krusch",
+          "command.mcp-krusch-agentic-proxy",
+          "command.mcp-krusch-context-mcp",
+          "command.mcp-krusch-frontend-mcp",
+          "command.mcp-krusch-fs",
+          "command.mcp-krusch-git",
+          "command.mcp-krusch-grounded-harness",
+          "command.mcp-krusch-skylight",
+          "command.mcp-krusch-stack",
+          "command.mcp-kuuhaku",
+          "command.mcp-lattice-talk",
+          "command.mcp-latticelog",
+          "command.mcp-leadline",
+          "command.mcp-legwork",
+          "command.mcp-lienzo-ui",
+          "command.mcp-litepod",
+          "command.mcp-localsites",
+          "command.mcp-logbear",
+          "command.mcp-loomdesk",
+          "command.mcp-mac-address-lookup",
+          "command.mcp-maidan",
+          "command.mcp-maidan-coordinator",
+          "command.mcp-maidan-reviewer",
+          "command.mcp-maidan-stdio",
+          "command.mcp-maidan-worker",
+          "command.mcp-mail-server",
+          "command.mcp-maplestats",
+          "command.mcp-martllm",
+          "command.mcp-mcpshield",
+          "command.mcp-mdpublish",
+          "command.mcp-melra",
+          "command.mcp-mercadopago-mcp",
+          "command.mcp-mizan",
+          "command.mcp-monomem",
+          "command.mcp-musiccontext",
+          "command.mcp-netatmo-energy-mcp",
+          "command.mcp-neuro-mcp-router",
+          "command.mcp-njc-chain-reads",
+          "command.mcp-nosis-bunker",
+          "command.mcp-nuvui",
+          "command.mcp-obscrawl",
+          "command.mcp-obsidian-kanban",
+          "command.mcp-oceanalt",
+          "command.mcp-oids",
+          "command.mcp-omniforge-launch-audit",
+          "command.mcp-open-memex",
+          "command.mcp-openagentforum",
+          "command.mcp-openscreenshot",
+          "command.mcp-ops-brain",
+          "command.mcp-p6-mcp",
+          "command.mcp-padam-nocturne",
+          "command.mcp-pagevet",
+          "command.mcp-patchguard",
+          "command.mcp-pc-control",
+          "command.mcp-petasats",
+          "command.mcp-pineprompt",
+          "command.mcp-pinpoint",
+          "command.mcp-plim",
+          "command.mcp-plimsoll",
+          "command.mcp-pr-ui-compare",
+          "command.mcp-project-m",
+          "command.mcp-pumpkit",
+          "command.mcp-pursestring",
+          "command.mcp-quidli-connect",
+          "command.mcp-rattle-guard",
+          "command.mcp-raw-browser",
+          "command.mcp-reaper",
+          "command.mcp-rei-skills",
+          "command.mcp-rel-time",
+          "command.mcp-relay-workers",
+          "command.mcp-relayvora",
+          "command.mcp-remote-pc-mcp",
+          "command.mcp-repo-notebook",
+          "command.mcp-roslyngate",
+          "command.mcp-run",
+          "command.mcp-sage50",
+          "command.mcp-sculptis",
+          "command.mcp-seahorse",
+          "command.mcp-searchwala",
+          "command.mcp-secureinput",
+          "command.mcp-seminara",
+          "command.mcp-seq-mcp",
+          "command.mcp-setup-doctor",
+          "command.mcp-sidefx",
+          "command.mcp-siftwise",
+          "command.mcp-simplelogin-mcp",
+          "command.mcp-smithguard",
+          "command.mcp-sovereignlogos-scripture",
+          "command.mcp-spandelta",
+          "command.mcp-spechatch",
+          "command.mcp-specprism",
+          "command.mcp-spectra",
+          "command.mcp-sqlmigrationguard",
+          "command.mcp-stack-ai-flow",
+          "command.mcp-staticsave",
+          "command.mcp-switchbord",
+          "command.mcp-taskcarry",
+          "command.mcp-telemio",
+          "command.mcp-tether",
+          "command.mcp-thingery",
+          "command.mcp-tisty",
+          "command.mcp-toll",
+          "command.mcp-toolscript",
+          "command.mcp-tracetrim",
+          "command.mcp-trello-mcp",
+          "command.mcp-ultrathink",
+          "command.mcp-ulup-nexus",
+          "command.mcp-usecvislib",
+          "command.mcp-vericto-account",
+          "command.mcp-vericto-proxy",
+          "command.mcp-vicem",
+          "command.mcp-vome-home-assistant",
+          "command.mcp-voxai-mcp",
+          "command.mcp-vulnify",
+          "command.mcp-webcrawl",
+          "command.mcp-webmcp-gate",
+          "command.mcp-wever-labs",
+          "command.mcp-x-reader",
+          "command.mcp-xahau-mcp",
+          "command.mcp-xrpl-token-guard",
+          "command.mcp-xrpl-trading-lab",
+          "command.mcp-zambo",
+          "command.mcpguard",
+          "command.mori",
+          "command.netdoctor",
+          "command.noodle",
+          "command.ollama",
+          "command.omairc",
+          "command.opencomms",
+          "command.pithio",
+          "command.probe",
+          "command.procedural-memory",
+          "command.pyrig",
+          "command.recall",
+          "command.redpen",
+          "command.remote.essh",
+          "command.repo2nb",
+          "command.repopy",
+          "command.repro-surgeon",
+          "command.rls-saboteur",
+          "command.rota",
+          "command.routed",
+          "command.rozee",
+          "command.rungs",
+          "command.rupa",
+          "command.rwxmap",
+          "command.salesforce.sf",
+          "command.seatbelt-guard",
+          "command.secret-blast-radius",
+          "command.serverguardian",
+          "command.shellroute",
+          "command.shieldenv",
+          "command.showtime",
+          "command.simgit",
+          "command.skill-base",
+          "command.skill-sunset",
+          "command.skills-check-updates",
+          "command.snoboard",
+          "command.storage-clearer",
+          "command.syngraphe",
+          "command.theourgia",
+          "command.tui-runner",
+          "command.uivoid",
+          "command.unwreck",
+          "command.vaultsync",
+          "command.vttforge",
+          "command.where-are-we",
+          "command.x402shield",
+          "command.xcomm",
+          "command.xencode",
+          "command.xrpl-muse-skill",
+          "provider.examplevault"
+        ],
+        "first-party": [
+          "browser.browser-use",
+          "browser.browserbase",
+          "browser.browsermcp",
+          "browser.cdp-relay",
+          "browser.chrome-devtools-mcp",
+          "browser.claude-browser-pane",
+          "browser.claude-in-chrome",
+          "browser.computer-use",
+          "browser.harness-builtins",
+          "browser.playwright-mcp",
+          "browser.puppeteer-mcp",
+          "command.browser-automation",
+          "command.browser-drivers",
+          "command.container-runtime",
+          "command.data-protection",
+          "command.encoded-execution",
+          "command.filesystem",
+          "command.git",
+          "command.guard-self-protection",
+          "command.kubernetes-secrets",
+          "command.package.go",
+          "command.package.jvm",
+          "command.package.node",
+          "command.package.php",
+          "command.package.python",
+          "command.package.ruby",
+          "command.package.rust",
+          "command.package.system",
+          "command.shell-mutations",
+          "command.system",
+          "command.windows"
+        ],
+        "trusted-library": [
+          "command.api-gateway",
+          "command.backup.borg",
+          "command.backup.rclone",
+          "command.backup.restic",
+          "command.backup.velero",
+          "command.cdn",
+          "command.cicd.circleci",
+          "command.cicd.github",
+          "command.cicd.gitlab",
+          "command.cloud.aws",
+          "command.cloud.azure",
+          "command.cloud.digitalocean",
+          "command.cloud.gcp",
+          "command.database.mongodb",
+          "command.database.mysql",
+          "command.database.postgresql",
+          "command.database.redis",
+          "command.database.sqlite",
+          "command.database.supabase",
+          "command.dns.aws",
+          "command.dns.azure",
+          "command.dns.gcp",
+          "command.email",
+          "command.feature-flags",
+          "command.framework.laravel",
+          "command.github",
+          "command.infrastructure-as-code",
+          "command.kubernetes-operations",
+          "command.load-balancer",
+          "command.messaging.kafka",
+          "command.messaging.nats",
+          "command.messaging.rabbitmq",
+          "command.monitoring",
+          "command.payment",
+          "command.platform.heroku",
+          "command.platform.netlify",
+          "command.platform.vercel",
+          "command.remote.rsync",
+          "command.remote.scp",
+          "command.remote.ssh",
+          "command.search.elasticsearch",
+          "command.storage.aws-s3",
+          "command.storage.azure-blob",
+          "command.storage.google-cloud",
+          "command.storage.minio"
+        ]
+      },
+      "publishers": {
+        "hol": {
+          "displayName": "HOL",
+          "id": "hol"
+        },
+        "hol-curated": {
+          "displayName": "HOL curated library",
+          "id": "hol-curated"
+        }
+      },
+      "schemaVersion": "guard.extension-trust-class-map.v1"
+    }
+  },
+  "cases": [
+    {
+      "command": "burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --3way",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-three-way",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --json l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-json",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --repo \"/work/my repo\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-repo-with-space",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-force",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "/usr/local/bin/burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-path",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "\"/opt/my tools/burst\" apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-quoted-path-with-space",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "./burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-relative-path",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst 'apply' \"l0123456789abcdef0123\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-quoted-words",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "XDG_STATE_HOME=/tmp/example burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-environment-prefix",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "env burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-env-wrapper",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "timeout 60 burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-timeout-wrapper",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "bash -c 'burst apply l0123456789abcdef0123'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-shell-wrapper",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check && burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-check-then-apply",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst status; burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-sequence",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 | tee apply.log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-pipeline",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-without-lease",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --bogus",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-unknown-flag",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --check l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-first",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check=true",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-true",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --repo \"/work/my repo\" --check l0123456789abcdef0123 --json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-repo",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --3way --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-three-way",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-force",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check | tee review.log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-pipeline",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-false",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --check l0123456789abcdef0123 --check=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-turned-off-later",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --check=false l0123456789abcdef0123 --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-turned-on-later",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --check l0123456789abcdef0123 -check=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-turned-off-with-one-dash",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -- --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-after-delimiter",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --repo --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-as-repo-value",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -repo --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-as-repo-value-one-dash",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --allow-path --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-as-path-value",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --bogus --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-after-unknown-flag",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-one-dash-check-keeps-review",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-help",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-help-short",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply -help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-help-one-dash",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-help-after-lease",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -- --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-help-after-delimiter",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --repo --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-help-as-repo-value",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-inactive",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123",
+      "disabled_permissions": [
+        "command.burst.permission.apply"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-disabled-permission",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check",
+      "disabled_permissions": [
+        "command.burst.permission.apply"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-disabled-permission",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst status\nburst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-newline",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check || burst apply l0123456789abcdef0123 --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-check-or-force",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "(cd app && burst apply l0123456789abcdef0123)",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-subshell",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "if burst apply l0123456789abcdef0123 --check; then burst apply l0123456789abcdef0123; fi",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "apply-if-check-passes",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "exec burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-exec",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "command burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-command-builtin",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "sudo burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "require-reapproval",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-sudo",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 # --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-in-comment",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check=",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-empty-value",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check > review.txt 2>&1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-redirect",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "timeout 60 burst apply l0123456789abcdef0123 --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-timeout-wrapper",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply \"$LEASE\" --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-check-quoted-variable",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply $(cat lease.txt)",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "apply-command-substitution",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply \"l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "apply-unclosed-quote",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 \"--check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "apply-unclosed-quote-check",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst run -- burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-inside-remote-command",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-last",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force=true",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-true",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force=t",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-short-true",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply -force l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-one-dash",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --3way --force l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-three-way",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --allow-path .github/workflows/ci.yml",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-allow-path",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --allow-path=.github/workflows/ci.yml l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-allow-path-assigned",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -allow-path .env",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-allow-path-one-dash",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --allow-path \"docs/my file.sh\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-allow-path-with-space",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "sh -c 'burst apply --force l0123456789abcdef0123'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-shell-wrapper",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check && burst apply l0123456789abcdef0123 --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "override-compound",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-plain-apply",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-force-false",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --repo --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-force-as-repo-value",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -- --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-force-after-delimiter",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --check --force",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-check-force",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force --check l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-force-check",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --allow-path .env --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-allow-path-check",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force --check=false l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-check-false",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --check --force l0123456789abcdef0123 --check=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-check-turned-off-later",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123 --allow-path --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-check-as-path-value",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123 -- --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-force-check-after-delimiter",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-help",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-inactive",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --force l0123456789abcdef0123",
+      "disabled_permissions": [
+        "command.burst.permission.apply-override"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-disabled-permission",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123",
+      "disabled_permissions": [
+        "command.burst.permission.apply-override"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-disabled-plain-apply",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst apply --check --force l0123456789abcdef0123",
+      "disabled_permissions": [
+        "command.burst.permission.apply-override"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-disabled-check",
+      "rule_id": "command.burst.apply-override"
+    },
+    {
+      "command": "burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --no-patch --setup \"npm ci\" -- npm test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-no-patch",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --ttl 45m --timeout 30m --profile boat,heaven --size l -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-reordered",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --env-file ci.env -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-env-file",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --include \"my notes.txt\" --include-ignored -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-include",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --allow-binary -- make assets",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-allow-binary",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --json -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-json",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --config \"/work/my burst/config.json\" -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-config",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -- make --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-remote-help",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --no-patch -- cargo test -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-remote-help-short",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -- black --check .",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-remote-check",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --name --help -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-help-as-name-value",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -name --help -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-help-as-name-value-one-dash",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --setup -h -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-help-as-setup-value",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --bogus --help -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-help-after-unknown-flag",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-without-command",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "env CI=1 burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-env-wrapper",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "timeout 600 burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-timeout-wrapper",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "nohup burst run -- make test > burst.log 2>&1 &",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-nohup",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "bash -c 'burst run -- make test'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-shell-wrapper",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "cd app && burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "run-compound",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --json -- make test | jq .",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-pipeline",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst demo && burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "run-demo-then-run",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --shards 20 --no-patch -- ./shard.sh {i} {n}",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-shards",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --jobs jobs.jsonl --parallel 10",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-jobs",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "cat jobs.jsonl | burst wave --jobs -",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "wave-jobs-stdin",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --parallel 2 --jobs \"my jobs.jsonl\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-jobs-with-space",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave -shards 4 -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-one-dash-shards",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave -patch always -jobs jobs.jsonl",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-one-dash-patch",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --shards 2 -- make --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-remote-help",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --jobs --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-help-as-jobs-value",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run $BURST_FLAGS -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-expansion",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "nice -n 10 burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-nice",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --help=false -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-help-false-keeps-review",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-help",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-help-short",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --help -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-help-before-delimiter",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --no-patch --ttl 45m -h -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-help-after-known-flags",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "wave-help",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --jobs jobs.jsonl -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "wave-help-short",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-inactive",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -- make test",
+      "disabled_permissions": [
+        "command.burst.permission.run"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-disabled-permission",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst wave --jobs jobs.jsonl",
+      "disabled_permissions": [
+        "command.burst.permission.run"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "wave-disabled-permission",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run --help",
+      "disabled_permissions": [
+        "command.burst.permission.run"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-help-disabled-permission",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst run -- make --help",
+      "disabled_permissions": [
+        "command.burst.permission.run"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "run-remote-help-disabled-permission",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst up --profile boat",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat --name dev --ttl 24h --size l --upload --hook dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-full",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --upload --ttl=2h --name=dev --profile=boat",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-reordered",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat --upload --include \"my data\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-include",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat -hook dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-one-dash-hook",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat -hook=dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-one-dash-hook-assigned",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat --hook -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-help-as-hook-value",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst ls && burst up --profile boat",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "up-compound",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "env burst up --profile boat",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-env-wrapper",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "up-help",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat --upload -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "up-help-short",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "up-inactive",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst up --profile boat",
+      "disabled_permissions": [
+        "command.burst.permission.up"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "up-disabled-permission",
+      "rule_id": "command.burst.up"
+    },
+    {
+      "command": "burst down l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "down-lease",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst down dev",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "down-name",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst down --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "down-all",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst cancel l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "cancel-lease",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst cancel --wave w0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "cancel-wave",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst cancel --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "cancel-all",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst collect l0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "collect",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst collect l0123456789abcdef0123 --wait --out \"/work/my results\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "collect-out",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --stateless --quiet --config /etc/burst/reaper/config.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-stateless",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst ls; burst down dev && burst reap",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1,
+        2
+      ],
+      "id": "reap-compound",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run && burst reap",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "reap-preview-then-reap",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "timeout 120 burst reap --quiet",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-timeout-wrapper",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "reap-dry-run",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --stateless --dry-run --json --config /etc/burst/reaper/config.json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "reap-dry-run-reordered",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --json --dry-run | jq .",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "reap-dry-run-pipeline",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-false",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run --dry-run=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-turned-off-later",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run -dry-run=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-turned-off-with-one-dash",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap -- --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-after-delimiter",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --config --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-as-config-value",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst down dev --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "down-dry-run-is-no-preview",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst down --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "down-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst cancel -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "cancel-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst collect --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "collect-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "reap-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst collect l0123456789abcdef0123 --out --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "collect-help-as-out-value",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst down --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "lifecycle-inactive",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap",
+      "disabled_permissions": [
+        "command.burst.permission.lifecycle"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "lifecycle-disabled-permission",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst reap --dry-run",
+      "disabled_permissions": [
+        "command.burst.permission.lifecycle"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "lifecycle-disabled-dry-run",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst upgrade",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "upgrade",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst upgrade --json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "upgrade-json",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst version --check && burst upgrade",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "upgrade-compound",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst upgrade --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "upgrade-help",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst upgrade -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "upgrade-help-short",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst version --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "upgrade-version-check",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst upgrade",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "upgrade-inactive",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst upgrade",
+      "disabled_permissions": [
+        "command.burst.permission.upgrade"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "upgrade-disabled-permission",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst init",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "init",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst init --pool p0123456789abcdef",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "init-pool",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst init --config \"/work/my burst/config.json\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "init-config",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst prune",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "prune",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst prune --older 1h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "prune-older",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst status; burst prune --older=0s",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "prune-sequence",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst prune --older --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "prune-help-as-older-value",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst init --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "init-help",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst prune -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "prune-help",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst prune",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "local-state-inactive",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst init",
+      "disabled_permissions": [
+        "command.burst.permission.local-state"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "local-state-disabled-permission",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst ui",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ui",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui --wave w0123456789abcdef0123 --addr 127.0.0.1:8080",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ui-wave",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui > ui.log 2>&1 &",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ui-background",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ui-help",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ui-help-short",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ui-inactive",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst ui",
+      "disabled_permissions": [
+        "command.burst.permission.ui"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ui-disabled-permission",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst version",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-version",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst version --json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-version-json",
+      "rule_id": "command.burst.upgrade"
+    },
+    {
+      "command": "burst --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-top-level-help",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-top-level-help-short",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-help-word",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst help run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-help-word-with-command",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-no-command",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst status",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-status",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst status l0123456789abcdef0123 --json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-status-lease",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst status --wave w0123456789abcdef0123",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-status-wave",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst status --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-status-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst ls --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-ls",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst ls -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-ls-help",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst doctor",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-doctor",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst doctor --reaper",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-doctor-reaper",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst watch --wave w0123456789abcdef0123 --plain",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-watch",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst watch w0123456789abcdef0123 --interval 2s",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-watch-interval",
+      "rule_id": "command.burst.ui"
+    },
+    {
+      "command": "burst demo",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-demo",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst demo --json",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-demo-json",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst print cron",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-print-cron",
+      "rule_id": "command.burst.lifecycle"
+    },
+    {
+      "command": "burst print config-example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "read-print-config",
+      "rule_id": "command.burst.local-state"
+    },
+    {
+      "command": "burst launch -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "unknown-command",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst --json run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "unknown-leading-flag",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst -- run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "unknown-leading-delimiter",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "burst status apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "unrelated-status-named-like-a-command",
+      "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst-mode run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "unrelated-executable",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "echo burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "unrelated-echo",
+      "rule_id": "command.burst.run"
+    },
+    {
+      "command": "xargs burst run -- make test",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "run-xargs",
+      "rule_id": "command.burst.run"
+    }
+  ],
+  "schema": "guard.command-extension-fixtures.v1"
+}

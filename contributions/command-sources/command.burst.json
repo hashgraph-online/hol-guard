@@ -1,0 +1,1703 @@
+{
+  "extension": {
+    "action_classes": [
+      "Burst patch apply",
+      "Burst patch safety override",
+      "Burst cloud job",
+      "Burst cloud session",
+      "Burst sandbox lifecycle change",
+      "Burst binary upgrade",
+      "Burst local state change",
+      "Burst local viewer"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Reviews burst commands that apply sandbox patches to the working tree, upload source and run paid cloud sandboxes, change or delete sandboxes, replace the burst binary, change local burst state, or open the local viewer. Status, list, doctor, watch, demo, print, version and help commands add no match. Checked against burst v0.2.0.",
+    "ecosystem_ids": [],
+    "executables": [
+      "burst"
+    ],
+    "extension_id": "command.burst",
+    "homepage": "https://github.com/serhii12/burst",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "Apache-2.0",
+    "name": "burst command protection",
+    "permissions": [
+      {
+        "action_classes": [
+          "Burst patch apply"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst apply LEASE`, which writes a patch made in a cloud sandbox into the local Git working tree. Nothing is staged or committed. `--3way` merges the patch when the tree has moved on. `--check` only reviews the patch and changes nothing.",
+        "example_command": "burst apply l0123456789abcdef0123",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst patch apply",
+        "permission_id": "command.burst.permission.apply",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `burst apply LEASE --check` first and read its findings and file count."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst patch safety override"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+        "example_command": "burst apply --force l0123456789abcdef0123",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst patch safety override",
+        "permission_id": "command.burst.permission.apply-override",
+        "replacement_permission_id": null,
+        "risk_tier": "critical",
+        "safer_guidance": [
+          "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
+          "Open single paths with `--allow-path` only after you read that part of the patch."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst cloud job"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst run` and `burst wave`, which upload a snapshot of the Git working tree and run commands in paid cloud sandboxes. `--include` and `--include-ignored` add untracked or ignored files to the upload. `--env-file` sends its variables to the sandbox. `--allow-binary` accepts binary changes in the returned patch. `--no-patch` brings no patch back, but the upload and the cost stay.",
+        "example_command": "burst run -- make test",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst cloud job",
+        "permission_id": "command.burst.permission.run",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Check the command after `--`, the profile, `--ttl`, `--attempts` and, for a wave, the number of jobs before you approve the cost.",
+          "Read the files named by `--env-file`, `--include` and `--jobs` first.",
+          "Use `burst demo` to see the source scan and the patch review offline and for free."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst cloud session"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst up`, which opens a paid cloud sandbox that stays after the command ends, for 4 hours by default and 24 hours at most. `--upload` sends the Git working tree and `--hook` runs a command from the burst config in the sandbox.",
+        "example_command": "burst up --profile boat --name dev --ttl 4h --upload",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst cloud session",
+        "permission_id": "command.burst.permission.up",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Use a short `--ttl`, and end the session with `burst down` when the work is done.",
+          "List the open sessions with `burst ls` before you open another one."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst sandbox lifecycle change"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap`. They end sessions, stop jobs, bring the results of an interrupted job home, and delete cloud sandboxes. `down --all` and `cancel --all` act on every open session or job. `reap --dry-run` deletes nothing.",
+        "example_command": "burst down --all",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst sandbox lifecycle change",
+        "permission_id": "command.burst.permission.lifecycle",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Look at the targets with `burst ls` or `burst status`, and name one lease instead of `--all`.",
+          "Run `burst reap --dry-run` to see what a reap would delete."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst binary upgrade"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst upgrade`, which downloads the latest release from GitHub and replaces the local burst binary.",
+        "example_command": "burst upgrade",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst binary upgrade",
+        "permission_id": "command.burst.permission.upgrade",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `burst version --check` to compare versions without a download."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst local state change"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst init`, which writes the config and the key that signs sandbox ownership, and `burst prune`, which deletes finished leases with their logs and patches. `init` keeps files that exist.",
+        "example_command": "burst prune --older 14d",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst local state change",
+        "permission_id": "command.burst.permission.local-state",
+        "replacement_permission_id": null,
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Run `burst status` before a prune, and apply or copy every patch that you still need.",
+          "Use `burst print config-example` to read the config format without writing a file."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "Burst local viewer"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies `burst ui`, which serves job status and logs over HTTP on 127.0.0.1 or ::1 until it is stopped or has no reader for 30 minutes. The printed link holds the access token.",
+        "example_command": "burst ui",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Burst local viewer",
+        "permission_id": "command.burst.permission.ui",
+        "replacement_permission_id": null,
+        "risk_tier": "low",
+        "safer_guidance": [
+          "Use `burst watch --plain` or `burst status` to follow a wave without an open port."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "serhii12",
+      "id": "community.serhii12",
+      "url": "https://github.com/serhii12"
+    },
+    "reference_urls": [
+      "https://github.com/serhii12/burst/blob/v0.2.0/README.md",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/app.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/run.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/session.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/ops.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/setup.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/upgrade.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/app/ui.go",
+      "https://github.com/serhii12/burst/blob/v0.2.0/internal/patch/patch.go"
+    ],
+    "required": false,
+    "risk_classes": [
+      "destructive_shell",
+      "execution",
+      "local_write",
+      "network_egress",
+      "network_exposure",
+      "policy_bypass",
+      "supply_chain"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "Burst patch apply"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst apply LEASE`, which writes a patch made in a cloud sandbox into the local Git working tree. Nothing is staged or committed. `--3way` merges the patch when the tree has moved on. `--check` only reviews the patch and changes nothing.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": [
+              "apply"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.apply",
+        "risk_classes": [
+          "local_write"
+        ],
+        "rule_id": "command.burst.apply",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "-check"
+                ],
+                "interspersed_flags": [
+                  "--3way",
+                  "--check",
+                  "--check",
+                  "--force",
+                  "--help",
+                  "--json"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--check"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Patch check that changes nothing",
+            "variant_id": "check"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--3way",
+                      "--check",
+                      "--force",
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--allow-path",
+                      "--config",
+                      "--repo",
+                      "-allow-path",
+                      "-config",
+                      "-repo"
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "apply"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--3way",
+                      "--check",
+                      "--force",
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--allow-path",
+                      "--config",
+                      "--repo",
+                      "-allow-path",
+                      "-config",
+                      "-repo"
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "apply"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `burst apply LEASE --check` first and read its findings and file count."
+        ],
+        "severity": "high",
+        "title": "Burst patch apply"
+      },
+      {
+        "action_classes": [
+          "Burst patch safety override"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force=t"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--allow-path"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-allow-path"
+                ],
+                "required_flags_in_all_arguments": false,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.apply-override",
+        "risk_classes": [
+          "local_write",
+          "policy_bypass"
+        ],
+        "rule_id": "command.burst.apply-override",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "-check"
+                ],
+                "interspersed_flags": [
+                  "--3way",
+                  "--check",
+                  "--check",
+                  "--force",
+                  "--help",
+                  "--json"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--check"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Patch check that changes nothing",
+            "variant_id": "check"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--3way",
+                      "--check",
+                      "--force",
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--allow-path",
+                      "--config",
+                      "--repo",
+                      "-allow-path",
+                      "-config",
+                      "-repo"
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "apply"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--3way",
+                      "--check",
+                      "--force",
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--allow-path",
+                      "--config",
+                      "--repo",
+                      "-allow-path",
+                      "-config",
+                      "-repo"
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "apply"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
+          "Open single paths with `--allow-path` only after you read that part of the patch."
+        ],
+        "severity": "critical",
+        "title": "Burst patch safety override"
+      },
+      {
+        "action_classes": [
+          "Burst cloud job"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst run` and `burst wave`, which upload a snapshot of the Git working tree and run commands in paid cloud sandboxes. `--include` and `--include-ignored` add untracked or ignored files to the upload. `--env-file` sends its variables to the sandbox. `--allow-binary` accepts binary changes in the returned patch. `--no-patch` brings no patch back, but the upload and the cost stay.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "paths": [
+              [
+                "run"
+              ],
+              [
+                "wave"
+              ]
+            ],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": []
+          },
+          "op": "executable-path-set.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.run",
+        "risk_classes": [
+          "execution",
+          "network_egress"
+        ],
+        "rule_id": "command.burst.run",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--allow-binary",
+                      "--help",
+                      "--include-ignored",
+                      "--json",
+                      "--no-collect-on-cancel",
+                      "--no-patch",
+                      "--retry-after-start",
+                      "--strict"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--attempts",
+                      "--config",
+                      "--env-file",
+                      "--include",
+                      "--jobs",
+                      "--max-log",
+                      "--max-report",
+                      "--name",
+                      "--parallel",
+                      "--patch",
+                      "--profile",
+                      "--repo",
+                      "--report",
+                      "--setup",
+                      "--shards",
+                      "--size",
+                      "--timeout",
+                      "--ttl",
+                      "-attempts",
+                      "-config",
+                      "-env-file",
+                      "-include",
+                      "-jobs",
+                      "-max-log",
+                      "-max-report",
+                      "-name",
+                      "-parallel",
+                      "-patch",
+                      "-profile",
+                      "-repo",
+                      "-report",
+                      "-setup",
+                      "-shards",
+                      "-size",
+                      "-timeout",
+                      "-ttl"
+                    ],
+                    "paths": [
+                      [
+                        "run"
+                      ],
+                      [
+                        "wave"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--allow-binary",
+                      "--help",
+                      "--include-ignored",
+                      "--json",
+                      "--no-collect-on-cancel",
+                      "--no-patch",
+                      "--retry-after-start",
+                      "--strict"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--attempts",
+                      "--config",
+                      "--env-file",
+                      "--include",
+                      "--jobs",
+                      "--max-log",
+                      "--max-report",
+                      "--name",
+                      "--parallel",
+                      "--patch",
+                      "--profile",
+                      "--repo",
+                      "--report",
+                      "--setup",
+                      "--shards",
+                      "--size",
+                      "--timeout",
+                      "--ttl",
+                      "-attempts",
+                      "-config",
+                      "-env-file",
+                      "-include",
+                      "-jobs",
+                      "-max-log",
+                      "-max-report",
+                      "-name",
+                      "-parallel",
+                      "-patch",
+                      "-profile",
+                      "-repo",
+                      "-report",
+                      "-setup",
+                      "-shards",
+                      "-size",
+                      "-timeout",
+                      "-ttl"
+                    ],
+                    "paths": [
+                      [
+                        "run"
+                      ],
+                      [
+                        "wave"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Check the command after `--`, the profile, `--ttl`, `--attempts` and, for a wave, the number of jobs before you approve the cost.",
+          "Read the files named by `--env-file`, `--include` and `--jobs` first.",
+          "Use `burst demo` to see the source scan and the patch review offline and for free."
+        ],
+        "severity": "high",
+        "title": "Burst cloud job"
+      },
+      {
+        "action_classes": [
+          "Burst cloud session"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst up`, which opens a paid cloud sandbox that stays after the command ends, for 4 hours by default and 24 hours at most. `--upload` sends the Git working tree and `--hook` runs a command from the burst config in the sandbox.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": [
+              "up"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.up",
+        "risk_classes": [
+          "execution",
+          "network_egress"
+        ],
+        "rule_id": "command.burst.up",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--upload"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--hook",
+                      "--include",
+                      "--name",
+                      "--profile",
+                      "--repo",
+                      "--size",
+                      "--ttl",
+                      "-config",
+                      "-hook",
+                      "-include",
+                      "-name",
+                      "-profile",
+                      "-repo",
+                      "-size",
+                      "-ttl"
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "up"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [
+                      "-hook"
+                    ],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json",
+                      "--upload"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--hook",
+                      "--include",
+                      "--name",
+                      "--profile",
+                      "--repo",
+                      "--size",
+                      "--ttl",
+                      "-config",
+                      "-hook",
+                      "-include",
+                      "-name",
+                      "-profile",
+                      "-repo",
+                      "-size",
+                      "-ttl"
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "up"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Use a short `--ttl`, and end the session with `burst down` when the work is done.",
+          "List the open sessions with `burst ls` before you open another one."
+        ],
+        "severity": "high",
+        "title": "Burst cloud session"
+      },
+      {
+        "action_classes": [
+          "Burst sandbox lifecycle change"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap`. They end sessions, stop jobs, bring the results of an interrupted job home, and delete cloud sandboxes. `down --all` and `cancel --all` act on every open session or job. `reap --dry-run` deletes nothing.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "paths": [
+              [
+                "cancel"
+              ],
+              [
+                "collect"
+              ],
+              [
+                "down"
+              ],
+              [
+                "reap"
+              ]
+            ],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": []
+          },
+          "op": "executable-path-set.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.lifecycle",
+        "risk_classes": [
+          "destructive_shell",
+          "network_egress"
+        ],
+        "rule_id": "command.burst.lifecycle",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": true,
+                "forbidden_flags": [
+                  "-dry-run"
+                ],
+                "interspersed_flags": [
+                  "--dry-run",
+                  "--help",
+                  "--json",
+                  "--quiet",
+                  "--stateless"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--config",
+                  "-config"
+                ],
+                "required_flags": [
+                  "--dry-run"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "reap"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            "title": "Reap preview that deletes nothing",
+            "variant_id": "dry-run"
+          },
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--all",
+                      "--dry-run",
+                      "--help",
+                      "--json",
+                      "--quiet",
+                      "--stateless",
+                      "--wait"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--out",
+                      "--wave",
+                      "-config",
+                      "-out",
+                      "-wave"
+                    ],
+                    "paths": [
+                      [
+                        "cancel"
+                      ],
+                      [
+                        "collect"
+                      ],
+                      [
+                        "down"
+                      ],
+                      [
+                        "reap"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--all",
+                      "--dry-run",
+                      "--help",
+                      "--json",
+                      "--quiet",
+                      "--stateless",
+                      "--wait"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--out",
+                      "--wave",
+                      "-config",
+                      "-out",
+                      "-wave"
+                    ],
+                    "paths": [
+                      [
+                        "cancel"
+                      ],
+                      [
+                        "collect"
+                      ],
+                      [
+                        "down"
+                      ],
+                      [
+                        "reap"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Look at the targets with `burst ls` or `burst status`, and name one lease instead of `--all`.",
+          "Run `burst reap --dry-run` to see what a reap would delete."
+        ],
+        "severity": "high",
+        "title": "Burst sandbox lifecycle change"
+      },
+      {
+        "action_classes": [
+          "Burst binary upgrade"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst upgrade`, which downloads the latest release from GitHub and replaces the local burst binary.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": [
+              "upgrade"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.upgrade",
+        "risk_classes": [
+          "network_egress",
+          "supply_chain"
+        ],
+        "rule_id": "command.burst.upgrade",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "upgrade"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "upgrade"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `burst version --check` to compare versions without a download."
+        ],
+        "severity": "high",
+        "title": "Burst binary upgrade"
+      },
+      {
+        "action_classes": [
+          "Burst local state change"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst init`, which writes the config and the key that signs sandbox ownership, and `burst prune`, which deletes finished leases with their logs and patches. `init` keeps files that exist.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "paths": [
+              [
+                "init"
+              ],
+              [
+                "prune"
+              ]
+            ],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": []
+          },
+          "op": "executable-path-set.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.local-state",
+        "risk_classes": [
+          "destructive_shell",
+          "local_write"
+        ],
+        "rule_id": "command.burst.local-state",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--older",
+                      "--pool",
+                      "-config",
+                      "-older",
+                      "-pool"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ],
+                      [
+                        "prune"
+                      ]
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--config",
+                      "--older",
+                      "--pool",
+                      "-config",
+                      "-older",
+                      "-pool"
+                    ],
+                    "paths": [
+                      [
+                        "init"
+                      ],
+                      [
+                        "prune"
+                      ]
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": []
+                  },
+                  "op": "executable-path-set.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `burst status` before a prune, and apply or copy every patch that you still need.",
+          "Use `burst print config-example` to read the config format without writing a file."
+        ],
+        "severity": "medium",
+        "title": "Burst local state change"
+      },
+      {
+        "action_classes": [
+          "Burst local viewer"
+        ],
+        "default_mode": "review",
+        "description": "Identifies `burst ui`, which serves job status and logs over HTTP on 127.0.0.1 or ::1 until it is stopped or has no reader for 30 minutes. The printed link holds the access token.",
+        "family": null,
+        "matcher": {
+          "config": {
+            "allow_leading_options": false,
+            "executables": [
+              "burst"
+            ],
+            "fail_secure_unknown_options": false,
+            "forbidden_flags": [],
+            "interspersed_flags": [],
+            "interspersed_options_with_values": [],
+            "inverse_flag_pairs": [],
+            "leading_options_with_values": [],
+            "options_with_values": [],
+            "required_flags": [],
+            "required_flags_in_all_arguments": false,
+            "required_option_values": [],
+            "subcommands": [
+              "ui"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.ui",
+        "risk_classes": [
+          "network_exposure"
+        ],
+        "rule_id": "command.burst.ui",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {},
+              "matchers": [
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--addr",
+                      "--config",
+                      "--wave",
+                      "-addr",
+                      "-config",
+                      "-wave"
+                    ],
+                    "required_flags": [
+                      "--help"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "ui"
+                    ]
+                  },
+                  "op": "executable.v1"
+                },
+                {
+                  "config": {
+                    "allow_leading_options": false,
+                    "executables": [
+                      "burst"
+                    ],
+                    "fail_secure_unknown_options": true,
+                    "forbidden_flags": [],
+                    "interspersed_flags": [
+                      "--help",
+                      "--json"
+                    ],
+                    "interspersed_options_with_values": [],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [],
+                    "options_with_values": [
+                      "--addr",
+                      "--config",
+                      "--wave",
+                      "-addr",
+                      "-config",
+                      "-wave"
+                    ],
+                    "required_flags": [
+                      "-h"
+                    ],
+                    "required_flags_in_all_arguments": true,
+                    "required_option_values": [],
+                    "subcommands": [
+                      "ui"
+                    ]
+                  },
+                  "op": "executable.v1"
+                }
+              ],
+              "op": "any.v1"
+            },
+            "title": "Command help",
+            "variant_id": "help"
+          }
+        ],
+        "safer_alternatives": [
+          "Use `burst watch --plain` or `burst status` to follow a wave without an open port."
+        ],
+        "severity": "low",
+        "title": "Burst local viewer"
+      }
+    ],
+    "safer_alternatives": [
+      "Run `burst apply LEASE --check` before you apply a patch, and `burst reap --dry-run` before you delete sandboxes.",
+      "Use `burst status`, `burst ls` and `burst watch` to look at jobs and sessions without changing them."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}
