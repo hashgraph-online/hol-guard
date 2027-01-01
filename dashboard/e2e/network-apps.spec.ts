@@ -83,7 +83,9 @@ for (const gated of [false, true]) test("a closed app can open a private project
   let revoked = false;
   let removals = 0;
   await page.route("**/v1/context-assistance/workspace-access", route => {
-    expect(route.request().postDataJSON().input).toEqual({ action: "revoke", scope_id: scope.scope_id });
+    const input = route.request().postDataJSON().input;
+    if (input.action === "cluster_draft") return route.fulfill(result({ revision: "0".repeat(64), message: "", unconfirmed: false }));
+    expect(input).toEqual({ action: "revoke", scope_id: scope.scope_id });
     expect(revoked).toBe(true);
     removals++;
     revoked = false;
@@ -282,7 +284,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
       account: { account_suffix: "11223344", workspace_suffix: "55667788" } } });
   });
   const setup = profiles.getByRole("button", { name: "Set up or manage profiles" });
-  for (let i = 0; i < 6 && !await setup.evaluate(el => el === document.activeElement); i++)
+  for (let i = 0; i < 12 && !await setup.evaluate(el => el === document.activeElement); i++)
     await page.keyboard.press("Tab");
   await expect(setup).toBeFocused();
   await page.keyboard.press("Enter");
