@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { parseReleaseMarkdown, releaseMarkdownToText, safeHref } from "./release-markdown";
+import { parseReleaseMarkdown, safeHref } from "./release-markdown";
+import { releaseMarkdownToText } from "./release-markdown-text";
 import type { ReleaseBlock, ReleaseInline, ReleaseListItem } from "./release-markdown";
 
 function flatten(nodes: readonly ReleaseInline[]): string {

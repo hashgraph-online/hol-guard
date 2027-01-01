@@ -1,5 +1,5 @@
 //! A follow-up question carries the conversation the same agents already had.
-//! Only the dashboard can ask for it, for one named, finished conversation.
+//! Only the dashboard can ask for it, for one named conversation that is over.
 use super::*;
 
 // Older questions drop out of the saved conversation and the prompt together.
@@ -39,7 +39,10 @@ fn carried(
         return Err(RuntimeError::ScopeDenied);
     }
     let mut rounds = prior["earlier"].as_array().cloned().unwrap_or_default();
-    rounds.push(json!({"message":prior["message"],"replies":prior["replies"]}));
+    // A round that stopped early is asked again, so only what came before it stays.
+    if prior["next"].is_null() {
+        rounds.push(json!({"message":prior["message"],"replies":prior["replies"]}));
+    }
     while !rounds.is_empty() && json!(rounds).to_string().len() > LIMIT {
         rounds.remove(0);
     }
@@ -108,6 +111,15 @@ mod tests {
         let mut closed = prior;
         closed["follow_up_scopes"] = Value::Null;
         assert!(carried(&closed, "first", &team("start:")).is_err());
+    }
+
+    #[test]
+    fn asking_an_unfinished_follow_up_again_keeps_only_the_rounds_before_it() {
+        let mut prior = finished();
+        prior["earlier"] = json!([{"message":"Hello","replies":[]}]);
+        prior["next"] = json!("omp");
+        let rounds = carried(&prior, "first", &team("start:")).unwrap();
+        assert_eq!(json!(rounds), prior["earlier"]);
     }
 
     #[test]

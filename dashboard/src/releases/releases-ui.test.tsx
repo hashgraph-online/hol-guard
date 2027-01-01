@@ -491,10 +491,20 @@ const detail: ReleaseDetail = {
   // Text an agent wrote: a link always shows its address, and code stays as written.
   const source = "See [the recipe](https://example.com/tray) and `[a](https://example.com/b)`.\n\n```\nrows[0](cell)\n```";
   const text = (html: string) => html.split("<").map(part => part.slice(part.indexOf(">") + 1)).join("");
-  const shown = text(renderToStaticMarkup(createElement(ReleaseNotes, { source, showAddresses: true })));
+  const shown = text(renderToStaticMarkup(createElement(ReleaseNotes, { source, asWritten: true })));
   assert.match(shown, /See the recipe \(https:\/\/example\.com\/tray\) and \[a\]\(https:\/\/example\.com\/b\)\./);
   assert.match(shown, /rows\[0\]\(cell\)/);
   assert.doesNotMatch(text(renderToStaticMarkup(createElement(ReleaseNotes, { source }))), /\/tray/);
+
+  // Unfenced code, formulas and step numbers read the way the agent typed them.
+  const typed = ["def __init__(self):", "    return self._a * b * c ** 2, 2*3*4", "", "Match \\(x\\) in C:\\_logs."].join("\n");
+  const html = renderToStaticMarkup(createElement(ReleaseNotes, { source: typed, asWritten: true }));
+  assert.equal(text(html.replaceAll("<br/>", "<br>\n").replaceAll("</p><p", "</p>\n\n<p")), typed);
+  assert.match(html, /whitespace-pre-wrap/);
+  const words = renderToStaticMarkup(createElement(ReleaseNotes, { source: "**Bold** and *soft* words", asWritten: true }));
+  assert.match(words, /<strong[^>]*>.*Bold.*<\/strong>.*<em>.*soft/);
+  const steps = renderToStaticMarkup(createElement(ReleaseNotes, { source: "1. Run:\n\n```\nls\n```\n\n2. Next\n   1. Inner\n   2. Last", asWritten: true }));
+  assert.deepEqual([...steps.matchAll(/<li value="(\d+)"/g)].map(([, n]) => n), ["1", "2", "1", "2"]);
 }
 
 console.log("releases-ui.test.tsx passed");

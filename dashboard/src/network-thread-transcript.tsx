@@ -82,7 +82,7 @@ function Question({ text, focus }: { text: string; focus?: Ref<HTMLDivElement> }
 }
 
 function Words({ text }: { text: string }) {
-  return <div className="[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base"><ReleaseNotes showAddresses source={text} /></div>;
+  return <div className="[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base"><ReleaseNotes asWritten source={text} /></div>;
 }
 
 function Earlier({ message, replies }: NonNullable<Thread["earlier"]>[number]) {

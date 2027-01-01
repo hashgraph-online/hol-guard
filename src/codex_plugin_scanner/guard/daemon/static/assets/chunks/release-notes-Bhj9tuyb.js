@@ -27,8 +27,8 @@ function runLength(source, start, marker, max) {
   while (length < max && source[start + length] === marker) length += 1;
   return length;
 }
-function scanBudgetFor(source) {
-  return { left: source.length * 4 + 1e3 };
+function scanBudgetFor(source, asWritten = false) {
+  return { left: source.length * 4 + 1e3, asWritten };
 }
 function findWithin(source, token, from, budget) {
   if (budget.left <= 0) return -1;
@@ -47,6 +47,9 @@ function underscoreOpens(source, start) {
 }
 function underscoreCloses(source, end) {
   return !isWordCharacter(source, end);
+}
+function hugsWords(source, start, marker, close) {
+  return source[start] === "*" && !isWordCharacter(source, start - 1) && !isWordCharacter(source, close + marker) && /\S/.test(source[start + marker]) && /\S/.test(source[close - 1]);
 }
 function parseInline(source, depth = 0, budget = scanBudgetFor(source)) {
   const nodes = [];
@@ -69,7 +72,7 @@ function parseInline(source, depth = 0, budget = scanBudgetFor(source)) {
       continue;
     }
     if (char === "\\" && index + 1 < source.length && /[\\`*_[\]()#>~]/.test(source[index + 1])) {
-      plain += source[index + 1];
+      plain += budget.asWritten ? source.slice(index, index + 2) : source[index + 1];
       index += 2;
       continue;
     }
@@ -108,7 +111,7 @@ function parseInline(source, depth = 0, budget = scanBudgetFor(source)) {
           from = candidate + marker;
         }
       }
-      if (close !== -1 && close > index + marker) {
+      if (close > index + marker && (!budget.asWritten || hugsWords(source, index, marker, close))) {
         const inner = source.slice(index + marker, close);
         flush();
         nodes.push(
@@ -187,9 +190,11 @@ function startsBlock(line) {
 function listMarker(line) {
   const match = /^(\s*)(?:([-*+])|(\d{1,3})[.)])\s+(.*)$/.exec(line);
   if (!match) return null;
-  return { ordered: match[3] !== void 0, indent: match[1].length, text: match[4] };
+  return { ordered: match[3] !== void 0, indent: match[1].length, number: Number(match[3]), text: match[4] };
 }
-function parseReleaseMarkdown(source) {
+function parseReleaseMarkdown(source, asWritten = false) {
+  const inline = (part) => parseInline(part, 0, scanBudgetFor(part, asWritten));
+  const tidy = (part) => asWritten ? part.trimEnd() : part.trim();
   const text = source.length > MAX_SOURCE_CHARS ? source.slice(0, MAX_SOURCE_CHARS) : source;
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks = [];
@@ -222,7 +227,7 @@ function parseReleaseMarkdown(source) {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       const level = Math.min(3, heading[1].length);
-      blocks.push({ kind: "heading", level, children: parseInline(heading[2].trim()) });
+      blocks.push({ kind: "heading", level, children: inline(heading[2].trim()) });
       index += 1;
       continue;
     }
@@ -232,27 +237,27 @@ function parseReleaseMarkdown(source) {
         quoted.push(lines[index].replace(/^\s*>\s?/, ""));
         index += 1;
       }
-      blocks.push({ kind: "quote", children: parseInline(quoted.join("\n").trim()) });
+      blocks.push({ kind: "quote", children: inline(tidy(quoted.join("\n"))) });
       continue;
     }
     const marker = listMarker(line);
     if (marker) {
-      const result = readList(lines, index);
+      const result = readList(lines, index, asWritten);
       blocks.push(result.block);
       index = result.next;
       continue;
     }
-    const paragraph = [lines[index].trim()];
+    const paragraph = [tidy(lines[index])];
     index += 1;
     while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index])) {
-      paragraph.push(lines[index].trim());
+      paragraph.push(tidy(lines[index]));
       index += 1;
     }
-    blocks.push({ kind: "paragraph", children: parseInline(paragraph.join("\n")) });
+    blocks.push({ kind: "paragraph", children: inline(paragraph.join("\n")) });
   }
   return blocks;
 }
-function readList(lines, start, depth = 0) {
+function readList(lines, start, asWritten, depth = 0) {
   const first = listMarker(lines[start]);
   const ordered = first ? first.ordered : false;
   const baseIndent = first ? first.indent : 0;
@@ -270,7 +275,7 @@ function readList(lines, start, depth = 0) {
     if (!marker || marker.indent < baseIndent || marker.ordered !== ordered) break;
     if (marker.indent > baseIndent) {
       const parent = items[items.length - 1];
-      const nested = readList(lines, index, depth + 1);
+      const nested = readList(lines, index, asWritten, depth + 1);
       if (parent && nested.block.kind === "list") {
         parent.items.push(...nested.block.items);
         if (parent.items.length > MAX_LIST_ITEMS) parent.items.length = MAX_LIST_ITEMS;
@@ -284,17 +289,19 @@ function readList(lines, start, depth = 0) {
     const lead = [marker.text];
     index += 1;
     while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index])) {
-      lead.push(lines[index].trim());
+      const own = Math.min(line.length - marker.text.length, lines[index].search(/\S/));
+      lead.push(asWritten ? lines[index].slice(own).trimEnd() : lines[index].trim());
       index += 1;
     }
-    items.push({ children: parseInline(lead.join("\n")), items: [] });
+    const text = lead.join("\n");
+    items.push({ children: parseInline(text, 0, scanBudgetFor(text, asWritten)), items: [], ...asWritten && ordered ? { number: marker.number } : {} });
   }
   if (depth + 1 >= MAX_LIST_DEPTH) {
     const flattened = [];
     const collect = (source) => {
       for (const item of source) {
         if (flattened.length >= MAX_LIST_ITEMS) return;
-        flattened.push({ children: item.children, items: [] });
+        flattened.push({ ...item, items: [] });
         collect(item.items);
       }
     };
@@ -306,9 +313,9 @@ function readList(lines, start, depth = 0) {
 function parseReleaseInline(source) {
   return parseInline(source.slice(0, MAX_SOURCE_CHARS).replace(/\r\n?/g, "\n").trim());
 }
-const ShowAddresses = reactExports.createContext(false);
+const AsWritten = reactExports.createContext(false);
 function ReleaseLink({ node }) {
-  const showAddress = reactExports.useContext(ShowAddresses);
+  const showAddress = reactExports.useContext(AsWritten);
   const [only] = node.children;
   const named = node.children.length !== 1 || only.kind !== "text" || only.text !== node.href;
   const shown = showAddress ? [{ kind: "text", text: node.href }] : node.children;
@@ -356,10 +363,15 @@ function InlineNodes({ nodes }) {
   }) });
 }
 function ListItems({ items, depth }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: items.map((item, position) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "pl-1 marker:text-brand-blue/45", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: items.map((item, position) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { value: item.number, className: "pl-1 marker:text-brand-blue/45", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(InlineNodes, { nodes: item.children }),
-    item.items.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1.5 list-[circle] space-y-1.5 pl-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ListItems, { items: item.items, depth: depth + 1 }) }) : null
+    item.items.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(NestedItems, { items: item.items, depth: depth + 1 })
   ] }, position)) });
+}
+function NestedItems({ items, depth }) {
+  const list = /* @__PURE__ */ jsxRuntimeExports.jsx(ListItems, { items, depth });
+  if (items[0].number !== void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-1.5 list-decimal space-y-1.5 pl-5", children: list });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-1.5 list-[circle] space-y-1.5 pl-5", children: list });
 }
 function CodeBlock({ block }) {
   const [copied, setCopied] = reactExports.useState(false);
@@ -407,10 +419,10 @@ function Block({ block }) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx("hr", { className: "my-5 border-brand-dark/10" });
   }
 }
-function ReleaseNotes({ source, showAddresses = false }) {
-  const blocks = reactExports.useMemo(() => parseReleaseMarkdown(source), [source]);
+function ReleaseNotes({ source, asWritten = false }) {
+  const blocks = reactExports.useMemo(() => parseReleaseMarkdown(source, asWritten), [source, asWritten]);
   if (blocks.length === 0) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(ShowAddresses.Provider, { value: showAddresses, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "max-w-[68ch]", children: blocks.map((block, position) => /* @__PURE__ */ jsxRuntimeExports.jsx(Block, { block }, `${block.kind}-${position}`)) }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(AsWritten.Provider, { value: asWritten, children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: asWritten ? "max-w-[68ch] whitespace-pre-wrap" : "max-w-[68ch]", children: blocks.map((block, position) => /* @__PURE__ */ jsxRuntimeExports.jsx(Block, { block }, `${block.kind}-${position}`)) }) });
 }
 function ReleaseInlineText({ source }) {
   const nodes = reactExports.useMemo(() => parseReleaseInline(source), [source]);

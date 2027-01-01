@@ -1,8 +1,8 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-Co_3SpVp.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-TVrdNHQj.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-FyJ8KpmK.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-CQOgF-yg.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-TVrdNHQj.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-CQOgF-yg.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-fYkcli2d.js";
-import { R as ReleaseNotes } from "./release-notes-ExnKOmgO.js";
+import { R as ReleaseNotes } from "./release-notes-Bhj9tuyb.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
 import "./connect-guard-cloud-button-CwuvcfQj.js";
 import "./app-catalog-QSejsdJy.js";
@@ -225,7 +225,7 @@ function Question({ text, focus }) {
   ] });
 }
 function Words({ text }) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReleaseNotes, { showAddresses: true, source: text }) });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReleaseNotes, { asWritten: true, source: text }) });
 }
 function Earlier({ message, replies }) {
   const answers = replies.map((reply, i) => /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "space-y-2", children: [
@@ -462,8 +462,11 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
   const [error, setError] = reactExports.useState("");
   const names = new Intl.ListFormat("en").format(team.map((p) => name(p.app)));
   const { message } = draft;
-  const finished = !!thread.follow_up_scopes && !thread.next && !thread.received_attachment;
-  const carries = finished && !fresh;
+  const carriable = !!thread.follow_up_scopes && !thread.received_attachment && (!thread.next || !!thread.earlier?.length);
+  const carries = carriable && !fresh;
+  const fallback = carries ? "Ask a follow-up" : "Ask something new";
+  const legend = thread.next ? "Ask again" : fallback;
+  const shown = thread.next && thread.earlier?.length ? "your earlier questions and answers" : "this conversation";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   const ready = !!message.trim() && !tooLong && !full && !busy;
   async function send(proof) {
@@ -522,7 +525,7 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.requestSubmit();
         },
         children: /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate, className: "min-w-0 space-y-3", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-2 font-semibold", children: carries ? "Ask a follow-up" : thread.next ? "Ask again" : "Ask something new" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-2 font-semibold", children: legend }),
           draft.field,
           tooLong && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "That’s too long to send at once. Shorten it a little." }),
           error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
@@ -533,12 +536,14 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
             team.length > 1 ? "They" : "It",
             " ",
             carries ? "can" : "won’t",
-            " see this conversation."
+            " see ",
+            shown,
+            "."
           ] }),
           !draft.recovering && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { type: "submit", disabled: !ready, children: busy ? "Sending…" : "Send" }),
             !message && thread.next && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => draft.change(thread.message), children: "Use the same question" }),
-            finished && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setFresh(!fresh), children: fresh ? "Keep this conversation going" : "Start something new" }),
+            carriable && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setFresh(!fresh), children: fresh ? "Keep this conversation going" : "Start something new" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: choose, children: "Choose who answers" })
           ] })
         ] })
@@ -552,7 +557,7 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
         gate,
         title: "Send your question",
         preview: message,
-        detail: names + (carries ? " will see this conversation and your new question." : " will see your new question."),
+        detail: names + (carries ? ` will see ${shown} and your new question.` : " will see your new question."),
         confirmLabel: "Send",
         pending: busy,
         error: proofError,
@@ -565,7 +570,7 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Co_3SpVp.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-FyJ8KpmK.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -781,7 +786,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-Co_3SpVp.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-FyJ8KpmK.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

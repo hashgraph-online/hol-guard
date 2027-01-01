@@ -25,7 +25,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     const participants = (question.participants as string[][]).map(([session]) => session.replace("start:", ""));
     const done = made.replies.length === participants.length;
     return { thread_id: "thread-" + made.questions.length, ...(made.earlier.length ? { earlier: made.earlier } : {}),
-      ...(done ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
+      ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
   const hold = { send: undefined as Promise<void> | undefined, failSend: false, loseSend: false, loseCreate: false, statusDown: false };
@@ -80,7 +80,7 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     if (hold.failSend) return route.fulfill({ status: 409, json: { code: "context_resource_limit" } });
     const last = made.questions.at(-1);
     if (input.continues) expect(input.continues).toBe("thread-" + made.questions.length);
-    made.earlier = input.continues ? [...made.earlier, { message: last?.message, replies: made.replies }] : [];
+    made.earlier = input.continues ? made.ended ? made.earlier : [...made.earlier, { message: last?.message, replies: made.replies }] : [];
     made.replies = [];
     made.ended = false;
     made.questions.push(input);
@@ -249,6 +249,28 @@ test("a question nobody finished can be asked again in one press", async ({ page
   await expect.poll(() => made.questions.length).toBe(2);
   expect(made.questions[1]).toMatchObject({ message: "Compare two phone plans" });
   expect(made.questions[1]).not.toHaveProperty("continues");
+});
+
+test("asking an unfinished follow-up again keeps the conversation before it", async ({ page }) => {
+  const { made, question, start } = await firstRun(page, { cluster: true });
+  await question.fill("Plan three dinners");
+  await start.click();
+  await expect.poll(() => made.questions.length).toBe(1);
+  made.replies.push({ app: "codex", text: "Soup." }, { app: "omp", text: "Soup, wraps and pasta." });
+  const box = page.getByLabel("Message to agents");
+  await expect(box).toBeVisible({ timeout: 10_000 });
+  await box.fill("Make it shorter");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => made.questions.length).toBe(2);
+  made.ended = true;
+  await expect(page.getByText("They can see your earlier questions and answers.")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Use the same question" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect.poll(() => made.questions.length).toBe(3);
+  expect(made.questions[2]).toMatchObject({ continues: "thread-2", message: "Make it shorter" });
+  const chat = page.getByRole("region", { name: "Group conversation" });
+  await expect(chat.getByText("Soup, wraps and pasta.")).toBeVisible();
+  await expect(chat.getByText("Make it shorter", { exact: true })).toHaveCount(1);
 });
 
 test("a question that may already be on its way is not sent twice", async ({ page }) => {

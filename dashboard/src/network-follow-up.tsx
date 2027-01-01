@@ -37,9 +37,12 @@ export function FollowUp({ thread, team, network, device, draft, full, busy, set
   const [error, setError] = useState("");
   const names = new Intl.ListFormat("en").format(team.map(p => name(p.app)));
   const { message } = draft;
-  // Guard carries a conversation forward only once everyone has answered.
-  const finished = !!thread.follow_up_scopes && !thread.next && !thread.received_attachment;
-  const carries = finished && !fresh;
+  // Guard carries answered questions forward. One that stopped early is asked again.
+  const carriable = !!thread.follow_up_scopes && !thread.received_attachment && (!thread.next || !!thread.earlier?.length);
+  const carries = carriable && !fresh;
+  const fallback = carries ? "Ask a follow-up" : "Ask something new";
+  const legend = thread.next ? "Ask again" : fallback;
+  const shown = thread.next && thread.earlier?.length ? "your earlier questions and answers" : "this conversation";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   const ready = !!message.trim() && !tooLong && !full && !busy;
 
@@ -86,23 +89,23 @@ export function FollowUp({ thread, team, network, device, draft, full, busy, set
     onSubmit={(event: FormEvent) => { event.preventDefault(); void send(); }}
     onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.requestSubmit(); }}>
     <fieldset disabled={busy || !!gate} className="min-w-0 space-y-3">
-      <legend className="mb-2 font-semibold">{carries ? "Ask a follow-up" : thread.next ? "Ask again" : "Ask something new"}</legend>
+      <legend className="mb-2 font-semibold">{legend}</legend>
       {draft.field}
       {tooLong && <p role="alert">That’s too long to send at once. Shorten it a little.</p>}
       {error && <p role="alert">{error}</p>}
       {full && <p role="status">Too many agents are working right now. Wait for one to finish.</p>}
-      <p className="text-sm text-slate-600">{names} will answer. {team.length > 1 ? "They" : "It"} {carries ? "can" : "won’t"} see this conversation.</p>
+      <p className="text-sm text-slate-600">{names} will answer. {team.length > 1 ? "They" : "It"} {carries ? "can" : "won’t"} see {shown}.</p>
       {!draft.recovering && <div className="flex flex-wrap items-center gap-2">
         <ActionButton type="submit" disabled={!ready}>{busy ? "Sending…" : "Send"}</ActionButton>
         {!message && thread.next && <ActionButton variant="outline" onClick={() => draft.change(thread.message)}>Use the same question</ActionButton>}
-        {finished && <ActionButton variant="quiet" onClick={() => setFresh(!fresh)}>{fresh ? "Keep this conversation going" : "Start something new"}</ActionButton>}
+        {carriable && <ActionButton variant="quiet" onClick={() => setFresh(!fresh)}>{fresh ? "Keep this conversation going" : "Start something new"}</ActionButton>}
         <ActionButton variant="quiet" onClick={choose}>Choose who answers</ActionButton>
       </div>}
     </fieldset>
   </form>
   {/* The dialog has its own form, so it stays outside this one. */}
   {gate && <SettingsSaveProofModal open mode="verify-save" gate={gate} title="Send your question" preview={message}
-      detail={names + (carries ? " will see this conversation and your new question." : " will see your new question.")}
+      detail={names + (carries ? ` will see ${shown} and your new question.` : " will see your new question.")}
       confirmLabel="Send" pending={busy} error={proofError}
       onCancel={() => { setGate(undefined); setProofError(null); }} onConfirm={proof => void send(proof)} />}
   </>;
