@@ -342,58 +342,85 @@ def _review_native_edge_once(
             # discarding it turns ordinary work into an approval row. The
             # fence's own entry check still refuses to start a review that is
             # already out of time.
-        # Sample locally just before settlement. Another resident round trip
-        # would widen the interval between the last observation and the spend.
-        equal = False
-        if binding["compare"]:
-            equal = published_binding_token(worker.policy_snapshot_publisher) == unleased_binding
-        refusal = binding["refusal"][int(equal)]
-        if refusal is not None:
-            return refuse(refusal)
-        if handoff["defer_recording"]:
+        if claimed_saved_allow_hash is not None:
+            from ..native_hook_direct import _DRIVER
+            from ..native_stdio import driver_exchange
             from .hook_worker_native import _record_native_pre_activity
 
-            uncertain = delivery.attempt is not None and delivery.attempt.uncertain
-            writers = evidence_plan(event_name)["claimed"][int(uncertain)]
-            steps = writers[int(final_pre_tool_handoff_supported(worker))]
-            if "receipt" in steps:
-                submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-            if handoff["spend_after_check"] and claimed_saved_allow_hash is not None:
-                spent = native_review_settle_claimed_payload(
-                    worker.store,
-                    harness=harness,
-                    payload=payload,
-                    workspace=workspace,
-                    identity=claimed_saved_allow_hash,
-                    claimed_saved_allow_hash=claimed_saved_allow_hash,
-                    claimed_approval_request_id=claimed_approval_request_id,
-                    spend=True,
-                    final_response=response,
-                    spend_before_ms=None
-                    if deadline is None
-                    else int((time.time() + deadline - time.monotonic()) * 1000),
-                )
-                if isinstance(spent, dict):
-                    return spent
-                settlement = _HANDOFF["settlement"].get(spent) if isinstance(spent, str) else None
-                if settlement == "kept_for_retry":
-                    from .hook_fail_closed import kept_for_retry
+            identity = claimed_saved_allow_hash
 
-                    return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-                if settlement != "deliver":
-                    if "flush_on_failure" in steps:
-                        submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-                    return refuse(_BINDING["settlement"])
-            if "activity" in steps:
-                response = _record_native_pre_activity(
-                    worker,
-                    harness,
-                    payload,
-                    response,
-                    delivery.receipt,
-                    recorded=delivery.activity_recorded,
-                    receipt_recorded=delivery.receipt_recorded or "receipt" in steps,
-                )
+            def finalize(step: dict[str, Any]) -> dict[str, object] | None:
+                nonlocal response
+                if step["op"] == "activity":
+                    response = _record_native_pre_activity(
+                        worker,
+                        harness,
+                        payload,
+                        response,
+                        delivery.receipt,
+                        recorded=delivery.activity_recorded,
+                        receipt_recorded=delivery.receipt_recorded or step["receipt"],
+                    )
+                    return {"ok": True}
+                if step["op"] == "receipt":
+                    submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+                    return {"ok": True}
+                if step["op"] != "commit_claim":
+                    return None
+                # No driver round trip between sampling the binding and using it.
+                if step["compare"] and published_binding_token(worker.policy_snapshot_publisher) != unleased_binding:
+                    return {"ok": True, "bound": False}
+                if step["receipt"]:
+                    submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+                spent = None
+                if step["spend"]:
+                    spent = native_review_settle_claimed_payload(
+                        worker.store,
+                        harness=harness,
+                        payload=payload,
+                        workspace=workspace,
+                        identity=identity,
+                        claimed_saved_allow_hash=identity,
+                        claimed_approval_request_id=claimed_approval_request_id,
+                        spend=True,
+                        final_response=response,
+                        spend_before_ms=None
+                        if deadline is None
+                        else int((time.time() + deadline - time.monotonic()) * 1000),
+                    )
+                return {"ok": True, "bound": True, "spent": spent}
+
+            # A late spend must still reach the store with the original deadline.
+            now = time.monotonic()
+            limit = now + 60 if deadline is None else max(now + 1, deadline)
+            result = driver_exchange(
+                _DRIVER,
+                limit,
+                {
+                    "finalize_claim": {
+                        "event": event_name,
+                        "harness": harness,
+                        "claim": claim_saved_approval,
+                        "unleased": fenced is None,
+                        "present": unleased_binding is not None,
+                        "uncertain": delivery.attempt is not None and delivery.attempt.uncertain,
+                        "combined": final_pre_tool_handoff_supported(worker),
+                    }
+                },
+                finalize,
+                propagate=True,
+            )
+            if not result:
+                return refuse(_BINDING["settlement"])
+            if isinstance(result.get("response"), dict):
+                return result["response"]
+            if result.get("deliver") is not True:
+                return refuse(result.get("failure") or _BINDING["settlement"])
+        else:
+            equal = binding["compare"] and published_binding_token(worker.policy_snapshot_publisher) == unleased_binding
+            refusal = binding["refusal"][int(equal)]
+            if refusal is not None:
+                return refuse(refusal)
         if native_used:
             worker.metrics.record_route("native_resident")
         if delivery.reviewed_harness is not None:
