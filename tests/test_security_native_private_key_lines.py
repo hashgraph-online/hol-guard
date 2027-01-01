@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-
 from codex_plugin_scanner.checks.security_credential_legacy import _first_private_key_line
 
 
@@ -17,4 +16,6 @@ def test_private_key_body_line_boundaries(separator: str) -> None:
     body = "synthetic-not-a-real-private-key-material"
     assert _first_private_key_line(Path("fixture.pem"), separator.join(("unrelated", header, body, footer))) == 2
     assert _first_private_key_line(Path("fixture.pem"), separator.join(("unrelated", header, footer))) is None
-    assert _first_private_key_line(Path("README.md"), separator.join(("unrelated", header, "[redacted]", footer))) is None
+    assert (
+        _first_private_key_line(Path("README.md"), separator.join(("unrelated", header, "[redacted]", footer))) is None
+    )
