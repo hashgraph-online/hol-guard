@@ -237,6 +237,9 @@ impl Engine {
         let attachment = attachment
             .map(|note| {
                 let n = inboxes.as_ref().map_or(0, |p| p.routes.len());
+                if n > 0 && note.approved_audience.as_ref() != Some(&participants) {
+                    return Err(RuntimeError::ScopeDenied);
+                }
                 self.select_attachment(runtime, &network, &participants[n..], &apps[n..], note)
             })
             .transpose()?;

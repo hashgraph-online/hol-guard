@@ -14,6 +14,8 @@ pub(crate) struct Plan {
     pub(super) sender_scope: String,
     epoch: u64,
     pub(super) routes: Vec<Route>,
+    #[serde(default)]
+    project_brief: Option<round_inbox::BriefAction>,
     #[serde(skip)]
     pub(crate) generation: Option<u64>,
 }
@@ -48,6 +50,7 @@ pub(super) struct Round {
     until: chrono::DateTime<chrono::Utc>,
     pending: Option<Delivery>,
     stopping: bool,
+    brief_unavailable: bool,
     next_check: Instant,
 }
 
@@ -142,6 +145,7 @@ impl Round {
             until: chrono::Utc::now() + chrono::TimeDelta::hours(1),
             pending: None,
             stopping: false,
+            brief_unavailable: false,
             next_check: Instant::now(),
         })
     }
@@ -181,6 +185,10 @@ impl Round {
     }
 
     pub(super) fn describe(&self, view: &mut Value, saving: bool) {
+        if let Some(action) = self.plan.project_brief {
+            view["project_brief"] = json!(action);
+            view["brief_unavailable"] = json!(self.brief_unavailable);
+        }
         if saving {
             view["inbox_selection"] = json!({
                 "scope":self.owner, "epoch":self.plan.epoch, "routes":self.plan.routes
@@ -267,9 +275,15 @@ pub(super) fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeE
 }
 
 impl Conversation {
-    pub(super) fn inbox_prompt(&self) -> Result<String, RuntimeError> {
+    pub(super) fn inbox_prompt(&self) -> Result<Vec<Value>, RuntimeError> {
         let round = self.inbox.as_ref().ok_or(RuntimeError::ScopeDenied)?;
-        round_inbox::prompt(self.participant_view(), round.plan.routes.len() == 2)
+        round_inbox::prompt(
+            self.participant_view(),
+            &round.plan.routes,
+            round.plan.project_brief,
+            &self.roots,
+            &self.ids,
+        )
     }
 
     // Preserve dashboard labels only in the local transcript.
@@ -386,10 +400,17 @@ impl Engine {
                 route,
                 &pending.message,
             )? {
-                let t = self
-                    .threads
-                    .get_mut(network)
-                    .ok_or(RuntimeError::ScopeDenied)?;
+                let round_inbox::Answer::Reply(reply) = reply else {
+                    round.plan.project_brief.ok_or(RuntimeError::ScopeDenied)?;
+                    let inbox = t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?;
+                    inbox.brief_unavailable = true;
+                    match t.save_and_wake(&self.home, network, false, &mut self.agents) {
+                        Ok(()) => self.end_thread(runtime, network, false),
+                        Err(RuntimeError::ContextStale) => (),
+                        Err(error) => return Err(error),
+                    }
+                    return Ok(());
+                };
                 t.replies.push(reply);
                 match t.save_and_wake(&self.home, network, false, &mut self.agents) {
                     Ok(()) => t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?.pending = None,

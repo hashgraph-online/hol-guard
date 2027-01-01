@@ -6935,6 +6935,10 @@
     overflow: hidden;
   }
 
+  .empty\:hidden:empty {
+    display: none;
+  }
+
   .focus-within\:border-brand-blue:focus-within, .focus-within\:border-brand-blue\/40:focus-within {
     border-color: var(--brand-blue);
   }

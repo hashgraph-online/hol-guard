@@ -149,6 +149,16 @@ def _run_guard_execute_contained_test_command(
     store: GuardStore | None = None,
     **_kwargs: object,
 ) -> int:
+    if guard_home is None or workspace is None or context is None or store is None:
+        return 126
+
+    # Only parsed CLI launches own the process signals and standard streams.
+    # Embedded callers supply their own authority and execution context.
+    if getattr(args, "guard_command", None) == "execute-contained-test":
+        result = forward_contained_command(args, context, workspace, store)
+        if result is not None:
+            return result
+
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
     from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
@@ -158,9 +168,6 @@ def _run_guard_execute_contained_test_command(
     from ..runtime.restricted_workspace_grant_lookup import grant_store
     from .commands_hook_native_authority import try_native_hook_authority
     from .contained_failure_note import record_contained_failure
-
-    if guard_home is None or workspace is None or context is None or store is None:
-        return 126
 
     def execution_workspace(original: dict[str, object]) -> Path:
         if "cwd" not in original:

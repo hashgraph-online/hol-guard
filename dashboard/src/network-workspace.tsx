@@ -109,6 +109,7 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   const canAdd = status?.enrollment_auth === "cloud_dpop_v1" && !!selectedNetwork && !selectedNetwork.mls_epoch_update_required;
   const canEnroll = status?.enrollment_available;
   const localPicker = status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(selectedNetwork?.device_enrollment_ref);
+  const cloudPicker = activeTab === "agents" && canAdd && localPicker && !!savedNetwork?.can_invite && !inviteSetup && canEnroll !== false;
   const showAgents = useCallback((target: string, manageApp?: string) => setSection({ route: target, tab: "agents", manageApp }), []);
   const openAgentPicker = useClusterAgentPicker(route, !!routeNetworkId && props.alphaEligible && props.enabled, activeTab === "agents" && canAdd, workspaceNode, props.onNavigate, showAgents);
   // Swarm's generic Add has no session to register. Use the same local picker as Overview.
@@ -354,14 +355,13 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     <AgentDestinations status={status} open={openAgentPicker} />
     <ActionButton variant="quiet" onClick={() => setSection({ route, tab: "activity" })}>All Clusters</ActionButton>
   </section>;
-  const creatingNetwork = route === "/clusters/new";
-  const setup = creatingNetwork || route === "/clusters/join";
+  const creatingNetwork = route === "/clusters/new", setup = creatingNetwork || route === "/clusters/join";
   const firstUse = route === "/clusters" && activeTab === "activity" && status?.enabled &&
     !statusUnavailable && !status.recovery_required && !hasCluster;
   const showCreation = creatingNetwork && !uncertain && status?.enabled && !statusUnavailable && !status.recovery_required;
   const profiles = status?.enabled && !status.recovery_required && canEnroll !== false && status.enrollment_auth === "cloud_dpop_v1" &&
     <div hidden={statusUnavailable} inert={statusUnavailable}>
-      <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} />
+      <NetworkProfiles key={enrollmentScope} cloudProfile={props.cloudProfile} picker={cloudPicker} />
     </div>;
   const canStart = status?.enabled && !statusUnavailable && !status.recovery_required;
   const notices = <ClusterNotices message={message} recovering={!!status?.recovery_required} unavailable={statusUnavailable} retry={refreshNetworkStatus} />;
@@ -456,11 +456,18 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     <div hidden={activeTab !== "work" || contextUnavailable} inert={contextUnavailable}>
       <NetworkWorkPanel key={routeNetworkId ?? ""} networkId={routeNetworkId} onNavigate={props.onNavigate} active={activeTab === 'work' && (!routeNetworkId || !!selectedNetwork)} />
     </div>
+    {routeNetworkId && <section aria-label="Access" hidden={activeTab !== "access" && !(activeTab === "agents" && savedNetwork?.can_invite)}>
+      <ClusterAccess cloudSetup={profiles} only={activeTab === "access" ? undefined : "profiles"}
+        networkLabel={networkLabel} savedNetwork={savedNetwork} selectedNetwork={selectedNetwork}
+        statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
+        connectOwner={canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
+      {activeTab === "access" && diagnostics}
+    </section>}
     {activeTab === 'agents' && status?.enabled && !status.recovery_required && (!routeNetworkId || savedNetwork)
       ? <div hidden={statusUnavailable} inert={statusUnavailable}>
           <NetworkEnrollmentPanel refreshCluster={refreshNetworkStatus} inactive={statusUnavailable} key={enrollmentScope} suggestion={props.cloudProfile?.display_name ?? undefined} initialAgent={route === "/clusters" ? props.enrollmentAgent : undefined} scope={routeNetworkId ?? undefined} status={status}
             continueMessaging={inviteSetup ? reviewRequest : undefined} continueLabel={inviteSetup ? "Return to join request" : undefined}
-            selection={!inviteSetup && selectedNetwork ? { choose: openContext, setup: openCigarSettings, apps: props.localApps, failed: rosterState === "failed",
+            selection={!inviteSetup && selectedNetwork ? { cloudPicker, choose: openContext, setup: openCigarSettings, apps: props.localApps, failed: rosterState === "failed",
               manageApp: section?.route === route ? section.manageApp : undefined, onManageOpened: () => setSection(s => s === section && s?.manageApp ? { ...s, manageApp: undefined } : s),
               startable: [...(selectedNetwork.can_start_codex ? ["codex"] : []), ...(selectedNetwork.can_start_omp ? ["omp"] : [])],
               openConversation: localPicker && !selectedNetwork.mls_epoch_update_required
@@ -489,12 +496,5 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
       {recovery?.required ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-4"><p className="font-semibold text-amber-900">Local Cluster recovery is required.</p><p className="mb-3 mt-1 text-sm leading-6 text-amber-900">Verify the encrypted state before resuming member activity.</p><ActionButton variant="outline" onClick={() => void acknowledgeAgentNetworkRecovery().then(value => { collectionRequests.current.recovery++; setRecovery(value); refreshNetworkStatus(); })}>Acknowledge recovery</ActionButton></div> : null}
       <ClusterHistory items={audit} /></section> : null}
     {!routeNetworkId && profiles && <div hidden={activeTab !== "agents"} inert={activeTab !== "agents"}>{profiles}</div>}
-    {routeNetworkId && <section aria-label="Access" hidden={activeTab !== "access" && !(activeTab === "agents" && savedNetwork?.can_invite)}>
-      <ClusterAccess cloudSetup={profiles} only={activeTab === "access" ? undefined : "profiles"}
-        networkLabel={networkLabel} savedNetwork={savedNetwork}
-        selectedNetwork={selectedNetwork} statusUnavailable={statusUnavailable} refreshNetworkStatus={refreshNetworkStatus}
-        connectOwner={canAdd && canEnroll ? () => setSection({ route, tab: "agents", owner: enrollmentScope, inviteSetup: true }) : undefined} />
-      {activeTab === "access" && diagnostics}
-    </section>}
   </div>;
 }

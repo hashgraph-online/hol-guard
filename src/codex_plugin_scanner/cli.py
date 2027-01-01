@@ -350,6 +350,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{program_name} {__version__}")
         return 0
     if program_mode != "scanner":
+        from .guard.cli.contained_launch import is_contained_launch_fast_path_argv, run_contained_launch_cli
+
+        if is_contained_launch_fast_path_argv(requested_argv):
+            # Fast path: a hook starts this child for every sandboxed command
+            # that has no native sink, and the user waits for it.
+            try:
+                return run_contained_launch_cli(requested_argv)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            except Exception as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
         from .guard.cli.daemon_serve import is_daemon_serve_fast_path_argv, run_daemon_serve_cli
         from .guard.cli.desktop_bootstrap import (
             is_desktop_bootstrap_fast_path_argv,

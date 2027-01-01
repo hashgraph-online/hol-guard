@@ -141,6 +141,13 @@ fn signable(
     Ok(value)
 }
 
+pub(super) fn document_id(source: &str, name: &str) -> String {
+    format!(
+        "{source}:{}",
+        hex::encode(&Sha256::digest(name.as_bytes())[..16])
+    )
+}
+
 pub(super) fn prepare(
     network: &str,
     mut draft: ContextDocumentDraft,
@@ -161,10 +168,7 @@ pub(super) fn prepare(
         }
     }
     for document in &mut draft.documents {
-        document.id = format!(
-            "{source}:{}",
-            hex::encode(&Sha256::digest(document.id.as_bytes())[..16])
-        );
+        document.id = document_id(&source, &document.id);
     }
     let mut key = Zeroizing::new([0; 32]);
     let mut nonce = [0; NONCE_BYTES];

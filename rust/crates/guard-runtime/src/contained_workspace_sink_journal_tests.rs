@@ -155,13 +155,11 @@ fn an_in_place_run_in_a_linked_worktree_keeps_the_shared_git_changes() {
     fs::write(admin.join("index"), b"old index").unwrap();
     let linked = serde_json::json!({"common": common, "admin": admin});
     let keeper = Keeper::open(home.path(), "session-g").unwrap();
-    around(Some(&keeper), workspace.path(), &linked, || {
-        fs::write(common.join("refs/heads/feature"), b"new ref").unwrap();
-        fs::write(admin.join("index"), b"new index").unwrap();
-        fs::write(workspace.path().join("notes.txt"), b"new").unwrap();
-        Ok(())
-    })
-    .unwrap();
+    let kept = Kept::take(&keeper, workspace.path(), &linked).unwrap();
+    fs::write(common.join("refs/heads/feature"), b"new ref").unwrap();
+    fs::write(admin.join("index"), b"new index").unwrap();
+    fs::write(workspace.path().join("notes.txt"), b"new").unwrap();
+    kept.settle().unwrap();
 
     let journal = Journal::open(home.path()).unwrap();
     let session = journal.sessions().unwrap().remove(0);
@@ -244,6 +242,21 @@ fn the_keeper_holds_expiry_off_until_it_is_dropped() {
 
 #[cfg(not(target_os = "linux"))]
 #[test]
+fn the_copies_of_a_command_that_never_started_are_removed() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    fs::write(workspace.path().join("notes.txt"), b"old").unwrap();
+    let keeper = Keeper::open(home.path(), "session-n").unwrap();
+    let kept = Kept::take(&keeper, workspace.path(), &serde_json::Value::Null).unwrap();
+    // An edit the user makes while the command is held stays as it is.
+    fs::write(workspace.path().join("notes.txt"), b"mine").unwrap();
+    kept.discard();
+    let journal = Journal::open(home.path()).unwrap();
+    assert!(journal.sessions().unwrap().is_empty());
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
 fn a_held_shared_snapshot_discards_the_workspace_snapshot() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
@@ -251,15 +264,10 @@ fn a_held_shared_snapshot_discards_the_workspace_snapshot() {
     let missing = tempfile::tempdir().unwrap().path().join("gone/.git");
     let linked = serde_json::json!({"common": missing, "admin": missing.join("worktrees/feature")});
     let keeper = Keeper::open(home.path(), "session-k").unwrap();
-    let mut ran = false;
-    let failure = around(Some(&keeper), workspace.path(), &linked, || {
-        ran = true;
-        Ok(())
-    })
-    .err()
-    .unwrap();
+    let failure = Kept::take(&keeper, workspace.path(), &linked)
+        .err()
+        .unwrap();
     assert_eq!(failure.reason, UNDO_JOURNAL_HELD);
-    assert!(!ran);
     let journal = Journal::open(home.path()).unwrap();
     assert!(journal.sessions().unwrap().is_empty());
 }
