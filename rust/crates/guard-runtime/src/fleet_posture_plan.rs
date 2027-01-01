@@ -2,12 +2,18 @@
 //! carries against the snapshot Guard Cloud last accepted, and the patch that
 //! turns that snapshot into the next one.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
 use super::selection::{item_fingerprint, timestamp};
 use super::{field, FULL_REFRESH_AFTER_MICROS};
+
+#[path = "fleet_posture_prepared_plan.rs"]
+mod prepared;
+pub(super) use prepared::PreparedPlan;
 
 fn tracked(item: &Map<String, Value>) -> Value {
     json!({
@@ -44,25 +50,45 @@ pub(super) struct Request<'a> {
     pub(super) now: i64,
 }
 
+fn streaming(last: Option<&Map<String, Value>>) -> bool {
+    last.and_then(|last| last.get("fullStreaming"))
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
+/// A full inventory is due on first send, on request, or after a week.
+fn needs_full(
+    last: Option<&Map<String, Value>>,
+    has_previous: bool,
+    force_full: bool,
+    now: i64,
+) -> bool {
+    let full_sent_at = last.and_then(|last| timestamp(last.get("fullSentAt")));
+    match full_sent_at {
+        Some(sent) if has_previous && !force_full => now - sent > FULL_REFRESH_AFTER_MICROS,
+        _ => true,
+    }
+}
+
 impl Request<'_> {
     fn streaming(&self) -> bool {
-        self.last
-            .and_then(|last| last.get("fullStreaming"))
-            .and_then(Value::as_bool)
-            == Some(true)
+        streaming(self.last)
     }
 
-    /// A full inventory is due on first send, on request, or after a week.
     fn needs_full(&self) -> bool {
-        let full_sent_at = self.last.and_then(|last| timestamp(last.get("fullSentAt")));
-        match full_sent_at {
-            Some(sent) if self.previous.is_some() && !self.force_full => {
-                self.now - sent > FULL_REFRESH_AFTER_MICROS
-            }
-            _ => true,
-        }
+        needs_full(
+            self.last,
+            self.previous.is_some(),
+            self.force_full,
+            self.now,
+        )
     }
 
+    pub(super) fn prepare(&self) -> PreparedPlan {
+        PreparedPlan::prepare(self)
+    }
+
+    #[cfg(test)]
     pub(super) fn digest_only(&self) -> Plan {
         Plan {
             mode: "digest_only",
@@ -78,6 +104,7 @@ impl Request<'_> {
     /// successive deltas. The tracked snapshot keeps every item and removal
     /// not yet sent, so a later request continues the stream instead of
     /// restarting it or forgetting pending removals.
+    #[cfg(test)]
     pub(super) fn plan(&self, limit: usize) -> Plan {
         let resuming = self.streaming();
         if !self.detail {

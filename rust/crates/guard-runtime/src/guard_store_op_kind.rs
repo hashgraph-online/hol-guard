@@ -235,6 +235,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
         // Fleet opt-out, inventory request and accepted status, read as one view.
+        | "fleet_inventory_prepare_v3"
         | "fleet_posture_state"
         // Local CLI status combines fleet and cloud rows under one snapshot.
         | crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD
