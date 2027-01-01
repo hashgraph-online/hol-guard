@@ -34,15 +34,15 @@ const REFRESH_AGE: Duration = Duration::from_secs(300);
 const RETRY_AGE: Duration = ANSWER_AGE;
 /// The same for a search that ran out of time, and for the answer it gave. It
 /// is sooner because only the machine has to change, not the folder.
-const SLOW_RETRY_AGE: Duration = Duration::from_secs(300);
+const SLOW_RETRY_AGE: Duration = Duration::from_secs(60);
 /// How long a hook waits for a search of a folder it has no answer for. A
 /// small folder finishes inside it, so its first command already uses the box.
 const WAIT: Duration = Duration::from_millis(if cfg!(test) { 10_000 } else { 150 });
 /// The folders remembered.
 const MAX_FOLDERS: usize = 64;
 /// The searches running at once. A folder past that keeps its review.
-/// Tests run many folders side by side, so they are not held to one.
-const MAX_SEARCHES: usize = if cfg!(test) { MAX_FOLDERS } else { 1 };
+/// Tests run many folders side by side, so they are not held to two.
+const MAX_SEARCHES: usize = if cfg!(test) { MAX_FOLDERS } else { 2 };
 
 /// A folder by its real path and the directory behind it.
 type Folder = (PathBuf, u64, u64);

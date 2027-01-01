@@ -212,7 +212,11 @@ impl Watch {
                     state.end_mismatch();
                 }
                 if is_transient_load_error(error) {
-                    state.silent.add_within(now, SILENT_AFTER);
+                    if failing.is_none() {
+                        state.silent.add_within(now, SILENT_AFTER);
+                    } else {
+                        state.silent.add(now);
+                    }
                 } else {
                     state.refused.add(now);
                 }
@@ -221,7 +225,7 @@ impl Watch {
             Outcome::Refused(None, failing) => {
                 state.end_recovered(failing, now);
                 state.end_mismatch();
-                state.silent.add_within(now, SILENT_AFTER);
+                state.silent.add(now);
                 state.last_error = None;
             }
             Outcome::Unanswered => state.silent.add_within(now, SILENT_AFTER),
