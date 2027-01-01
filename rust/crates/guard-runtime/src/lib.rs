@@ -1600,6 +1600,8 @@ mod scanner_analyzer_availability;
 mod scanner_category_validation;
 mod scanner_manifest_validation;
 mod scanner_mcp_manifest_trust;
+mod scanner_packaged_binary;
+mod scanner_packaged_binary_op;
 mod scanner_release_binding;
 mod scanner_release_declarations;
 mod scanner_release_history;
