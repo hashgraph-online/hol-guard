@@ -14,7 +14,6 @@ from codex_plugin_scanner.guard.cli import commands_hook
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.hook_transport_support import bind_standalone
@@ -144,16 +143,9 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     )
 
     # The approval wait is offered only for a review the agent's retry can match.
-    def evidence(review_evidence: Any) -> tuple[bool, str | None, str | None, str | None]:
-        parts = review_evidence_parts(review_evidence)
-        assert parts is not None
-        valid, _binding, token, reason = parts
-        return valid, f"native-review-v4:{'ab' * 32}:ask:review:review:r", token, reason
+    from tests.hook_transport_support import bind_review_evidence
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.review_evidence_parts",
-        evidence,
-    )
+    bind_review_evidence(monkeypatch, binding=f"native-review-v4:{'ab' * 32}:ask:review:review:r")
     store = GuardStore(tmp_path / "guard-home")
     store.upsert_runtime_state(
         session_id="native-review",

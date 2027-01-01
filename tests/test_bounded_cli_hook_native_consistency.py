@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool_review
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+from codex_plugin_scanner.guard.native_resident_decision import resident_document
 
 
 @pytest.fixture
@@ -118,10 +119,19 @@ def test_zcode_native_review_renderer_asks_and_exits_zero(_translate, native_app
     # The daemon worker renders review-tier PreToolUse responses through
     # the pre-tool review renderer; for zcode that envelope must
     # ask and the bridge must exit 0 so zcode opens its permission prompt.
-    rendered = render_pre_tool_review(
-        "zcode",
-        {"policy_action": "review", "reason": "Approval required.", "reason_code": "native_pre_tool_review"},
-        approval=None,
+    rendered = resident_document(
+        offline_availability()["resident_transport"]["decision"],
+        "paused_review",
+        {
+            "harness": "zcode",
+            "verdict": {
+                "policy_action": "review",
+                "reason": "Approval required.",
+                "reason_code": "native_pre_tool_review",
+            },
+            "approval": None,
+            "guard_home": str(native_approval_reuse_runtime),
+        },
         guard_home=native_approval_reuse_runtime,
     )
     payload, stderr, code = _translate(rendered, harness="zcode")

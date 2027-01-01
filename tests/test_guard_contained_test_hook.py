@@ -12,7 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.restricted_pytest import RestrictedPytestError
-from tests.restricted_native_clients import contained_expectation_reply
+from tests.restricted_native_clients import contained_expectation_reply, workspace_receipt
 
 
 def payload() -> dict[str, object]:
@@ -256,13 +256,12 @@ def test_a_workspace_receipt_runs_without_asking_for_the_expected_receipt(
     ran: list[object] = []
     monkeypatch.setattr(native_restricted_pytest, "restricted_native", native)
     monkeypatch.setattr(sink, "prepare_restricted_pytest", lambda *args, **kwargs: None)
-    monkeypatch.setattr(sink, "receipt_matches", lambda receipt: True)
     monkeypatch.setattr(sink, "run_workspace_contained", lambda *args, **kwargs: ran.append(kwargs) or 0)
     monkeypatch.setattr(sink, "run_restricted_pytest", lambda *args, **kwargs: pytest.fail("read-only run started"))
 
     assert (
         sink.run_authorized_contained_test(
-            payload(), workspace=tmp_path, timeout_seconds=20, authorize=lambda original: {"decision": "deny"}
+            payload(), workspace=tmp_path, timeout_seconds=20, authorize=lambda original: workspace_receipt()
         )
         == 0
     )

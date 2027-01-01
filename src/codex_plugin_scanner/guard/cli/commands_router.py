@@ -378,7 +378,11 @@ def _dispatch_guard_command(
             file=error_stream if error_stream is not None else sys.stderr,
         )
         return 2
-    if args.guard_command == "hook":
+    if args.guard_command == "execute-contained-test":
+        # The running authority decides the exact request again; the handler
+        # reads neither the configuration nor the synced policy.
+        config = None
+    elif args.guard_command == "hook":
         # Native hooks receive the raw envelope before any request-time
         # configuration or policy-file read.  HookWorker's startup publisher
         # owns the cached ACKed snapshot; a barrier miss returns fail-safe.

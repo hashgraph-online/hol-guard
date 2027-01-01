@@ -135,7 +135,7 @@ const CONTROL_ERRORS: [&str; 2] = [
     CONTROL_MUTATION_REFRESH_ERROR,
 ];
 
-fn replacement_mode(failure: &str) -> Option<&'static str> {
+pub(crate) fn replacement_mode(failure: &str) -> Option<&'static str> {
     match failure {
         SNAPSHOT_NOT_CURRENT_ERROR => Some("any_acknowledged"),
         code if CONTROL_ERRORS.contains(&code) => Some("enforce"),
@@ -143,7 +143,7 @@ fn replacement_mode(failure: &str) -> Option<&'static str> {
     }
 }
 
-fn accepts(mode: &str, enforcing: bool) -> bool {
+pub(crate) fn accepts(mode: &str, enforcing: bool) -> bool {
     match mode {
         "any_acknowledged" => true,
         "enforce" => enforcing,
@@ -153,7 +153,11 @@ fn accepts(mode: &str, enforcing: bool) -> bool {
 
 // The worker can lose its RPC budget on rejection. Classify the failure
 // identically before a live retry and in the packaged callback.
-fn rejection(event: &str, failure: &str, snapshot: Option<bool>) -> Option<&'static str> {
+pub(crate) fn rejection(
+    event: &str,
+    failure: &str,
+    snapshot: Option<bool>,
+) -> Option<&'static str> {
     if ADMISSION_EVENTS.contains(&event) {
         if failure == POLICY_SOURCE_FENCE_ERROR {
             return Some("fence");
@@ -265,21 +269,41 @@ fn review_retry_decision(
             "poll": poll,
         }));
     }
-    let can_refresh = request.publisher_enabled
-        && request.remaining_ms.unwrap_or(0) > 0
-        && match (request.action.as_str(), route) {
-            ("review_decide", Some("refresh")) => !request.refreshed_once,
+    Some(refresh_decision(
+        failure,
+        &request.action,
+        route,
+        request.publisher_enabled,
+        request.refreshed_once,
+        request.remaining_ms.unwrap_or(0),
+        request.generation,
+    ))
+}
+
+pub(crate) fn refresh_decision(
+    failure: &str,
+    action: &str,
+    route: Option<&str>,
+    publisher: bool,
+    refreshed: bool,
+    remaining_ms: u64,
+    generation: Option<i64>,
+) -> Value {
+    let can_refresh = publisher
+        && remaining_ms > 0
+        && match (action, route) {
+            ("review_decide", Some("refresh")) => !refreshed,
             ("review_post_tool_decide", Some("post")) => true,
             _ => false,
         };
     if let Some(replacement_mode) = replacement_mode(failure).filter(|_| can_refresh) {
-        return Some(json!({
+        return json!({
             "decision": "refresh",
-            "generation": request.generation,
+            "generation": generation,
             "replacement_mode": replacement_mode,
-        }));
+        });
     }
-    Some(json!({"decision": "unavailable"}))
+    json!({"decision": "unavailable"})
 }
 
 #[cfg(test)]

@@ -1,4 +1,6 @@
+use super::operations::begin_operation;
 use super::*;
+use serde_json::json;
 use std::os::unix::fs::{symlink, PermissionsExt};
 
 struct Fixture {
@@ -385,12 +387,66 @@ fn restoring_never_replaces_or_enters_what_took_the_links_place() {
     assert_eq!(std::fs::read_dir(&taken).unwrap().count(), 0);
 }
 
+/// Git's data as a large repository has it: folders enough for every thread.
+fn many_folders(fixture: &Fixture) -> Vec<PathBuf> {
+    let objects = fixture.work.join(".git/objects");
+    (0..200)
+        .map(|number| {
+            let folder = objects.join(format!("{number:03x}"));
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("object"), "x").unwrap();
+            folder
+        })
+        .collect()
+}
+
+#[test]
+fn a_link_in_any_of_many_folders_is_found() {
+    let fixture = Fixture::new();
+    let folders = many_folders(&fixture);
+    symlink("../kept", folders[7].join("kept")).unwrap();
+    let begun = fixture.here();
+    let planted: Vec<_> = folders.iter().step_by(9).map(|f| f.join("new")).collect();
+    for link in &planted {
+        symlink("../../elsewhere", link).unwrap();
+    }
+    // One of them closed to its owner, and one link a level further down.
+    let deeper = folders[150].join("deeper");
+    std::fs::create_dir(&deeper).unwrap();
+    symlink("../../elsewhere", deeper.join("new")).unwrap();
+    std::fs::set_permissions(&folders[198], PermissionsExt::from_mode(0o000)).unwrap();
+
+    let said = fixture.end(&begun);
+
+    for link in &planted {
+        let found = std::fs::symlink_metadata(link).map_err(|error| error.kind());
+        assert_eq!(found.err(), Some(std::io::ErrorKind::NotFound), "{said}");
+    }
+    assert!(!is_link(&deeper.join("new")), "{said}");
+    assert!(is_link(&folders[7].join("kept")), "{said}");
+}
+
+#[test]
+fn the_bound_holds_over_every_thread_together() {
+    let fixture = Fixture::new();
+    many_folders(&fixture);
+    let git = fixture.work.join(".git");
+    // HEAD, hooks, objects, objects/ab, and 200 folders of one file each.
+    let entries = 404;
+    let within = |bound| {
+        let budget = walk::Budget::new((bound, Duration::from_secs(30)));
+        walk::links(&git, &budget, false).map(|found| found.unwrap().links.len())
+    };
+    assert_eq!(within(entries + 1).ok(), Some(0));
+    assert!(within(entries).err().unwrap().too_large);
+}
+
 #[test]
 fn a_walk_past_its_bound_says_so() {
     let fixture = Fixture::new();
-    let mut budget = walk::Budget::new((3, Duration::from_secs(5)));
-    let refused = walk::git_folders(&fixture.work, &mut budget, false)
-        .and_then(|folders| walk::links(&folders[0], &mut budget, false))
+    let budget = walk::Budget::new((3, Duration::from_secs(5)));
+    let refused = walk::git_folders(&fixture.work, &budget, false)
+        .and_then(|folders| walk::links(&folders[0], &budget, false))
         .err()
         .expect("the bound");
     assert!(refused.too_large);

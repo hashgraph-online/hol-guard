@@ -9,6 +9,7 @@ import pytest
 
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.contained_wrapper import anchored_sibling_root, peel_contained_wrapper
+from tests.restricted_native_clients import workspace_receipt
 
 
 def sibling_home(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -116,7 +117,6 @@ def test_a_temporary_or_enclosing_repository_anchors_no_root(tmp_path: Path) -> 
 def test_sink_runs_an_anchored_script_from_the_sibling_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     home, workspace, sibling = sibling_home(tmp_path)
     runs: list[tuple[Path, Path]] = []
-    monkeypatch.setattr(sink, "receipt_matches", lambda receipt: receipt == {"profile": "workspace"})
     monkeypatch.setattr(
         sink,
         "run_workspace_contained",
@@ -132,7 +132,7 @@ def test_sink_runs_an_anchored_script_from_the_sibling_root(monkeypatch: pytest.
             payload,
             workspace=workspace,
             timeout_seconds=20,
-            authorize=lambda _payload: {"profile": "workspace"},
+            authorize=lambda _payload: workspace_receipt(),
             home_dir=home,
         )
         == 0

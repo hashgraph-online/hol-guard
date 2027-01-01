@@ -58,13 +58,9 @@ pub(super) fn admit(facts: &Value) -> Result<Value, String> {
             return Err(INVALID.into());
         }
     }
-    let probe = &facts["probe"];
     let mut expected = Value::Null;
-    if probe["schema"] == plan["probe"]["schema"] {
-        let name = probe["request_id"].as_str().ok_or(INVALID)?;
-        if !crate::transition_hook_observation::request_id(name) {
-            return Err(INVALID.into());
-        }
+    if let Some(name) = crate::transition_hook_observation::worker_probe_request_id(&facts["probe"])
+    {
         expected = json!(name);
     } else if id.is_null() && supports("request_id") {
         let mut nonce = [0_u8; 16];

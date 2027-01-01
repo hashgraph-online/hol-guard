@@ -8,12 +8,15 @@ signing is recorded as context and never lowers a finding.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import stat
 import struct
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from ..models import CheckResult, Finding, Severity
 
@@ -186,8 +189,8 @@ def _inspect_fat(handle: BinaryIO, length: int, *, order: str, wide: bool) -> Pa
     return PackagedBinary("mach-o-universal", count, signed_slices == count)
 
 
-def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
-    """Recognize a thin or universal Mach-O from bounded headers and alignment padding."""
+def _inspect_packaged_binary_legacy(path: Path) -> PackagedBinary | None:
+    """Prior runtime and standalone scanner recognition."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
         before = path.lstat()
@@ -215,6 +218,102 @@ def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
         return None
     finally:
         os.close(descriptor)
+
+
+def _native_binary_recognition_available() -> bool | None:
+    """Distinguish a verified prior/standalone runtime from a failed probe."""
+    from ..guard.native_runtime import native_runtime_status
+    from ..guard.native_runtime_absence import native_runtime_hostless
+
+    hostless = native_runtime_hostless()
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
+    if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+        return "native-scanner-packaged-binary-v1" in status.capabilities.features
+    if (
+        not status.available
+        and status.identity is None
+        and status.mode != "force"
+        and hostless
+        and native_runtime_hostless()
+    ):
+        return False
+    return None
+
+
+def inspect_packaged_binary(path: Path) -> PackagedBinary | None:
+    """Recognize from bounded headers; the selected runtime owns the result."""
+    from ..guard.mdm.runtime_request import runtime_answer
+
+    schema = "guard.scanner-packaged-binary.v1"
+    try:
+        available = _native_binary_recognition_available()
+        if available is False:
+            return _inspect_packaged_binary_legacy(path)
+        if available is None:
+            return None
+        absolute = str(path.absolute())
+        encoded = absolute.encode("utf-16-le", "surrogatepass") if os.name == "nt" else os.fsencode(absolute)
+        if len(encoded) > 65_536:
+            return None
+        wire = json.dumps(
+            {
+                "schema": schema,
+                "path_encoding": "utf16le" if os.name == "nt" else "os_bytes",
+                "path_hex": encoded.hex(),
+            },
+            ensure_ascii=True,
+            separators=(",", ":"),
+        )
+    except (OSError, UnicodeError, ValueError):
+        return None
+
+    selected = False
+
+    def request() -> str:
+        nonlocal selected
+        selected = True
+        return wire
+
+    try:
+        answer = runtime_answer(
+            "native-scanner-packaged-binary-v1",
+            "scanner-packaged-binary",
+            request,
+            output_limit=1024,
+            deadline=time.monotonic() + 5.0,
+            bounded_input=True,
+            reject_duplicate_reply_keys=True,
+        )
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+    if (
+        not selected
+        or answer is None
+        or set(answer) != {"schema", "request_sha256", "binary"}
+        or answer["schema"] != schema
+        or answer["request_sha256"] != hashlib.sha256(wire.encode("ascii")).hexdigest()
+    ):
+        return None
+    row = answer["binary"]
+    if not isinstance(row, dict):
+        return None
+    values = cast(dict[str, object], row)
+    if set(values) != {"format", "architectures", "code_signature_present"}:
+        return None
+    binary_format = values["format"]
+    architectures = values["architectures"]
+    signature = values["code_signature_present"]
+    if (
+        not isinstance(binary_format, str)
+        or binary_format not in ("mach-o", "mach-o-universal")
+        or not isinstance(architectures, int)
+        or isinstance(architectures, bool)
+        or not 1 <= architectures <= MAX_FAT_ARCHES
+        or (binary_format == "mach-o" and architectures != 1)
+        or not isinstance(signature, bool)
+    ):
+        return None
+    return PackagedBinary(binary_format, architectures, signature)
 
 
 def uninspected_binary_check(root: Path, binaries: list[UninspectedBinary]) -> CheckResult:

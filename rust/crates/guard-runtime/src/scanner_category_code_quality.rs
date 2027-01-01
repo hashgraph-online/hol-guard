@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::slot;
+
 const INVALID: &str = "invalid code quality category facts";
 
 #[derive(Deserialize)]
@@ -19,10 +21,6 @@ struct Dynamic {
 struct Facts {
     dynamic: Vec<Dynamic>,
     shell: Vec<usize>,
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 fn finding(rule: &str, title: &str, description: String, remediation: &str, path: usize) -> Value {

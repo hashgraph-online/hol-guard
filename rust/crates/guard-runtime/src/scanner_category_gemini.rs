@@ -3,6 +3,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io;
 
+use super::slot;
+
 const MANIFEST: &str = "__hol_scanner_slot_0__";
 const HOOKS: &str = "__hol_scanner_slot_1__";
 const MAX_FACTS: usize = 512;
@@ -38,10 +40,6 @@ struct Facts {
     exclude_tools_valid: bool,
     hooks_incomplete: bool,
     transport_hardened: Vec<bool>,
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 fn semver(value: &str) -> bool {

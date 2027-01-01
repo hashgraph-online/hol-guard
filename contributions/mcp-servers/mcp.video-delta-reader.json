@@ -34,7 +34,7 @@
     },
     {
       "name": "video_inspect",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "other",

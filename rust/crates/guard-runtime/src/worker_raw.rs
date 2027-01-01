@@ -28,6 +28,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
         } else {
             Value::Null
         };
+        frame["payload_bytes"] = host["payload_bytes"].clone();
         frame["context"] = host["context"].clone();
         frame["containment_sink"] = host["sink"].clone();
         frame["deadline_budget_ms"] = host["budget"].clone();

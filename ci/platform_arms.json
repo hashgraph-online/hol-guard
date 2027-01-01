@@ -1771,6 +1771,14 @@
    "body": "d906073bf6c4"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "POSIX double-slash roots and Windows UNC roots use different path grammars. Only the POSIX spelling needs the compatibility projection; the Windows UNC spelling remains a local path observation. The double_slash_root_uses_the_platform_path_grammar test asserts both target branches without opening any path.",
+   "file": "rust/crates/guard-runtime/src/aibom_scanner_attribution.rs",
+   "item": "fn unsupported_raw -- cfg! expression",
+   "cfg": "unix",
+   "body": "398d0b7a9397"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/aibom_skill_rules.rs",
    "item": "fn named_user_home(_name: &str) -> Option<PathBuf>",
    "verdict": "posix-primitive",

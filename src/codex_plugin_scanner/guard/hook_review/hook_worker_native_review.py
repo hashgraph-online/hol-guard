@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import time
-import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import NotRequired, TypedDict, Unpack
 
@@ -19,7 +18,6 @@ from ..native_policy_fence_window import (
     PolicySourceFenceBusyError,
     PolicySourceFenceWait,
     native_review_fence,
-    native_review_retry_decision,
     published_binding_token,
 )
 from ..native_policy_snapshot_constants import NativePolicySnapshotError
@@ -36,7 +34,7 @@ from .hook_worker_native_evidence import (
     final_pre_tool_handoff_supported,
     submit_edge_receipt,
 )
-from .hook_worker_readiness import observed_workspace_policy_binding
+from .hook_worker_readiness import read_workspace_binding
 
 if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
@@ -81,32 +79,70 @@ class ReviewInputs(TypedDict):
     post_tool_evidence: NotRequired[PostToolEvidenceAttempt | None]
 
 
-def _replacement(
+def _rejection(code: str, generation: object, snapshot: Mapping[str, object] | None) -> dict[str, object]:
+    return {
+        "code": code,
+        "generation": generation if type(generation) is int else None,
+        "enforcing": None if snapshot is None else snapshot.get("mode") == "enforce",
+    }
+
+
+def _retry(
     worker: _HookWorkerNativeHost,
+    rejected: dict[str, object],
+    event: str,
+    home: Path,
     workspace: Path | None,
     deadline: float | None,
-    failure: str,
-    generation: object,
-    decision: Mapping[str, object] | None,
+    *,
+    wait: PolicySourceFenceWait | None = None,
+    attempt: Callable[[Mapping[str, object] | None, float | None], dict[str, object]] | None = None,
 ) -> Mapping[str, object] | None:
-    """Bind the planner's single refresh to the rejected generation and its permitted posture."""
-    if deadline is None or not decision or decision.get("decision") != "refresh":
+    """Relay resident plans and publisher ACKs without serializing a live binding."""
+    from ..native_hook_direct import _DRIVER
+    from ..native_stdio import driver_exchange
+
+    fresh: Mapping[str, object] | None = None
+    started = time.monotonic()
+    attempt_limit = deadline
+    window = wait or PolicySourceFenceWait(deadline, guard_home=home)
+    publisher = getattr(worker, "_publish_native_policy", False) is True
+    facts = {"event": event, "post": wait is None, "publisher": publisher, "rejected": rejected}
+
+    def respond(step: dict[str, Any]) -> dict[str, object] | None:
+        nonlocal started, fresh, attempt_limit
+        op = step["op"]
+        if op == "plan":
+            started = time.monotonic()
+            remaining = max(0, int((deadline - started) * 1000)) if deadline is not None else 0
+            result = window.plan(step["action"], remaining, **step["params"])
+            return {"ok": True, "result": result, "remaining_ms": remaining}
+        if op == "publish" and publisher and deadline is not None:
+            owner = getattr(worker, "policy_snapshot_publisher", None)
+            refresh = getattr(owner, "request_control_binding_refresh", None)
+            if callable(refresh) and time.monotonic() < deadline:
+                refresh(step["generation"], deadline=deadline)
+                fresh = worker._native_policy_snapshot(workspace, deadline=deadline)
+                if fresh is not None and time.monotonic() < deadline:
+                    return {"ok": True, "enforcing": fresh.get("mode") == "enforce"}
+        if op == "retry" and attempt is not None:
+            if step["replace"] and (fresh is None or deadline is None or time.monotonic() >= deadline):
+                return None
+            # A refresh after a poll cannot reclaim the delivery margin.
+            if attempt_limit is not None and "attempt_ms" in step:
+                attempt_limit = min(attempt_limit, started + step["attempt_ms"] / 1000)
+            if attempt_limit is None or time.monotonic() >= attempt_limit:
+                return None
+            return {"ok": True, **attempt(fresh if step["replace"] else None, attempt_limit)}
         return None
-    echoed = decision.get("generation", generation)
-    if type(generation) is int and (type(echoed) is not int or echoed != generation):
-        return None
-    mode = decision.get("replacement_mode")
-    if not isinstance(mode, str) or mode != _REFRESH["modes"].get(failure):
-        return None
-    refresh = getattr(getattr(worker, "policy_snapshot_publisher", None), "request_control_binding_refresh", None)
-    if not callable(refresh) or time.monotonic() >= deadline:
-        return None
-    refresh(generation if type(generation) is int else None, deadline=deadline)
-    snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
-    accepted = _REFRESH["accepted"].get(mode)
-    if snapshot is None or accepted is None or accepted[int(snapshot.get("mode") == "enforce")] is not True:
-        return None
-    return snapshot if time.monotonic() < deadline else None
+
+    # Cleanup time is for the pipe only. Publication, polling and admission
+    # retain their original deadlines and a settled answer stays with the caller.
+    limit = max(started, deadline if deadline is not None else started) + 1
+    result = driver_exchange(_DRIVER, limit, {"retry_review": facts}, respond, propagate=True)
+    if result and result.get("replacement") is True and deadline is not None and time.monotonic() < deadline:
+        return fresh
+    return None
 
 
 def superseded_post_tool_snapshot(
@@ -118,38 +154,12 @@ def superseded_post_tool_snapshot(
     workspace: Path | None,
     deadline: float | None,
 ) -> Mapping[str, object] | None:
-    """Return a fresh ACKed binding after another publisher superseded this one.
-
-    A contained test run or other short-lived CLI hook publishes its own
-    snapshot while the tool runs, so the PostToolUse that follows can find the
-    worker's binding no longer current. Refresh once within the original
-    deadline; any other failure, including a refresh that cannot complete,
-    keeps the existing unavailable answer.
-    """
     if deadline is None or time.monotonic() >= deadline or getattr(worker, "_publish_native_policy", False) is not True:
         return None
-    publisher = getattr(worker, "policy_snapshot_publisher", None)
-    request_refresh = getattr(publisher, "request_control_binding_refresh", None)
-    if not callable(request_refresh):
-        return None
-    generation = policy_snapshot.get("generation")
     hold_key = native_resident_client_failure_hold_key()
     try:
-        decision = native_review_retry_decision(
-            guard_home=guard_home,
-            request_id=uuid.uuid4().hex,
-            failure_code=SNAPSHOT_NOT_CURRENT_ERROR,
-            event_name=event_name,
-            elapsed_ms=0,
-            remaining_ms=max(0, int((deadline - time.monotonic()) * 1_000)),
-            refreshed_once=False,
-            publisher_enabled=True,
-            snapshot_present=True,
-            snapshot_enforcing=policy_snapshot.get("mode") == "enforce",
-            generation=generation,
-            deadline=deadline,
-        )
-        return _replacement(worker, workspace, deadline, SNAPSHOT_NOT_CURRENT_ERROR, generation, decision)
+        rejected = _rejection(SNAPSHOT_NOT_CURRENT_ERROR, policy_snapshot.get("generation"), policy_snapshot)
+        return _retry(worker, rejected, event_name, guard_home, workspace, deadline)
     except (OSError, TimeoutError, NativePolicySnapshotError):
         return None
     finally:
@@ -158,7 +168,7 @@ def superseded_post_tool_snapshot(
 
 
 def review_native_edge(worker: _HookWorkerNativeHost, **request: Unpack[ReviewInputs]) -> dict[str, object]:
-    """Forward rejected admissions to the native planner. Never retry an accepted decision."""
+    """Only rejected admissions enter the retry driver. Never replay an accepted review."""
     from .hook_worker_native import _record_unavailable_native
 
     event, home, deadline = request["event_name"], request["guard_home"], request["deadline"]
@@ -167,79 +177,68 @@ def review_native_edge(worker: _HookWorkerNativeHost, **request: Unpack[ReviewIn
         if evidence_plan(event)["edge"] == "post"
         else None
     )
-    wait = PolicySourceFenceWait(deadline, guard_home=home)
     attempted = [request.get("policy_snapshot")]
-    refreshed = False
     try:
-        while True:
-            request["deadline"] = wait.attempt_deadline
-            try:
-                return _review_native_edge_once(worker, **request, snapshot_holder=attempted)
-            except (PolicySourceFenceBusyError, NativePolicyBindingRefreshError) as error:
-                request["workspace_policy_observed"] = False
-                fence = isinstance(error, PolicySourceFenceBusyError)
-                if fence:
-                    request["policy_snapshot"] = None
-                    wait.start()
-                code = POLICY_SOURCE_FENCE_ERROR if fence else error.code
-                generation = None if fence else error.generation
-                snapshot = attempted[0]
-                started = time.monotonic()
-                decision = native_review_retry_decision(
-                    guard_home=home,
-                    request_id=wait.request_id,
-                    failure_code=code,
-                    event_name=event,
-                    elapsed_ms=wait.elapsed_ms,
-                    remaining_ms=max(0, int((deadline - started) * 1000)) if deadline is not None else 0,
-                    refreshed_once=not fence and refreshed,
-                    publisher_enabled=not fence and getattr(worker, "_publish_native_policy", False) is True,
-                    snapshot_present=snapshot is not None,
-                    snapshot_enforcing=snapshot is not None and snapshot.get("mode") == "enforce",
-                    generation=generation,
-                    deadline=deadline,
-                )
-                if isinstance(error, PolicySourceFenceBusyError):
-                    if decision is None and wait.pause():
-                        continue
-                    if (
-                        decision
-                        and decision.get("decision") == "wait"
-                        and isinstance(poll := decision.get("poll"), Mapping)
-                        and wait.pause(poll=poll, plan_started=started)
-                    ):
-                        continue
-                    wait.abort()
-                    response = _record_unavailable_native(
-                        worker,
-                        request["payload"],
-                        harness=request["harness"],
-                        event_name=event,
-                        guard_home=home,
-                        reason_code=POLICY_UPDATE_PENDING_REASON_CODE,
-                        reason=POLICY_UPDATE_PENDING_REASON,
-                    )
-                else:
-                    if not refreshed:
-                        fresh = _replacement(worker, request["workspace"], deadline, code, generation, decision)
-                        if fresh is not None:
-                            request["policy_snapshot"] = fresh
-                            refreshed = True
-                            continue
-                    response = _record_unavailable_native(
-                        worker,
-                        request["payload"],
-                        harness=request["harness"],
-                        event_name=event,
-                        guard_home=home,
-                        reason_code=_BINDING["refresh"],
-                        deadline=deadline,
-                        watch_reason=_REFRESH["watch_delivery"]
-                        .get(code, {})
-                        .get(event, (None, None))[int(error.recording_only)],
-                    )
-                response["native_failure_code"] = code
-                return response
+        return _review_native_edge_once(worker, **request, snapshot_holder=attempted)
+    except (PolicySourceFenceBusyError, NativePolicyBindingRefreshError) as initial:
+        failure = initial
+
+    wait = PolicySourceFenceWait(deadline, guard_home=home)
+    completed: dict[str, object] | None = None
+
+    def rejection() -> dict[str, object]:
+        if isinstance(failure, PolicySourceFenceBusyError):
+            return _rejection(POLICY_SOURCE_FENCE_ERROR, None, attempted[0])
+        return _rejection(failure.code, failure.generation, attempted[0])
+
+    def retry(fresh: Mapping[str, object] | None, limit: float | None) -> dict[str, object]:
+        nonlocal completed, failure
+        if completed is not None:
+            return {"completed": True}
+        request["workspace_policy_observed"] = False
+        request["deadline"] = limit
+        request["policy_snapshot"] = fresh
+        try:
+            completed = _review_native_edge_once(worker, **request, snapshot_holder=attempted)
+            return {"completed": True}
+        except (PolicySourceFenceBusyError, NativePolicyBindingRefreshError) as error:
+            failure = error
+            if isinstance(failure, PolicySourceFenceBusyError):
+                wait.start()
+            return {"rejected": rejection()}
+
+    try:
+        if isinstance(failure, PolicySourceFenceBusyError):
+            wait.start()
+        _retry(worker, rejection(), event, home, request["workspace"], deadline, wait=wait, attempt=retry)
+        if completed is not None:
+            return completed
+        if isinstance(failure, PolicySourceFenceBusyError):
+            wait.abort()
+            code = POLICY_SOURCE_FENCE_ERROR
+            response = _record_unavailable_native(
+                worker,
+                request["payload"],
+                harness=request["harness"],
+                event_name=event,
+                guard_home=home,
+                reason_code=POLICY_UPDATE_PENDING_REASON_CODE,
+                reason=POLICY_UPDATE_PENDING_REASON,
+            )
+        else:
+            code = failure.code
+            response = _record_unavailable_native(
+                worker,
+                request["payload"],
+                harness=request["harness"],
+                event_name=event,
+                guard_home=home,
+                reason_code=_BINDING["refresh"],
+                deadline=deadline,
+                refresh={"code": code, "recording": failure.recording_only},
+            )
+        response["native_failure_code"] = code
+        return response
     finally:
         wait.finish()
 
@@ -273,7 +272,7 @@ def _review_native_edge_once(
         and workspace_policy_observed
         and getattr(worker, "_publish_native_policy", False) is True
     ):
-        policy_snapshot = observed_workspace_policy_binding(worker.policy_snapshot_publisher, workspace)
+        policy_snapshot = read_workspace_binding(worker, workspace, "covered")
     if policy_snapshot is None:
         policy_snapshot = worker._native_policy_snapshot(workspace, deadline=deadline)
     if snapshot_holder is not None:
@@ -299,7 +298,7 @@ def _review_native_edge_once(
 
     fenced: bool | None = None
     unleased_binding: str | None = None
-    delivery = ReviewDelivery(attempt=post_tool_evidence)
+    delivery = ReviewDelivery(attempt=post_tool_evidence, claim=claim_saved_approval)
     try:
         with native_review_fence(
             policy_snapshot=policy_snapshot,
@@ -341,65 +340,90 @@ def _review_native_edge_once(
             # discarding it turns ordinary work into an approval row. The
             # fence's own entry check still refuses to start a review that is
             # already out of time.
-        # Sample locally just before settlement. Another resident round trip
-        # would widen the interval between the last observation and the spend.
-        equal = False
-        if binding["compare"]:
-            equal = published_binding_token(worker.policy_snapshot_publisher) == unleased_binding
-        refusal = binding["refusal"][int(equal)]
-        if refusal is not None:
-            return refuse(refusal)
-        if handoff["defer_recording"]:
+        if claimed_saved_allow_hash is not None:
+            from ..native_hook_direct import _DRIVER
+            from ..native_stdio import driver_exchange
             from .hook_worker_native import _record_native_pre_activity
 
-            uncertain = delivery.attempt is not None and delivery.attempt.uncertain
-            writers = evidence_plan(event_name)["claimed"][int(uncertain)]
-            steps = writers[int(final_pre_tool_handoff_supported(worker))]
-            if "receipt" in steps:
-                submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-            if handoff["spend_after_check"] and claimed_saved_allow_hash is not None:
-                spent = native_review_settle_claimed_payload(
-                    worker.store,
-                    harness=harness,
-                    payload=payload,
-                    workspace=workspace,
-                    identity=claimed_saved_allow_hash,
-                    claimed_saved_allow_hash=claimed_saved_allow_hash,
-                    claimed_approval_request_id=claimed_approval_request_id,
-                    spend=True,
-                    final_response=response,
-                    spend_before_ms=None
-                    if deadline is None
-                    else int((time.time() + deadline - time.monotonic()) * 1000),
-                )
-                if isinstance(spent, dict):
-                    return spent
-                settlement = _HANDOFF["settlement"].get(spent) if isinstance(spent, str) else None
-                if settlement == "kept_for_retry":
-                    from .hook_fail_closed import kept_for_retry
+            identity = claimed_saved_allow_hash
 
-                    return kept_for_retry(harness, guard_home=guard_home, deadline=deadline)
-                if settlement != "deliver":
-                    if "flush_on_failure" in steps:
-                        submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
-                    return refuse(_BINDING["settlement"])
-            if "activity" in steps:
-                response = _record_native_pre_activity(
-                    worker,
-                    harness,
-                    payload,
-                    response,
-                    delivery.receipt,
-                    recorded=delivery.activity_recorded,
-                    receipt_recorded=delivery.receipt_recorded or "receipt" in steps,
-                )
+            def finalize(step: dict[str, Any]) -> dict[str, object] | None:
+                nonlocal response
+                if step["op"] == "activity":
+                    response = _record_native_pre_activity(
+                        worker,
+                        harness,
+                        payload,
+                        response,
+                        delivery.receipt,
+                        recorded=delivery.activity_recorded,
+                        receipt_recorded=delivery.receipt_recorded or step["receipt"],
+                    )
+                    return {"ok": True}
+                if step["op"] == "receipt":
+                    submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+                    return {"ok": True}
+                if step["op"] != "commit_claim":
+                    return None
+                # No driver round trip between sampling the binding and using it.
+                if step["compare"] and published_binding_token(worker.policy_snapshot_publisher) != unleased_binding:
+                    return {"ok": True, "bound": False}
+                if step["receipt"]:
+                    submit_edge_receipt(worker, delivery.receipt, recorded=delivery.receipt_recorded)
+                spent = None
+                if step["store"] is not None:
+                    spent = native_review_settle_claimed_payload(
+                        worker.store,
+                        request=step["store"],
+                        payload=payload,
+                        workspace=workspace,
+                        identity=identity,
+                        claimed_approval_request_id=claimed_approval_request_id,
+                    )
+                return {"ok": True, "bound": True, "spent": spent}
+
+            # A late spend must still reach the store with the original deadline.
+            now = time.monotonic()
+            limit = now + 60 if deadline is None else max(now, deadline) + 1
+            result = driver_exchange(
+                _DRIVER,
+                limit,
+                {
+                    "finalize_claim": {
+                        "event": event_name,
+                        "harness": harness,
+                        "claim": claim_saved_approval,
+                        "reuse_status": response.get("approval_reuse_status"),
+                        "clock": None
+                        if deadline is None
+                        else {"wall": time.time(), "remaining": deadline - time.monotonic()},
+                        "unleased": fenced is None,
+                        "present": unleased_binding is not None,
+                        "uncertain": delivery.attempt is not None and delivery.attempt.uncertain,
+                        "combined": final_pre_tool_handoff_supported(worker),
+                    }
+                },
+                finalize,
+                propagate=True,
+            )
+            if not result:
+                return refuse(_BINDING["settlement"])
+            if isinstance(result.get("response"), dict):
+                return result["response"]
+            if result.get("deliver") is not True:
+                return refuse(result.get("failure") or _BINDING["settlement"])
+        else:
+            equal = binding["compare"] and published_binding_token(worker.policy_snapshot_publisher) == unleased_binding
+            refusal = binding["refusal"][int(equal)]
+            if refusal is not None:
+                return refuse(refusal)
         if native_used:
             worker.metrics.record_route("native_resident")
         if delivery.reviewed_harness is not None:
             return admit_accepted_call(
                 worker.store,
                 harness=delivery.reviewed_harness,
-                claim_saved_approval=claim_saved_approval,
+                routes=delivery.routes,
                 payload=payload,
                 response=response,
                 relay_launch=relay_launch(workspace, home_dir, claim=claim_saved_approval),

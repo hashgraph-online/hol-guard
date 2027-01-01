@@ -64,10 +64,12 @@ pub(crate) const HOOK_EVIDENCE_FEATURES: [&str; 18] = [
 ];
 
 pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
+    crate::guard_store_fleet_prepared_v3::FEATURE,
     crate::fleet_posture_inventory::EXTENSIONS_LIST_FEATURE,
     crate::connector_setup_rows::MCP_REPORT_FEATURE,
     crate::guard_store_advisory_cache::CLI_READ_FEATURE,
     crate::guard_store_consumer_history::FEATURE,
+    crate::guard_store_consumer_artifact_persistence::FEATURE,
     crate::guard_store_state_ops::WORKSPACE_FIX_VERIFY_FEATURE,
     crate::guard_store_state_ops::assessment_summary::FEATURE,
     crate::resident_hook_edge_envelope::FEATURE,
@@ -82,8 +84,15 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_worker_route::FEATURE,
     crate::hook_worker_route::DISPATCH_FEATURE,
     crate::hook_launch_session::FEATURE,
+    crate::codex_hook_authority_record::review_session::FEATURE,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    "contained-cli-sink-v1",
+    crate::repair_control::FEATURE,
     crate::repair_driver::FEATURE,
+    crate::repair_driver::RECEIPTS,
     crate::daemon_edge::live_session::FEATURE,
+    crate::daemon_edge::live_session::WITNESS_FEATURE,
+    crate::daemon_edge::live_session::RECORD_FEATURE,
     crate::daemon_edge::live_verify::FEATURE,
     crate::local_cli_hook_grant_plan::LEGACY_FEATURE,
     crate::local_cli_hook_grant_plan::WIDENING_FEATURE,
@@ -207,6 +216,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::PACKAGE_AUDIT_PROJECTION_FEATURE,
     guard_contracts::WORKSPACE_INVENTORY_FEATURE,
     "workspace-inventory-audit-chunk-v2",
+    crate::inventory_export_redaction::CONTRACT_PROJECTION_FEATURE,
     "workspace-audit-batch-metadata-v1",
     "workspace-blood-project-v1",
     guard_contracts::SUPPLY_CHAIN_EVAL_FEATURE,

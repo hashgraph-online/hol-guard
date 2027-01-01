@@ -9,9 +9,14 @@ use super::overlay::OverlayRoot;
 use super::plan_check::Plan;
 use super::*;
 use guard_command::contained_stage_clock::{self as clock, Stage};
+#[cfg(any(not(target_os = "linux"), test))]
+#[path = "contained_workspace_sink_before.rs"]
+mod before;
 #[cfg(not(target_os = "linux"))]
 #[path = "contained_workspace_sink_box_marks.rs"]
 mod box_marks;
+#[cfg(not(target_os = "linux"))]
+use super::{git_watch::Watch, journal::Kept};
 #[cfg(target_os = "macos")]
 pub(crate) use box_marks::{close_for_launcher, open_for_launcher};
 #[path = "contained_workspace_sink_environment.rs"]
@@ -180,43 +185,61 @@ impl Launch<'_> {
         // Every process the box holds ends with the run (GSB-T051).
         let preparing = clock::start(Stage::Profile);
         let marks = box_marks::Marks::for_run(self.guard_home)?;
-        let profile = native(
-            "macos_profile",
-            json!({
-                "profile_version": self.plan.profile_version,
-                "capabilities": self.plan.capabilities,
-                "home": self.home,
-                "guard_home": path_text(self.guard_home)?,
-                "workspace": self.workspace_text,
-                "cwd": self.workspace_text,
-                "private_root": path_text(&self.private.path)?,
-                "allowed_executables": [],
-                "read_only_roots": self.plan.read_only_roots,
-                "output_roots": [],
-                "user_site_root": user_site,
-                "exec_roots": exec_roots,
-                "write_denials": self.write_denials,
-                "linked_git": self.plan.linked_git,
-                "scratch_root": self.plan.scratch_root,
-                "session_reads": self.session_reads,
-                "session_tmp": self.session_tmp,
-                "derive_roots": self.derive_roots,
-                "command": argv,
-                "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
-                "withhold_served_ports": !guard_command::restricted_pytest::carries_server_setting(environment),
-                "broker_port": self.egress.map(|egress| egress.port),
-                "denial_tag": self.run_id.map(|id| format!(
-                    "{}{id}",
-                    guard_command::restricted_pytest::DENIAL_TAG_PREFIX
-                )),
-                "box_marker": marks.marker(),
-                "box_sentinel": marks.sentinel(),
-            }),
-        )?;
+        let request = json!({
+            "profile_version": self.plan.profile_version,
+            "capabilities": self.plan.capabilities,
+            "home": self.home,
+            "guard_home": path_text(self.guard_home)?,
+            "workspace": self.workspace_text,
+            "cwd": self.workspace_text,
+            "private_root": path_text(&self.private.path)?,
+            "allowed_executables": [],
+            "read_only_roots": self.plan.read_only_roots,
+            "output_roots": [],
+            "user_site_root": user_site,
+            "exec_roots": exec_roots,
+            "write_denials": self.write_denials,
+            "linked_git": self.plan.linked_git,
+            "scratch_root": self.plan.scratch_root,
+            "session_reads": self.session_reads,
+            "session_tmp": self.session_tmp,
+            "derive_roots": self.derive_roots,
+            "command": argv,
+            "backend_executable": wire_path(Path::new(&self.plan.backend_executable)),
+            "withhold_served_ports": !guard_command::restricted_pytest::carries_server_setting(environment),
+            "broker_port": self.egress.map(|egress| egress.port),
+            "denial_tag": self.run_id.map(|id| format!(
+                "{}{id}",
+                guard_command::restricted_pytest::DENIAL_TAG_PREFIX
+            )),
+            "box_marker": marks.marker(),
+            "box_sentinel": marks.sentinel(),
+        });
+        let compile = || native("macos_profile", request);
+        // The runtime's own probes write nothing in the workspace, so they
+        // have nothing to keep and no Git data to check.
+        let (profile, watch) = match journal {
+            None => (compile()?, None),
+            Some(_) => {
+                let places = super::git_watch::Places::settled(self)?;
+                let (marker, sentinel) = (marks.marker(), marks.sentinel());
+                let (profile, watch) = before::side_by_side(
+                    compile,
+                    || Watch::begin(&places, marker.as_deref(), sentinel.as_deref()),
+                    Watch::forget,
+                )?;
+                (profile, Some(watch))
+            }
+        };
+        let forget = |watch: Option<Watch>| {
+            if let Some(watch) = watch {
+                watch.forget();
+            }
+        };
         let Value::String(profile) = profile else {
+            forget(watch);
             return Err(unavailable("invalid_reply"));
         };
-        drop(preparing);
         let mut backend = vec![
             self.plan.backend_executable.clone(),
             "-p".to_owned(),
@@ -224,34 +247,43 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        (self.recheck_grant)()?;
-        // Probes write nothing there, so they have no Git data to check.
-        let watch = match journal {
-            Some(_) => Some(super::git_watch::Watch::begin(
-                self,
-                marks.marker(),
-                marks.sentinel(),
-            )?),
-            None => None,
-        };
-        super::journal::around(journal, self.workspace, &self.plan.linked_git, || {
-            let code = process::run_backend(
-                &backend,
-                environment,
-                self.workspace,
-                &self.private.path,
-                self.signals,
-                RUN_TIMEOUT_SECONDS,
-                process::Notes::Workspace(&|seen| self.heard(seen)),
-                self.run_id.is_some(),
-            );
-            // Before the journal closes, so nothing left running writes after.
-            clock::time(Stage::Teardown, || marks.end_all(&self.signals.output));
-            if let Some(watch) = &watch {
-                watch.finish(self);
+        // After the checks, however long they took: the grant must still hold.
+        // Last of all the undo copy, so an edit made while the checks ran is
+        // part of what it keeps, and no copy exists of a run they stopped.
+        let taken = (self.recheck_grant)().and_then(|()| {
+            journal
+                .map(|keeper| Kept::take(keeper, self.workspace, &self.plan.linked_git))
+                .transpose()
+        });
+        let kept = match taken {
+            Ok(kept) => kept,
+            Err(failure) => {
+                forget(watch);
+                return Err(failure);
             }
-            code
-        })
+        };
+        drop(preparing);
+        let code = process::run_backend(
+            &backend,
+            environment,
+            self.workspace,
+            &self.private.path,
+            self.signals,
+            self.signals.run_seconds,
+            process::Notes::Workspace(&|seen| self.heard(seen)),
+            self.run_id.is_some(),
+        );
+        let _ending = clock::start(Stage::Teardown);
+        // Before the undo record closes, so nothing left running writes after.
+        marks.end_all(&self.signals.output);
+        let (Some(watch), Some(kept)) = (watch, kept) else {
+            return code;
+        };
+        // Also before it: a link this check moves is part of what changed.
+        watch.finish(self);
+        let settled = kept.settle();
+        let code = code?;
+        settled.map(|()| code)
     }
 
     /// Run the command under this host's sandbox: a bubblewrap overlay.
@@ -350,7 +382,7 @@ impl Launch<'_> {
             &workspace,
             &self.private.path,
             self.signals,
-            RUN_TIMEOUT_SECONDS,
+            self.signals.run_seconds,
             process::Notes::Workspace(&|seen| self.heard(seen)),
             // Linux keeps no denial log to tag.
             false,

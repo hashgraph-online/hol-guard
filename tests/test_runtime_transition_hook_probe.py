@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +34,28 @@ def probe_payload(command="pwd"):
             "request_id": "transition-hook-" + uuid.uuid4().hex,
         },
     }
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_live_probe_identity_never_changes_the_command_decision(tmp_path: Path) -> None:
+    from tests.live_hook_review_support import live_hook_review, quietly_allowed
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    for valid in (True, False, True):
+        payload = probe_payload("pwd")
+        probe = payload[PROBE_FIELD]
+        if not valid:
+            probe["operation_id"] = "invalid"
+        response = live_hook_review(payload, harness="codex", home_dir=tmp_path, cwd=workspace)
+        assert quietly_allowed(response)
+        observation = response.get("guard_transition_observation")
+        if valid:
+            assert isinstance(observation, dict)
+            assert observation["operation_id"] == probe["operation_id"]
+            assert observation["request_id"] == probe["request_id"]
+        else:
+            assert observation is None
 
 
 @pytest.mark.parametrize("fault", ["missing", "extended", "schema", "operation", "request", "not_object"])

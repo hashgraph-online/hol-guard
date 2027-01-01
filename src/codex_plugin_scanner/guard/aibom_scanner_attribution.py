@@ -163,3 +163,54 @@ def _cisco_run_target_path(run: object) -> Path | None:
     if not isinstance(target, str) or not target.strip() or target == "missing":
         return None
     return Path(target)
+
+
+def _local_mcp_security_findings(
+    run: object,
+    *,
+    scan_root: Path,
+    render_finding: Callable[[object, str], dict[str, object]],
+) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    try:
+        resolved_scan_root = scan_root.resolve()
+    except OSError:
+        resolved_scan_root = scan_root
+    for finding in tuple(getattr(run, "findings", ()) or ()):
+        file_path = getattr(finding, "file_path", None)
+        if isinstance(file_path, str) and file_path.strip():
+            raw_path = Path(file_path)
+            path = raw_path if raw_path.is_absolute() else scan_root / raw_path
+            if not _paths_related(scan_root, path):
+                continue
+            try:
+                relative_file = str(path.resolve().relative_to(resolved_scan_root))
+            except ValueError:
+                relative_file = path.name
+        else:
+            relative_file = ".mcp.json"
+        results.append(render_finding(finding, relative_file))
+    return results
+
+
+def _local_skill_security_findings(
+    run: object,
+    *,
+    skill_root: Path,
+    render_finding: Callable[[object, str], dict[str, object]],
+) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    for finding in tuple(getattr(run, "findings", ()) or ()):
+        file_path = getattr(finding, "file_path", None)
+        if isinstance(file_path, str) and file_path.strip():
+            path = Path(file_path)
+            if not _paths_related(skill_root, path):
+                continue
+            try:
+                relative_file = str(path.resolve().relative_to(skill_root.resolve()))
+            except ValueError:
+                relative_file = path.name
+        else:
+            relative_file = "SKILL.md"
+        results.append(render_finding(finding, relative_file))
+    return results

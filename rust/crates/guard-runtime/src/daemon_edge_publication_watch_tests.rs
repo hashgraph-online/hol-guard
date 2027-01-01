@@ -57,6 +57,7 @@ fn hooks_that_only_ran_out_of_time_wait_longer() {
 fn transient_load_errors_wait_as_long_as_unanswered_hooks() {
     for error in [
         "native_client_timed_out",
+        "native_client_deadline_exceeded",
         "native_approval_authority_busy",
         "native_policy_snapshot_resident_changed",
     ] {
@@ -72,6 +73,22 @@ fn transient_load_errors_wait_as_long_as_unanswered_hooks() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn isolated_unanswered_blips_far_apart_do_not_restart_publishers() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    // One blip at t=0, followed by 15 minutes of healthy direct hooks
+    // (which do not report Outcome::Ready), then two brief blips at t=900..901
+    // must NOT falsely trigger a stuck-publisher restart.
+    assert!(!watch.observe(Outcome::Unanswered, start));
+    assert!(!watch.observe(Outcome::Unanswered, start + Duration::from_secs(900)));
+    assert!(!watch.observe(Outcome::Unanswered, start + Duration::from_secs(901)));
+    assert!(!watch.observe(
+        Outcome::Refused(Some("native_client_timed_out"), None),
+        start + Duration::from_secs(902)
+    ));
 }
 
 #[test]
