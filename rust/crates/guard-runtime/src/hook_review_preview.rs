@@ -94,9 +94,6 @@ fn decode(facts: &Value, mode: &str, reply: &Value) -> Result<Value, String> {
         );
     }
     let plan = PauseContinuation::from_wire(&facts["inputs"]).map_err(|_| INVALID)?;
-    if mode == "claimed" {
-        return preview(&plan, reply, false, true);
-    }
     if !reply.is_object() {
         if reply.is_string() && super::selection::valid_reuse(reply).is_ok() {
             return Ok(json!({"reuse":reply}));
@@ -152,8 +149,28 @@ pub(super) fn drive(
     call: &mut impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
     if mode == "claimed" {
-        let reply = call(json!({"op":"claimed"}))?;
-        return decode(facts, mode, &reply["value"]);
+        // Negotiate before touching the store. Even a read can record an
+        // audit, so a missing acknowledgement cannot be retried.
+        let plan = PauseContinuation::from_wire(&facts["inputs"]).map_err(|_| INVALID)?;
+        let claim = facts["claim"].as_bool().ok_or(INVALID)?;
+        let peer = &facts["peer"];
+        let scalar = !claim
+            && peer["version"] == "3.62.0"
+            && peer[super::FEATURE] == true
+            && peer[super::REUSE_FALLBACK_FEATURE] == false;
+        let reply = call(json!({"op":"claimed","plan":!scalar,
+            "spend_before_ms":claim.then_some(&facts["spend_before_ms"])}))?;
+        if reply["failed"] == true || reply.get("value").is_none() {
+            return Err(INVALID.into());
+        }
+        if scalar {
+            let value = &reply["value"];
+            if !value.is_null() && !matches!(value.as_str(), Some("allowed" | "blocked")) {
+                return Err(INVALID.into());
+            }
+            return preview(&plan, &plan.preview(value.clone()), false, true);
+        }
+        return preview(&plan, &reply["value"], false, true);
     }
     let complete = mode == "complete";
     if facts["effect"] != true {

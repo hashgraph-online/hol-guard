@@ -16,12 +16,6 @@ from .native_stdio import NestedExchange
 from .sqlite_tuning import sqlite_operation_deadline
 
 
-def _reply_contract() -> dict[str, Any]:
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-
-    return PAUSE_DELIVERY["replies"]
-
-
 class NativeHookReviewPauseError(RuntimeError):
     """The resident could not provide a bound disposition plan."""
 
@@ -107,9 +101,15 @@ def _exchange_pause(
     inspect = (
         inspection_verdict is not None and status.available and status.compatible and caps and feature in caps.features
     )
+    peer: dict[str, object] = {}
+    if status.available and status.compatible and status.identity is not None and caps is not None:
+        peer["version"] = caps.runtime_version
+        for name in ("hook-review-pause-v1", "hook-review-pause-reuse-fallback-v1"):
+            peer[name] = name in caps.features
     frame: dict[str, object] = {
         "selection": {
             "claim": claim_saved_approval,
+            "peer": peer,
             "claimed": claimed_saved_allow_hash is not None,
             "expired": expired,
             "harness": harness,
@@ -192,8 +192,8 @@ def _exchange_pause(
                     claimed_saved_allow_hash=claimed_saved_allow_hash,
                     claimed_approval_request_id=claimed_approval_request_id,
                     claim_saved_approval=claim_saved_approval,
-                    spend_before_ms=spend_before_ms if claim_saved_approval else None,
-                    pause_plan=inputs,
+                    spend_before_ms=step["spend_before_ms"],
+                    pause_plan=inputs if step["plan"] else None,
                 )
             elif op == "legacy":
                 legacy = getattr(store, "settle_native_review_reuse", None)
@@ -260,44 +260,3 @@ def native_hook_review_pause_preview(
 def native_hook_review_claimed_selection(store: object, **facts: Any) -> PauseSelection:
     reply = _exchange_pause(store, only="claimed", **facts)
     return PauseSelection(reply["action"], reply["reuse"])
-
-
-def pause_actions(inputs: Mapping[str, object]) -> tuple[str, str]:
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-
-    flags = [inputs.get(field) for field in PAUSE_DELIVERY["fields"]]
-    if all(isinstance(value, bool) for value in flags):
-        for row, (absent, present) in PAUSE_DELIVERY["rows"]:
-            if row == flags:
-                return absent, present
-    raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
-
-
-def dispatch_claimed_review(
-    send: Callable[[str, Mapping[str, object]], object],
-    args: dict[str, object],
-    inputs: Mapping[str, object],
-) -> object:
-    """Negotiate before the only store call, including for audited reads."""
-    from .native_context import _native_runtime_status_memo
-    from .native_hook_availability import projected_route
-
-    wire = _reply_contract()["lookup"]
-    facts = {"claim_saved_approval": args["claim_saved_approval"]}
-    if facts["claim_saved_approval"] is False and "spend_before_ms" not in args:
-        status = _native_runtime_status_memo()
-        caps = status.capabilities
-        if status.available and status.compatible and status.identity is not None and caps is not None:
-            facts["version"] = caps.runtime_version
-            facts.update({name: name in caps.features for name in wire["features"]})
-    route = projected_route(wire["route"], facts, {"$deadline": "spend_before_ms" in args})
-    if route == "plan":
-        return send(wire[route], args)
-    if route == "scalar":
-        absent, _ = pause_actions(inputs)
-        del args["pause_plan"]
-        outcome = send(wire[route], args)
-        for reply in wire["responses"][absent]:
-            if reply["reuse"] == outcome:
-                return dict(reply)
-    raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")
