@@ -67,7 +67,10 @@ impl Drop for Round {
 impl Round {
     pub(super) fn stop(&mut self) -> Result<(), RuntimeError> {
         self.stopping = true;
-        if let Some(p) = self.pending.as_ref().filter(|p| !p.delivered) {
+        // The relay deadline is this same instant rounded down to seconds.
+        // Once it passes an unsent approval cannot be spent and may be pruned.
+        let expired = chrono::Utc::now().timestamp() >= self.until.timestamp();
+        if let Some(p) = self.pending.as_ref().filter(|p| !p.delivered && !expired) {
             self.next_check = Instant::now() + Duration::from_secs(4);
             round_inbox::cancel(&self.home, &p.effect)?;
         }
