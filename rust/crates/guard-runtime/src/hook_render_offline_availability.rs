@@ -5,6 +5,20 @@ use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
 use crate::hook_fail_closed_envelopes::{frozen, frozen_families};
 use crate::hook_payload_facts_op as facts;
 
+// Interpreter facts are collected before the resident can be trusted.
+// Freeze the complete search list with the installer for that bootstrap.
+fn interpreter_layout() -> Value {
+    let mut suffixes = Vec::new();
+    for lib in ["lib", "lib64"] {
+        for version in ["{major}", "{major}.{minor}"] {
+            for directory in ["site-packages", "dist-packages"] {
+                suffixes.push(format!("{lib}/python{version}/{directory}"));
+            }
+        }
+    }
+    json!({"sysconfig": ["purelib", "platlib"], "suffixes": suffixes})
+}
+
 pub(super) fn outage_reply(matches: bool, identified: bool, response: bool) -> &'static str {
     match (matches, identified, response) {
         (false, true, _) => "stop",
@@ -441,6 +455,7 @@ pub(super) fn project() -> Result<Value, String> {
         "authority_repair": crate::transition_files::repair_transport(),
         "launch_approval_outage": crate::hook_launch_approval::outage(),
         "launch_settlement_fields": crate::hook_launch_approval::settlement_fields(),
+        "interpreter_layout": interpreter_layout(),
         "manifest_refusals": crate::codex_hook_manifest_refusal::transport(),
         "hook_observations": crate::policy_snapshot_publish::transitions::hook_observation_transport(),
         "event_fields": facts::CLI_EVENT_KEYS,
