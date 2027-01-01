@@ -382,9 +382,10 @@ program itself ([ADR 0031](adr/0031-windows-workspace-write-box.md)). A shell sc
 `while read` loop and most `$(…)` forms around a program therefore keep their review on Windows, even
 where the same command runs in the sandbox on macOS or Linux.
 
-A list that runs whole in one private copy of the workspace is started by Guard's runtime program
-itself, as on macOS and Linux. Every other Windows list still starts through Guard's Python program,
-which adds a few seconds of start-up. Both make the same checks. Set
+A workspace sandbox call is started by Guard's runtime program itself, as on macOS and Linux. That
+program runs a list that fits whole in one private copy of the workspace. It hands any other list,
+such as one with a Git step that runs outside the copy, to Guard's Python program before any step
+starts, which adds a few seconds of start-up. Both make the same checks. Set
 `HOL_GUARD_NATIVE_CONTAINED_SINK=0` to send every list through Python. Guard's background service reads it
 when it starts, so set it in the environment the harness starts in, close Guard, and start the harness
 again.

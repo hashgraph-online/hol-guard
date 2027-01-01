@@ -309,7 +309,12 @@ fn routed_line(python: &str, native: crate::hook_direct::contained::NativeSink) 
         .and_then(|output| output.get("updatedInput"))
         .unwrap();
     let command = text(updated, "command").unwrap().to_owned();
-    super::super::discard(Path::new(&request_path(&command)));
+    let request = request_path(&command);
+    let snapshot = std::fs::read_to_string(&request).unwrap();
+    super::super::discard(Path::new(&request));
+    // Only the runtime is told where to hand a list it cannot box.
+    let named = snapshot.contains(crate::contained_test_request::OTHER_SINK);
+    assert_eq!(named, command.contains("runtime.exe"), "{command}");
     command
 }
 

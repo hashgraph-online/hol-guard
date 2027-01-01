@@ -15,10 +15,15 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const SCHEMA: &str = "guard-contained-test-request.v1";
+pub(crate) const SCHEMA: &str = "guard-contained-test-request.v1";
 const DIRECTORY_PREFIX: &str = "hol-guard-contained-test-";
 const FILE_NAME: &str = "request.json";
 const MAX_BYTES: usize = 1_048_576;
+/// The argv of Guard's other sink, which the Windows hook adds to a snapshot
+/// it hands to the runtime's sink. Only that sink reads it.
+pub(crate) const OTHER_SINK: &str = "other_sink";
+/// The command of Guard's other sink, after its own program.
+pub(crate) const OTHER_SINK_COMMAND: [&str; 2] = ["guard", "execute-contained-test"];
 const REFUSED: &str = "contained_run_authorization_failed";
 const REFUSAL: &str = "Guard could not authorize this contained run.";
 
@@ -178,37 +183,55 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
 }
 
 /// The call in the snapshot at `path`, read once and removed, for the sink
-/// that started in `launch_directory`.
+/// that started in `launch_directory`, and Guard's other sink when the
+/// snapshot names it.
 #[cfg(windows)]
 pub(crate) fn claim(
     path: &Path,
     sha256: &str,
     launch_directory: &Path,
-) -> Option<Map<String, Value>> {
-    let input = json!({
-        "path": path.to_str()?,
-        "sha256": sha256,
-        "workspace": launch_directory.to_str()?,
-    });
-    read(&input, Some(launch_directory))
+) -> Option<(Map<String, Value>, Option<Vec<String>>)> {
+    if !names_a_snapshot(path, sha256) || !launch_directory.is_dir() {
+        return None;
+    }
+    crate::codex_hook_bridge::contain::windows::with_snapshot(path, true, |raw| {
+        let mut document = document(&raw, sha256)?;
+        let other = match document.as_object_mut()?.remove(OTHER_SINK) {
+            Some(named) => Some(other_sink(&named)?),
+            None => None,
+        };
+        Some((checked_payload(document, launch_directory)?, other))
+    })
+}
+
+/// The argv `named` gives for Guard's other sink: a program by its absolute
+/// path, ending in that sink's own command. The hook names only what this reads.
+pub(crate) fn other_sink(named: &Value) -> Option<Vec<String>> {
+    let argv: Vec<String> = Vec::deserialize(named).ok()?;
+    (argv.len() > OTHER_SINK_COMMAND.len()
+        && Path::new(&argv[0]).is_absolute()
+        && argv.ends_with(&OTHER_SINK_COMMAND.map(str::to_owned)))
+    .then_some(argv)
+}
+
+/// Whether the command names a snapshot as its writer does.
+fn names_a_snapshot(path: &Path, sha256: &str) -> bool {
+    sha256.len() == 64
+        && sha256
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && path.is_absolute()
+        && path.file_name() == Some(OsStr::new(FILE_NAME))
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| name.starts_with(DIRECTORY_PREFIX))
 }
 
 fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
     let input = Input::deserialize(input).ok()?;
-    if input.sha256.len() != 64
-        || !input
-            .sha256
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        || !input.path.is_absolute()
-        || input.path.file_name() != Some(OsStr::new(FILE_NAME))
-        || !input
-            .path
-            .parent()?
-            .file_name()?
-            .to_str()?
-            .starts_with(DIRECTORY_PREFIX)
-    {
+    if !names_a_snapshot(&input.path, &input.sha256) {
         return None;
     }
     if let Some(cwd) = launch_directory {
@@ -232,14 +255,18 @@ fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Va
 /// document the writer produces: the schema, the workspace the sink runs in,
 /// and a shell call that names no other directory.
 fn decode(raw: &[u8], sha256: &str, workspace: &Path) -> Option<Map<String, Value>> {
+    checked_payload(document(raw, sha256)?, workspace)
+}
+
+/// The document in `raw`, held to the digest the command pins.
+fn document(raw: &[u8], sha256: &str) -> Option<Value> {
     if raw.len() > MAX_BYTES || format!("{:x}", Sha256::digest(raw)) != sha256 {
         return None;
     }
     let text = std::str::from_utf8(raw).ok()?;
     // A repeated key would let two readers of one snapshot see two calls.
     guard_runtime_pyjson::parse_unique(text).ok()?;
-    let document = serde_json::from_str::<Value>(text).ok()?;
-    checked_payload(document, workspace)
+    serde_json::from_str::<Value>(text).ok()
 }
 
 /// Both sinks check the same absolute paths against the resolved launch root.

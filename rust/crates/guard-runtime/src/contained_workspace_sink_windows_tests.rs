@@ -2,6 +2,8 @@
 use super::*;
 use guard_command::contained_entry::UNFINISHED_ENTRY_REASON;
 
+const OTHER: &str = r"C:\guard\other-sink.exe";
+
 fn receipt(reason: &str) -> Value {
     json!({
         "decision": "deny",
@@ -22,20 +24,17 @@ fn call(extra: Value) -> Map<String, Value> {
 }
 
 #[test]
-fn only_a_list_boxed_whole_runs_here() {
+fn a_workspace_sandbox_started_in_its_folder_comes_here() {
     let folder = tempfile::tempdir().unwrap();
     let workspace = folder.path().to_str().unwrap();
     let plain = call(json!({}));
     let boxed = receipt(UNFINISHED_ENTRY_REASON);
-    assert!(runs(&boxed, &plain, workspace));
-    // A list stepped on the live folder keeps Guard's other sink.
-    for reason in [
-        "",
-        "Another reason.",
-        guard_command::pretool::CONTAINED_PUBLISH_REASON,
-    ] {
-        assert!(!runs(&receipt(reason), &plain, workspace), "{reason}");
+    // Whether the box runs the list is settled in the sink itself.
+    for reason in [UNFINISHED_ENTRY_REASON, "", "Another reason."] {
+        assert!(runs(&receipt(reason), &plain, workspace), "{reason}");
     }
+    let publish = receipt(guard_command::pretool::CONTAINED_PUBLISH_REASON);
+    assert!(!runs(&publish, &plain, workspace));
     assert!(!runs(&boxed, &call(json!({ "cwd": workspace })), workspace));
     assert!(!runs(&boxed, &call(json!({ "command": 3 })), workspace));
     assert!(!runs(&boxed, &plain, &format!("{workspace}\\missing")));
@@ -126,10 +125,10 @@ fn a_call_without_its_own_request_runs_nothing() {
     assert!(!signals.launched());
 }
 
-/// The harness's own command line names the runtime for a boxed list, and
-/// Guard's other sink for every other one.
+/// The harness's own command line names the runtime for a workspace sandbox,
+/// whose snapshot names Guard's other sink, and that sink for every other call.
 #[test]
-fn a_boxed_list_is_handed_to_the_runtime() {
+fn a_workspace_sandbox_is_handed_to_the_runtime() {
     let folder = tempfile::tempdir().unwrap();
     let workspace = folder.path().to_str().unwrap();
     let routed = |reason: &str, digest: &str| {
@@ -149,7 +148,7 @@ fn a_boxed_list_is_handed_to_the_runtime() {
                 "tool_call_id": "call-1",
                 "guard_home": folder.path().join("guard").to_str().unwrap(),
                 "home": folder.path().join("home").to_str().unwrap(),
-                "sink_command": ["other-sink.exe"],
+                "sink_command": [OTHER],
             })
             .as_object()
             .unwrap()
@@ -170,20 +169,68 @@ fn a_boxed_list_is_handed_to_the_runtime() {
             .to_owned();
         let request = command.split("--request-file ").nth(1).unwrap();
         let request = request.split(" --request-sha256").next().unwrap();
-        crate::codex_hook_bridge::contain::discard(Path::new(request.trim_matches('\'')));
-        command
+        let request = Path::new(request.trim_matches('\''));
+        let digest = command.split("--request-sha256 ").nth(1).unwrap();
+        let claimed = crate::contained_test_request::claim(
+            request,
+            &digest[..64],
+            &std::fs::canonicalize(workspace).unwrap(),
+        );
+        let (payload, other) = claimed.expect("the sink reads its own snapshot");
+        assert_eq!(
+            payload["tool_input"]["command"],
+            json!("node build.js && ls")
+        );
+        assert!(!request.exists());
+        (command, other)
     };
     let digest = "a".repeat(64);
-    let command = routed(UNFINISHED_ENTRY_REASON, &digest);
-    assert!(command.contains(SINK_COMMAND), "{command}");
-    assert!(!command.contains("other-sink"), "{command}");
-    for (reason, digest) in [
-        ("", digest.as_str()),
-        ("Another reason.", digest.as_str()),
-        // A receipt that binds no evidence is not one the runtime launches.
-        (UNFINISHED_ENTRY_REASON, ""),
-    ] {
-        let command = routed(reason, digest);
-        assert!(command.starts_with("other-sink.exe guard "), "{command}");
+    for reason in [UNFINISHED_ENTRY_REASON, "", "Another reason."] {
+        let (command, other) = routed(reason, &digest);
+        assert!(command.contains(SINK_COMMAND), "{command}");
+        assert!(!command.contains("other-sink"), "{command}");
+        let named = [OTHER, "guard", "execute-contained-test"].map(str::to_owned);
+        assert_eq!(other.as_deref(), Some(named.as_slice()));
     }
+    // A receipt that binds no evidence is not one the runtime launches.
+    let (command, other) = routed(UNFINISHED_ENTRY_REASON, "");
+    assert!(!command.contains(SINK_COMMAND), "{command}");
+    assert!(
+        command.contains("guard execute-contained-test"),
+        "{command}"
+    );
+    assert_eq!(other, None);
+}
+
+/// The other sink's exit code is the run's, and one that cannot start is a
+/// failure that leaves no request behind.
+#[test]
+fn a_list_handed_on_ends_with_the_other_sinks_code() {
+    let folder = tempfile::tempdir().unwrap();
+    let arguments = Arguments {
+        harness: "claude-code".to_owned(),
+        guard_home: folder.path().join("guard"),
+        workspace: folder.path().to_owned(),
+        request_file: folder.path().join("request.json"),
+        request_sha256: "0".repeat(64),
+        home: folder.path().join("home"),
+    };
+    let windows = std::env::var("SystemRoot").unwrap();
+    let shell = format!(r"{windows}\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let noted = folder.path().join("noted.txt");
+    // Everything after `#` is the command this process adds.
+    let script = format!(
+        "$args; [IO.File]::WriteAllText('{}', 'ran'); exit 7 #",
+        noted.display()
+    );
+    let argv = [shell.as_str(), "-NoProfile", "-Command", &script].map(str::to_owned);
+    assert_eq!(
+        other::run(&arguments, &call(json!({})), &argv).ok(),
+        Some(7)
+    );
+    assert_eq!(std::fs::read_to_string(&noted).unwrap(), "ran");
+    let missing = folder.path().join("missing.exe");
+    let argv = [missing.to_str().unwrap().to_owned()];
+    let failure = other::run(&arguments, &call(json!({})), &argv).unwrap_err();
+    assert_eq!(failure.exit_code, 126);
 }

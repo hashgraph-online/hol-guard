@@ -1,11 +1,12 @@
 //! Guard's own sink for a list that runs whole in one private copy on Windows.
 //!
-//! The hook hands such a list here instead of to Guard's Python program, so
-//! the sandboxed command starts without one. Every check stays: the request
+//! The hook hands a workspace sandbox here instead of to Guard's Python
+//! program, so a list the box runs starts without one. Every check stays: the request
 //! is claimed once and held to its digest and folder, the live resident
 //! authorizes the call before planning and again after it, and the box plans
-//! the text a third time and holds it to the plan it was shown. Any other
-//! list keeps Guard's Python sink.
+//! the text a third time and holds it to the plan it was shown. A list the box
+//! does not run is handed on to Guard's Python sink before any of it starts:
+//! the snapshot names that sink, under the same digest as the call itself.
 
 use std::io::Write;
 use std::path::Path;
@@ -24,6 +25,8 @@ mod causes;
 mod daemon;
 #[path = "contained_workspace_sink_failure_record.rs"]
 mod failure_record;
+#[path = "contained_workspace_sink_windows_other.rs"]
+mod other;
 #[cfg(test)]
 #[path = "contained_workspace_sink_windows_tests.rs"]
 mod tests;
@@ -37,6 +40,8 @@ const RUN_TIMEOUT_SECONDS: u64 = 30 * 60;
 const TIMED_OUT: i32 = 124;
 /// How long the process waits for its last message to be read.
 const LAST_WORDS: Duration = Duration::from_secs(1);
+/// Why a list goes to Guard's other sink. Nothing of it has started.
+const NOT_BOXED: &str = "receipt_not_boxed";
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
 const NOT_AUTHORIZED_AGAIN: &str = "Guard could not re-authorize this workspace sandbox execution.";
 
@@ -82,7 +87,7 @@ fn sink(
     if launched_in.ok().as_ref() != Some(&workspace) {
         return Err(Failure::unauthorized_at("request_digest_or_workspace"));
     }
-    let payload = crate::contained_test_request::claim(
+    let (payload, other) = crate::contained_test_request::claim(
         &arguments.request_file,
         &arguments.request_sha256,
         &workspace,
@@ -102,7 +107,16 @@ fn sink(
         .ok_or_else(|| Failure::unauthorized_at("first_authorize"))
         .and_then(|receipt| boxed(&payload, &authority, &receipt, signals, seen));
     seen.diagnosis = authority.diagnosis();
-    ran
+    match (ran, other) {
+        (Err(failure), Some(other)) if failure.site == Some(NOT_BOXED) => {
+            // Guard's other sink keeps its own record of the run it starts.
+            if let Some(run) = seen.run.take().filter(|_| seen.run_saved) {
+                failure_record::forget(arguments, &run);
+            }
+            other::run(arguments, &payload, &other)
+        }
+        (ran, _) => ran,
+    }
 }
 
 /// Plan the list, ask again, then run it in the box in this process.
@@ -113,7 +127,7 @@ fn boxed(
     signals: &process::Signals,
     seen: &mut failure_record::Seen,
 ) -> Outcome<i32> {
-    let elsewhere = || Failure::unauthorized_at("receipt_not_boxed");
+    let elsewhere = || Failure::unauthorized_at(NOT_BOXED);
     let whole = boxed_only(receipt).ok_or_else(elsewhere)?;
     seen.kind = failure_record::kind(receipt);
     let arguments = authority.arguments;
@@ -134,8 +148,9 @@ fn boxed(
         "boxed": whole,
     });
     let planned = clock::time(Stage::Profile, || crate::windows_workspace::prepare(&input));
-    if !whole && planned["value"].is_object() && planned["value"]["box"].is_null() {
-        // Only Guard's other sink steps a list on the live folder.
+    if !whole && planned["value"]["box"].is_null() {
+        // Only Guard's other sink steps a list on the live folder, or reads
+        // the text as one of its other routes.
         return Err(elsewhere());
     }
     let (argv, bound) = launch(&planned)?;
@@ -217,12 +232,13 @@ fn stop_after(seconds: u64) -> Outcome<()> {
         .map_err(|_| Failure::invalid("HOL Guard could not keep this command's time limit."))
 }
 
-/// Whether this sink runs the call `response` answers: a list that runs whole
-/// in one private copy, started in the workspace itself.
+/// Whether this sink takes the call `response` answers: a workspace sandbox
+/// started in the workspace itself, which the box runs or Guard's other sink
+/// is handed.
 pub(crate) fn runs(response: &Value, original: &Map<String, Value>, workspace: &str) -> bool {
     response
         .as_object()
-        .is_some_and(|receipt| workspace_chain(receipt) == Some("boxed"))
+        .is_some_and(|receipt| boxed_only(receipt).is_some())
         && !original.contains_key("cwd")
         && original.get("command").is_some_and(Value::is_string)
         && Path::new(workspace).is_dir()
