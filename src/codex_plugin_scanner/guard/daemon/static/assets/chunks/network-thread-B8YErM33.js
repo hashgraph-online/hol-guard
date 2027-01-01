@@ -1,7 +1,7 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DT9iPTbd.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-BcjYjDxq.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-B8IdFpGj.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DZzo_3XX.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-CQSf73ac.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, _ as __vitePreload, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-BcjYjDxq.js";
-import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DZzo_3XX.js";
+import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CQSf73ac.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-BXh5k1Oo.js";
@@ -396,7 +396,7 @@ function SaveReply({
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DT9iPTbd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B8IdFpGj.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -612,7 +612,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DT9iPTbd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B8IdFpGj.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

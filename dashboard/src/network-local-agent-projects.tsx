@@ -15,6 +15,7 @@ const ProjectSetup = lazy(() => import("./network-project-setup"));
 const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
 
 export type LocalSelection = {
+  cloudPicker?: boolean;
   startable?: string[];
   manageApp?: string;
   onManageOpened?: () => void;
@@ -31,7 +32,7 @@ function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: stri
     && a.provider === receipt.app && a.agent_id === receipt.id);
 }
 
-export function LocalAgentProjects({ startable, choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
+export function LocalAgentProjects({ cloudPicker, startable, choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup, localPair, openConversation, manageApp, onManageOpened }: LocalSelection & {
   network: string; device: string; detected?: string[]; nativeSetup?: boolean; localPair?: boolean;
 }) {
   const [preferLocal, setPreferLocal] = useState<boolean>();
@@ -80,6 +81,10 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
     ...detected ?? [], ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
   const others = CONNECTABLE_APPS.filter(app => isConnectableAppHarness(app) && !shortcuts.has(app) && !attached.has(app));
   const choices = new Set([...attached, ...(nativeSetup ? ["grok-bot", "muse-cloud"] : []), ...shortcuts, ...(expanded ? others : [])]);
+  const localConnectors = cloudPicker && nativeSetup;
+  if (localConnectors && !expanded) {
+    for (const app of ["grok-bot", "muse-cloud"]) if (!attached.has(app)) choices.delete(app);
+  }
   async function add(apps: string[]) {
     if (pending || !roster || apps.some(app=>confirming.has(app))) return;
     added.current = "";
@@ -183,17 +188,18 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
       scope.app === app && !scope.revoked && scope.network_context_admission && scope.sharing?.notes.propose)));
   return <section aria-label="Local agent projects" className="space-y-3 rounded-xl bg-surface-1 p-4 text-sm sm:p-5 text-brand-dark">
     <div className="flex flex-wrap items-center justify-between gap-x-3">
-      <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">Choose your agents</h3>
-      {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
+      <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">{cloudPicker ? "On this computer" : "Choose your agents"}</h3>
+      {(others.length > 0 || localConnectors) && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
         onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
     </div>
     {openConversation && projects?.some(canAsk) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
+    <div hidden={localConnectors && !expanded && !savingTeam && !localOnly && !attached.has("grok-bot") && !attached.has("muse-cloud")} className="space-y-2 empty:hidden">
     {nativeSetup && (savingTeam || (projects && !ready(starterApps))) && <div className="space-y-2 rounded-lg bg-white p-4">
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this device. {localOnly
         ? "Guard will start both apps when you send."
-        : "Cloud agents need a connector before they can receive a request."}</p>
+        : "This adds local connectors for Grok Bot and Muse. It won’t connect your cloud accounts."}</p>
       {savingTeam || starterApps.every(app=>attached.has(app)) ?
         <Suspense fallback={<p>Opening setup…</p>}>
           <ProjectSetup key={JSON.stringify([network, device, starterApps])} app={starterApps[0]} name={starterNames} settings={setup}
@@ -221,6 +227,7 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
     )}
     {nativeSetup && !savingTeam && projects && localOnly && !ready(cloudTeam) && <ActionButton variant="quiet" disabled={!!pending || !!waiting.length}
       onClick={() => setPreferLocal(false)}>Use Grok Bot, Muse and Codex</ActionButton>}
+    </div>
     <p>Add an app even if it’s closed. You choose what to share next.</p>
     {failed ? <div role="status">
       Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
