@@ -233,6 +233,7 @@ fn a_git_read_that_opens_a_named_file_keeps_its_review() {
         "git blame --contents tracked.txt .gitignore",
         "git blame --conten tracked.txt .gitignore",
         "git hash-object tracked.txt",
+        "git merge-file -p tracked.txt tracked.txt tracked.txt",
         "git diff --no-index .gitignore tracked.txt",
         "git grep --no-index fix",
         "git grep -f tracked.txt",
@@ -306,4 +307,79 @@ fn a_file_named_like_a_link_record_is_not_a_link() {
         ),
         "native_exact_safe_git_local_write",
     );
+}
+
+#[test]
+fn a_stash_git_cannot_list_keeps_the_review() {
+    let session = branches("stash-unreadable");
+    let (home, primary) = (&session.home, &session.primary);
+    std::fs::write(primary.join(".gitignore"), "node_modules/\nout/\n").unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+    let command = format!(
+        "cd {} && git stash pop && cat tracked.txt",
+        primary.display()
+    );
+    session.assert_quiet(&command, "native_exact_safe_git_local_write");
+    // The stash still exists, but Git can no longer say what it holds.
+    std::fs::remove_file(primary.join(".git/logs/refs/stash")).unwrap();
+    session.assert_not_allow(&command);
+}
+
+#[test]
+fn a_branch_moved_to_a_linked_commit_keeps_the_later_read_under_review() {
+    let session = branches("moved-branch");
+    let shown = session.primary.display();
+    for moved in [
+        "git reset --soft linked && git switch plain && git switch main",
+        "git branch -m plain old && git branch -m linked plain && git switch plain",
+    ] {
+        session.assert_not_allow(&format!("cd {shown} && {moved} && cat tracked.txt"));
+    }
+    // A reset that no later step checks out leaves the files as they were.
+    session.assert_quiet(
+        &format!("cd {shown} && git reset --soft plain && cat tracked.txt"),
+        "native_exact_safe_git_local_write",
+    );
+}
+
+#[test]
+fn a_link_held_only_in_an_index_keeps_the_later_read_under_review() {
+    let session = branches("staged-link");
+    let (home, primary) = (&session.home, &session.primary);
+    let tracked = primary.join("tracked.txt");
+    let shown = primary.display();
+    let plain = std::fs::read(&tracked).unwrap();
+    let stage = |target: &str| {
+        std::fs::remove_file(&tracked).unwrap();
+        symlink(target, &tracked).unwrap();
+        git(home, primary, &["add", "tracked.txt"]);
+        std::fs::remove_file(&tracked).unwrap();
+        std::fs::write(&tracked, &plain).unwrap();
+    };
+    stage(".env");
+    session.assert_not_allow(&format!(
+        "cd {shown} && git commit -m staged && git switch plain && git switch main && cat tracked.txt"
+    ));
+    // The entry's own files are ordinary; only its index holds the link.
+    git(home, primary, &["stash", "--quiet"]);
+    session.assert_not_allow(&format!(
+        "cd {shown} && git stash apply --index && git stash --keep-index && cat tracked.txt"
+    ));
+}
+
+#[test]
+fn an_entry_an_earlier_stash_pushes_down_is_still_read() {
+    let session = branches("stash-push");
+    let (home, primary) = (&session.home, &session.primary);
+    let tracked = primary.join("tracked.txt");
+    std::fs::remove_file(&tracked).unwrap();
+    symlink(".env", &tracked).unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+    std::fs::write(primary.join(".gitignore"), "node_modules/\nout/\n").unwrap();
+    for restore in ["apply", "pop"] {
+        session.assert_not_allow(&format!(
+            "cd {} && git stash && git stash {restore} stash@{{1}} && cat tracked.txt",
+            primary.display()
+        ));
+    }
 }

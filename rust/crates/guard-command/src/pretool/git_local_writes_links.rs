@@ -10,13 +10,15 @@
 
 use super::super::super::contained_wrapper::output_filters;
 use super::super::super::git_session_probe::Probe;
-use super::super::{merge, rebase};
+use super::super::{forms, merge, rebase};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 /// Stash entries read for one restore. Earlier stash steps in the same chain
 /// shift them either way, so every entry the name may reach counts.
 const MAX_STASH_ENTRIES: usize = 8;
 const LINK: &str = "120000";
+/// The commits of a stash entry: its files, its index and its untracked files.
+type StashEntry = (String, String, Option<String>);
 /// A comparison with the working tree can pass a file through its clean
 /// filter when timestamps do not settle it. Git LFS is the only filter the
 /// configuration proof lets through; an empty command starts no program.
@@ -55,16 +57,24 @@ pub(in super::super) fn unopened(
     }
     // Every commit the chain may have checked out so far.
     let mut tips = vec!["HEAD".to_string()];
-    // `git reset` and `git restore --staged` move `HEAD` or the index to
-    // files nothing here has read, which a later `git stash` checks out.
-    let mut reset = false;
+    // Set once a step points a branch or the index at files nothing here has
+    // read: a later step that fills the working tree may check those out.
+    let (mut moved, mut committed) = (false, false);
     writes.iter().enumerate().all(|(order, (index, _))| {
         let segment = &model.segments[*index];
-        let verb = segment.arguments.first().map(String::as_str);
-        if reset && verb == Some("stash") {
+        let words: Vec<&str> = segment.arguments.iter().map(String::as_str).collect();
+        let Some((verb, rest)) = words.split_first() else {
             return false;
+        };
+        match crate::command_compatibility::canonical_git_subcommand(verb) {
+            "reset" | "restore" => moved = true,
+            "branch" => moved |= forms::branch_rename(rest),
+            // The commit holds the index, which may have a link staged.
+            "commit" => committed = true,
+            "add" | "rm" => {}
+            _ if moved || (committed && !unlinked(probe, &["diff-files"])) => return false,
+            _ => {}
         }
-        reset |= matches!(verb, Some("reset" | "restore"));
         brings_none(probe, segment, order, &mut tips)
     })
 }
@@ -267,28 +277,64 @@ fn restored(probe: &Probe, options: &[&str], earlier: usize) -> bool {
     };
     // Each earlier pop moves a later entry down into the place named here.
     let last = last.saturating_add(earlier);
-    last < MAX_STASH_ENTRIES
-        && (0..=last).all(|entry| {
-            let commit = |parent: &str| {
-                let name = format!("refs/stash@{{{entry}}}{parent}^{{commit}}");
-                probe.text(&["rev-parse", "--verify", "--quiet", &name])
-            };
-            let Some(kept) = commit("") else {
-                // No such entry yet: an earlier step of the chain makes it
-                // from the files the reads were proven against.
-                return true;
-            };
-            checked_out(probe, &kept, &mut Vec::new())
-                && commit("^3").is_none_or(|untracked| {
-                    probe
-                        .output(&["ls-tree", "-r", "-z", "--full-tree", &untracked])
-                        .is_some_and(|output| {
-                            !output
-                                .split(|byte| *byte == 0)
-                                .any(|entry| entry.starts_with(LINK.as_bytes()))
-                        })
-                })
+    if last >= MAX_STASH_ENTRIES {
+        return false;
+    }
+    let Some(entries) = stash_entries(probe) else {
+        return false;
+    };
+    // A name past the end is an entry an earlier step of the chain makes,
+    // from the files the reads were proven against.
+    entries
+        .iter()
+        .take(last + 1)
+        .all(|(kept, index, untracked)| {
+            checked_out(probe, kept, &mut Vec::new())
+            // `--index` stages these, and a later stash can check them out.
+            && checked_out(probe, index, &mut Vec::new())
+            && untracked.as_ref().is_none_or(|untracked| {
+                probe
+                    .output(&["ls-tree", "-r", "-z", "--full-tree", untracked])
+                    .is_some_and(|output| {
+                        !output
+                            .split(|byte| *byte == 0)
+                            .any(|entry| entry.starts_with(LINK.as_bytes()))
+                    })
+            })
         })
+}
+
+/// The newest stash entries, each with the commits holding its index and its
+/// untracked files, or `None` when Git did not answer. Both queries succeed on a
+/// repository without a stash, so a failure never reads as an empty one.
+fn stash_entries(probe: &Probe) -> Option<Vec<StashEntry>> {
+    let exists = probe.output(&["for-each-ref", "--format=%(refname)", "refs/stash"])?;
+    if exists.trim_ascii().is_empty() {
+        return Some(Vec::new());
+    }
+    let count = format!("--max-count={MAX_STASH_ENTRIES}");
+    let listed = probe.output(&[
+        "--no-pager",
+        "log",
+        "--walk-reflogs",
+        "--no-show-signature",
+        "--no-color",
+        "--no-patch",
+        "--format=tformat:%H %P",
+        &count,
+        "refs/stash",
+        "--",
+    ])?;
+    let entries = std::str::from_utf8(&listed)
+        .ok()?
+        .lines()
+        .map(|line| {
+            let mut commits = line.split_whitespace().map(str::to_string);
+            // The entry, then its base, its index and its untracked files.
+            Some((commits.next()?, commits.nth(1)?, commits.next()))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (!entries.is_empty()).then_some(entries)
 }
 
 /// Whether a raw `-z` diff lists a link on the old (0) or new (1) side. Each
