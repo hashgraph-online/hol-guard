@@ -17,7 +17,8 @@ from typing import TypedDict
 
 import pytest
 
-from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
+from codex_plugin_scanner.guard import native_hook_review_pause
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.hook_transport_support import bind_scalar
@@ -115,7 +116,7 @@ def test_a_retry_past_its_deadline_keeps_the_once_approval(
     # Only the settle step sees the hook deadline as passed; the steps before
     # it run as they would on a slow host that has just run out of time.
     monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.0)
+        native_hook_review_pause, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.0)
     )
     response, calls = _pause(tmp_path, monkeypatch)
     assert [(call["spend"], call["peek"], call["spend_before_ms"]) for call in calls] == [(False, True, None)]
@@ -126,7 +127,7 @@ def test_a_retry_in_time_spends_with_its_answer_by_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
 ) -> None:
     monkeypatch.setattr(
-        hook_native_review_pause_selection,
+        native_hook_review_pause,
         "time",
         SimpleNamespace(monotonic=lambda: _DEADLINE - 2.5, time=lambda: 1000.0),
     )
@@ -143,7 +144,7 @@ def test_a_claimed_retry_past_its_deadline_sends_the_passed_time(
     # The resident's claimed settle makes the check itself, so the claimed
     # retry spends with an answer-by time that has already passed.
     monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
+        native_hook_review_pause, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5)
     )
     response, calls = _pause(tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash")
     assert [(call["claim_saved_approval"], call["spend_before_ms"]) for call in calls] == [(True, -500)]
@@ -155,7 +156,7 @@ def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
 ) -> None:
     deadline = _DEADLINE
     monkeypatch.setattr(
-        hook_native_review_pause_selection,
+        native_hook_review_pause,
         "time",
         SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0, time=lambda: 0.5),
     )
@@ -174,7 +175,7 @@ def test_a_claimed_retry_with_an_expired_deadline_keeps_the_once_before_plan(
 def test_late_claimed_live_selection_times_out_before_rendering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path, reuse: str
 ) -> None:
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0))
+    monkeypatch.setattr(native_hook_review_pause, "time", SimpleNamespace(monotonic=lambda: _DEADLINE + 1.0))
     with pytest.raises(TimeoutError, match="Native approval review deadline expired"):
         _pause(
             tmp_path, monkeypatch, claimed_saved_allow_hash="once-hash", claim_saved_approval=False, claimed_reply=reuse
@@ -186,7 +187,7 @@ def test_a_late_selection_reply_preserves_a_pending_retry_without_queuing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path, disposition: str
 ) -> None:
     clock = SimpleNamespace(monotonic=lambda: _DEADLINE - 1.0, time=lambda: 1000.0)
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(native_hook_review_pause, "time", clock)
 
     def preview(*_args: object, **_kwargs: object) -> PauseSelection:
         clock.monotonic = lambda: _DEADLINE + 1.0

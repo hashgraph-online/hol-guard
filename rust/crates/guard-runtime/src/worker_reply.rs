@@ -109,6 +109,9 @@ pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
             cutoff = Some(crate::hook_review_pause_op::handoff::spend_cutoff(clock)?);
         }
     }
+    if facts["deliver"] == true {
+        selection["finish"] = json!(true);
+    }
     selection["expired"] = json!(expired);
     selection["spend_before_ms"] = json!(cutoff);
     let bound = row["binding"].is_string();
@@ -116,7 +119,7 @@ pub(super) fn review(facts: &Value) -> Option<(Value, Value)> {
     selection["effect"] = json!(bound && facts["effect"] == true);
     selection["inputs"] = json!({
         "custom_response": inputs["custom_response"].as_bool()?,
-        "saved_decision": inputs["saved_decision"].as_bool()?,
+        "saved_decision": facts["deliver"] != true && inputs["saved_decision"].as_bool()?,
         "containment_receipt_only": payload["receipt_only"],
         "package_response": !payload["package_review_reason"].is_null(),
     });

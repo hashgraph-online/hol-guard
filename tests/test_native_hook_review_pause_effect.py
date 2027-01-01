@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
-from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
 from tests.native_pause_support import native_hook_review_pause_preview, native_review_settle
 from tests.test_native_review_admitted_call import admit_accepted_call
 
@@ -58,7 +58,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 ) -> None:
     review = hook_native_review_approval
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(pause_transport, "time", clock)
     lookups: list[dict[str, object]] = []
     expired = case.startswith("expired_")
     saved = case == "saved_deny" or case.startswith("expired_saved")
@@ -163,9 +163,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     review = hook_native_review_approval
-    monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
-    )
+    monkeypatch.setattr(pause_transport, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0))
     if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
         monkeypatch.setattr(pause_transport, "GUARD_STORE_MAX_REQUEST_BYTES", 1)
     calls: list[tuple[str, dict[str, object]]] = []
@@ -261,7 +259,7 @@ def test_oversized_completion_cannot_start_a_scalar_spend_after_expiry(tmp_path:
         return 1
 
     clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(pause_transport, "time", clock)
     monkeypatch.setattr(pause_transport, "_request_bytes", size)
     review = hook_native_review_approval
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)

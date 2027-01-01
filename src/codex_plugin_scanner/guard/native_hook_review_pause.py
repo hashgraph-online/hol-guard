@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic as transport_clock
 from typing import Any, NamedTuple
 
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
@@ -50,32 +51,68 @@ def terminal_review_selection(
     return review
 
 
-def _exchange_pause(
+def require_review_time(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError("Native approval review deadline expired")
+
+
+def select_review_pause(
     store: object,
     *,
     harness: str,
-    artifact_id: str = "",
-    tool_name: str = "",
-    launch_target: str = "",
+    review_evidence: Mapping[str, object] | None,
     workspace: Path | None,
-    identity: str | None = None,
-    inputs: Mapping[str, object],
+    deadline: float | None,
+    claim_saved_approval: bool,
+    claimed_saved_allow_hash: str | None,
+    claimed_approval_request_id: str | None,
+    custom: bool,
+    verdict: Mapping[str, object],
+    payload: Mapping[str, object],
+    relay_launch: Mapping[str, object] | None,
+    nested: NestedExchange | None = None,
+    package: Callable[[], bool] | None = None,
+    delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
+    saved: bool = False,
+) -> PauseSelection:
+    clock = None
+    if deadline is not None:
+        wall = time.time() if claim_saved_approval else None
+        clock = {"wall": wall, "remaining": deadline - time.monotonic()}
+    inputs: dict[str, object] = {"evidence": review_evidence, "custom_response": custom}
+    if delivery is None:
+        inputs["saved_decision"] = saved
+    result = _exchange_pause(
+        store,
+        selection={"harness": harness, "claim": claim_saved_approval, "clock": clock, "inputs": inputs},
+        workspace=workspace,
+        deadline=deadline,
+        terminal=terminal_review_selection(verdict, payload, relay_launch, None),
+        inspection_verdict=verdict,
+        claimed_saved_allow_hash=claimed_saved_allow_hash,
+        claimed_approval_request_id=claimed_approval_request_id,
+        nested=nested,
+        package=package,
+        delivery=delivery,
+    )
+    if result.get("expired"):
+        raise TimeoutError("Native approval review deadline expired")
+    return PauseSelection(result["disposition"], result["reuse"], result["response"], result.get("operation"))
+
+
+def _exchange_pause(
+    store: object,
+    *,
+    selection: dict[str, object],
+    workspace: Path | None,
     terminal: Mapping[str, object] | None = None,
     deadline: float | None = None,
     inspection_verdict: Mapping[str, object] | None = None,
-    claim_saved_approval: bool = False,
     claimed_saved_allow_hash: str | None = None,
     claimed_approval_request_id: str | None = None,
-    spend_before_ms: int | None = None,
-    only: str | None = None,
-    finish: bool = False,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
     package: Callable[[], bool] | None = None,
-    clock: Mapping[str, float | None] | None = None,
     nested: NestedExchange | None = None,
-    check_deadline: Callable[[], None] | None = None,
-    peek: bool = False,
-    confirm: bool = False,
 ) -> dict[str, Any]:
     from .native_context import _native_runtime_status_memo
     from .native_hook_direct import _DRIVER
@@ -83,40 +120,22 @@ def _exchange_pause(
 
     effect = getattr(store, "native_review_pause_effect", None)
     status = _native_runtime_status_memo()
-    feature = "hook-review-inspection-response-v1"
     caps = status.capabilities
-    inspect = (
-        inspection_verdict is not None and status.available and status.compatible and caps and feature in caps.features
-    )
-    peer: dict[str, object] = {}
-    if status.available and status.compatible and status.identity is not None and caps is not None:
-        peer["version"] = caps.runtime_version
-        for name in ("hook-review-pause-v1", "hook-review-pause-reuse-fallback-v1"):
-            peer[name] = name in caps.features
-    frame: dict[str, object] = {
-        "selection": {
-            "claim": claim_saved_approval,
-            "peer": peer,
-            "claimed": claimed_saved_allow_hash is not None,
-            "clock": clock,
-            "harness": harness,
-            "inputs": inputs,
-            "only": only,
-            "finish": finish,
-            "deliver": delivery is not None,
-            "binding": {
-                "identity": identity,
-                "artifact_id": artifact_id,
-                "tool_name": tool_name,
-                "launch_target": launch_target,
-            },
-            "effect": callable(effect),
-            "peek": peek,
-            "confirm": confirm,
-            "spend_before_ms": spend_before_ms,
-            "inspection": feature if inspect else None,
+    peer = None
+    if status.available and status.compatible and caps is not None:
+        peer = {
+            "version": caps.runtime_version,
+            "features": list(caps.features),
+            "identified": status.identity is not None,
         }
-    }
+    selection.update(
+        peer=peer,
+        claimed=claimed_saved_allow_hash is not None,
+        deliver=delivery is not None,
+        effect=callable(effect),
+        has_verdict=inspection_verdict is not None,
+    )
+    frame: dict[str, object] = {"selection": selection}
     measured: dict[str, object] | None = None
 
     def store_args(step: dict[str, Any]) -> dict[str, Any]:
@@ -140,22 +159,16 @@ def _exchange_pause(
     def forward(step: dict[str, Any]) -> dict[str, object]:
         nonlocal measured
         op = step["op"]
-        if (
-            op in ("command_block", "saved_decision", "enqueue", "selected", "record")
-            and finish
-            and delivery is not None
-        ):
+        if op in ("command_block", "saved_decision", "enqueue", "selected", "record") and delivery is not None:
             return delivery(step)
-        if op == "package" and finish and package is not None:
+        if op == "package" and package is not None:
             return {"ok": True, "answered": package()}
-        if op == "verdict" and finish:
+        if op == "verdict":
             return {"ok": True, "verdict": inspection_verdict}
-        if op == "deadline" and check_deadline:
-            check_deadline()
+        if op == "deadline":
+            require_review_time(deadline)
             return {"ok": True}
         if op == "measure":
-            if step["step"]["attach"] == "complete" and check_deadline:
-                check_deadline()
             measured = request(step["step"])
             try:
                 fits = _request_bytes(measured) <= GUARD_STORE_MAX_REQUEST_BYTES
@@ -195,7 +208,7 @@ def _exchange_pause(
                 "unknown": getattr(error, "reason", None) == "native_guard_store_method_unknown",
             }
 
-    limit = max(time.monotonic() + 1, deadline if deadline is not None else time.monotonic() + 60)
+    limit = max(transport_clock() + 1, deadline if deadline is not None else transport_clock() + 60)
     result = driver_exchange(_DRIVER, limit, frame, forward, status=status, nested=nested, propagate=True)
     if not isinstance(result, dict) or result.get("invalid"):
         raise NativeHookReviewPauseError("native_hook_review_pause_unavailable")

@@ -23,6 +23,8 @@ from ..native_hook_review_binding import (
 from ..native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
+    require_review_time,
+    select_review_pause,
 )
 from ..native_package_review_plan import native_package_review_response
 from ..store_approval_queries import hook_approval_center_url as native_review_approval_center_url
@@ -31,7 +33,6 @@ from .hook_fail_closed import (
     PAUSE_DELIVERY,
     fail_closed_pre_tool,
 )
-from .hook_native_review_pause_selection import require_review_time, select_review_pause
 
 if TYPE_CHECKING:
     from ..native_stdio import NestedExchange
@@ -194,7 +195,6 @@ def pause_native_pre_tool_for_approval(
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
-            saved=False,
             custom=custom is not None,
             verdict=native_result,
             payload=payload,

@@ -11,7 +11,7 @@ from codex_plugin_scanner.guard.hook_review.hook_fail_closed import (
     fail_closed_pre_tool,
 )
 from codex_plugin_scanner.guard.mdm import runtime_request
-from codex_plugin_scanner.guard.native_hook_review_pause import _exchange_pause
+from codex_plugin_scanner.guard.native_hook_review_pause import select_review_pause
 
 _HOME = Path("unused-guard-home")
 
@@ -44,30 +44,44 @@ def _queue_delivery(
 
     def enqueue(step: dict[str, object]) -> dict[str, object]:
         calls.append(step["op"])
+        if step["op"] == "command_block":
+            return {"ok": True, "response": None}
+        if step["op"] == "saved_decision":
+            return {"ok": True, "answered": False, "expired": False}
         return {"ok": True, "queued": queued, "expired": expired, "approval": approval or {}, "home": str(guard_home)}
 
-    result = _exchange_pause(
+    result = select_review_pause(
         object(),
         harness=harness,
-        artifact_id="",
-        tool_name="Bash",
-        launch_target="",
         workspace=None,
-        identity=None,
-        inputs={
-            "saved_decision": False,
-            "custom_response": False,
-            "containment_receipt_only": False,
-            "package_response": False,
-        },
-        finish=True,
+        deadline=None,
+        claim_saved_approval=False,
+        claimed_saved_allow_hash=None,
+        claimed_approval_request_id=None,
+        custom=False,
         delivery=enqueue,
-        inspection_verdict=verdict,
-        check_deadline=lambda: None,
+        verdict=verdict,
+        payload={},
+        relay_launch=None,
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": "bound-identity",
+            "token": "exact",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "git status",
+                "artifact_id": "codex:bash",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
+        },
     )
-    assert calls == ["enqueue"]
-    assert isinstance(result["response"], dict)
-    return result["response"]
+    assert calls == ["command_block", "saved_decision", "enqueue"]
+    assert isinstance(result.response, dict)
+    return result.response
 
 
 @pytest.mark.parametrize("harness", ["pi", "omp", "grok", "openclaw"])

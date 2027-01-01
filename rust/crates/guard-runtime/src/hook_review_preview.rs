@@ -148,16 +148,22 @@ pub(super) fn drive(
     mode: &str,
     call: &mut impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    let peer = &facts["peer"];
+    let supports = |name: &str| {
+        peer["features"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|value| value == name))
+    };
     if mode == "claimed" {
         // Negotiate before touching the store. Even a read can record an
         // audit, so a missing acknowledgement cannot be retried.
         let plan = PauseContinuation::from_wire(&facts["inputs"]).map_err(|_| INVALID)?;
         let claim = facts["claim"].as_bool().ok_or(INVALID)?;
-        let peer = &facts["peer"];
         let scalar = !claim
+            && peer["identified"] == true
             && peer["version"] == "3.62.0"
-            && peer[super::FEATURE] == true
-            && peer[super::REUSE_FALLBACK_FEATURE] == false;
+            && supports(super::FEATURE)
+            && !supports(super::REUSE_FALLBACK_FEATURE);
         let reply = call(
             json!({"op":"claimed","plan":(!scalar).then_some(&facts["inputs"]),
             "spend_before_ms":claim.then_some(&facts["spend_before_ms"])}),
@@ -196,7 +202,7 @@ pub(super) fn drive(
     match mode {
         "inspect" => {
             args["select_without_spend"] = json!(true);
-            if facts["inspection"] == INSPECTION_FEATURE {
+            if facts["has_verdict"] == true && supports(INSPECTION_FEATURE) {
                 kind = "inspection"
             }
         }
@@ -215,6 +221,9 @@ pub(super) fn drive(
         }
     }
     if matches!(kind, "terminal" | "inspection" | "complete") {
+        if complete {
+            call(json!({"op":"deadline"}))?;
+        }
         let size = call(json!({"op":"measure","step":step}))?;
         if size["fits"] != true {
             if complete {

@@ -6,12 +6,12 @@ from collections.abc import Mapping
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
-from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
 from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
     PauseSelection,
+    select_review_pause,
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic

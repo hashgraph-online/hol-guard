@@ -2,7 +2,25 @@
 
 from typing import Any, NamedTuple
 
-from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection, _exchange_pause
+from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection
+from codex_plugin_scanner.guard.native_hook_review_pause import _exchange_pause as exchange
+
+
+def _exchange_pause(
+    store: object, *, only: str, harness: str, inputs: dict[str, object], **facts: Any
+) -> dict[str, Any]:
+    binding = {key: facts.pop(key, None) for key in ("artifact_id", "tool_name", "launch_target", "identity")}
+    selection: dict[str, object] = {
+        "only": only,
+        "harness": harness,
+        "inputs": inputs,
+        "binding": binding,
+        "claim": facts.pop("claim_saved_approval", False),
+        "peek": facts.pop("peek", False),
+        "confirm": facts.pop("confirm", False),
+        "spend_before_ms": facts.pop("spend_before_ms", None),
+    }
+    return exchange(store, selection=selection, **facts)
 
 
 class PausePlan(NamedTuple):

@@ -56,6 +56,9 @@ pub(crate) fn select(
         }
         return Ok(result);
     }
+    if facts["only"].is_null() && choice["late"] == false {
+        call(json!({"op":"deadline"}))?;
+    }
     Ok(choice)
 }
 
