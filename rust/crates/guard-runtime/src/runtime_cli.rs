@@ -110,7 +110,7 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_denial_collector_relay::COMMAND => {
             std::process::exit(contained_denial_collector_relay::run(rest))
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         [command, rest @ ..] if command == contained_workspace_sink::SINK_COMMAND => {
             std::process::exit(contained_workspace_sink::run(rest))
         }

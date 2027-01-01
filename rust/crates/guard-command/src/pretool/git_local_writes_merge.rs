@@ -89,6 +89,22 @@ pub(super) fn cherry_pick(rest: &[&str]) -> bool {
     commits > 0
 }
 
+/// The revisions a proven merge or cherry-pick names.
+pub(super) fn revisions<'words>(rest: &[&'words str]) -> Vec<&'words str> {
+    let mut named = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "-m" | "--message" | "--mainline" => {
+                words.next();
+            }
+            value if value.starts_with('-') => {}
+            value => named.push(value),
+        }
+    }
+    named
+}
+
 /// A revision spelled as a branch, remote-tracking ref, `FETCH_HEAD`, commit
 /// id or range: never an option.
 fn revision(word: &str) -> bool {

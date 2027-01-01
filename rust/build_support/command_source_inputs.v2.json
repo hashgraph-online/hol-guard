@@ -824,6 +824,7 @@
       "src/pretool/git_local_writes_config.rs",
       "src/pretool/git_local_writes_forms.rs",
       "src/pretool/git_local_writes_hooks.rs",
+      "src/pretool/git_local_writes_links.rs",
       "src/pretool/git_local_writes_merge.rs",
       "src/pretool/git_local_writes_rebase.rs",
       "src/pretool/git_local_writes_route.rs",

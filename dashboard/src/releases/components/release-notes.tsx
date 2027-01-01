@@ -135,6 +135,36 @@ const HEADING_CLASS: Record<1 | 2 | 3, string> = {
   3: "mt-5 text-sm font-semibold text-brand-dark/80 first:mt-0",
 };
 
+/** A wide table scrolls inside its own frame, so the page never does. */
+function Table({ block }: { block: Extract<ReleaseBlock, { kind: "table" }> }) {
+  return (
+    <div role="region" aria-label="Table" tabIndex={0} className="my-4 overflow-x-auto rounded-sm">
+      <table className="w-full border-collapse text-left text-sm leading-6 text-brand-dark/80">
+        <thead>
+          <tr className="border-b border-brand-dark/20">
+            {block.header.map((cell, position) => (
+              <th key={position} scope="col" className="min-w-20 py-2 pr-4 align-bottom font-semibold text-brand-dark">
+                <InlineNodes nodes={cell} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row, position) => (
+            <tr key={position} className="border-b border-brand-dark/10">
+              {row.map((cell, column) => (
+                <td key={column} className="min-w-20 py-2 pr-4 align-top">
+                  <InlineNodes nodes={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Block({ block }: { block: ReleaseBlock }) {
   switch (block.kind) {
     case "heading": {
@@ -169,6 +199,8 @@ function Block({ block }: { block: ReleaseBlock }) {
       );
     case "code":
       return <CodeBlock block={block} />;
+    case "table":
+      return <Table block={block} />;
     case "rule":
       return <hr className="my-5 border-brand-dark/10" />;
   }

@@ -8,6 +8,8 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::pyjson::PyVal;
+
 const BOOTSTRAP_HEAD: &str = "import sys;sys.path.insert(0, ";
 const BOOTSTRAP_TAIL: &str =
     ");from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))";
@@ -30,6 +32,13 @@ const MAX_SCANNED_ENTRIES: usize = 4096;
 /// an argv that subset cannot carry falls back to the PowerShell form.
 pub(super) fn sink_command_line(argv: &[String]) -> Option<String> {
     either_shell_join(argv).or_else(|| powershell_join(argv))
+}
+
+/// Whether `sink` may replace `daemon` as the line Codex runs. A runtime path
+/// only PowerShell can start must not take the place of a line Git Bash reads
+/// too: the hook cannot tell which of the two shells Codex will use.
+pub(super) fn reads_no_worse(sink: &[String], daemon: &[String]) -> bool {
+    either_shell_join(sink).is_some() || either_shell_join(daemon).is_none()
 }
 
 /// `either_shell_join(argv)`: the program as a bare forward-slash path and
@@ -210,6 +219,29 @@ fn trusted_local_temp() -> Option<PathBuf> {
     }
     let resolved = std::fs::canonicalize(&temp).ok()?;
     Some(PathBuf::from(plain_path(resolved.to_str()?)))
+}
+
+/// `snapshot` with Guard's `other` sink in it, for the runtime's sink to hand
+/// over a list it cannot box, or `None` when it could not read that back.
+pub(super) fn naming_other_sink(
+    snapshot: &PyVal,
+    other: &[String],
+    mapped: bool,
+) -> Option<String> {
+    let PyVal::Dict(mut entries) = snapshot.clone() else {
+        return None;
+    };
+    crate::contained_test_request::other_sink(&serde_json::json!(other))?;
+    let argv = other.iter().cloned().map(PyVal::Str).collect();
+    entries.push((
+        crate::contained_test_request::OTHER_SINK.to_owned(),
+        PyVal::List(argv),
+    ));
+    let mut serialized = String::new();
+    super::dumps(&PyVal::Dict(entries), true, mapped, &mut serialized);
+    (serialized.len() <= super::MAX_REQUEST_BYTES
+        && serde_json::from_str::<serde_json::Value>(&serialized).is_ok())
+    .then_some(serialized)
 }
 
 /// Write `serialized` as a fresh request snapshot in a new directory named

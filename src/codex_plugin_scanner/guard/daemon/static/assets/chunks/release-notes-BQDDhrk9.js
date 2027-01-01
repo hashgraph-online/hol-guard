@@ -1,4 +1,42 @@
 import { r as reactExports, j as jsxRuntimeExports, z as HiMiniCheck, bC as HiMiniClipboard } from "../guard-dashboard.js";
+const MAX_COLUMNS = 20;
+const MAX_ROWS = 500;
+function readCells(line) {
+  const row = line.trim();
+  const cells = [];
+  let cell = "";
+  for (let index = row.startsWith("|") ? 1 : 0; index < row.length; index += 1) {
+    if (row[index] === "\\" && row[index + 1] === "|") {
+      cell += "|";
+      index += 1;
+    } else if (row[index] === "|") {
+      cells.push(cell.trim());
+      cell = "";
+    } else {
+      cell += row[index];
+    }
+  }
+  if (cell.trim() || !row.endsWith("|")) cells.push(cell.trim());
+  return cells;
+}
+function startsTable(lines, start) {
+  const rule = lines[start + 1];
+  if (!lines[start].includes("|") || !rule?.includes("|") || !/^[\s|:-]+$/.test(rule)) return false;
+  const columns = readCells(rule);
+  return columns.length > 0 && columns.length <= MAX_COLUMNS && columns.every((cell) => /^:?-+:?$/.test(cell)) && readCells(lines[start]).length === columns.length;
+}
+function readTable(lines, start, endsTable) {
+  const header = readCells(lines[start]);
+  const rows = [];
+  let next = start + 2;
+  while (next < lines.length && rows.length < MAX_ROWS && lines[next].includes("|") && !endsTable(lines[next])) {
+    const cells = readCells(lines[next]);
+    const last = header.length - 1;
+    rows.push(header.map((_, column) => column < last ? cells[column] ?? "" : cells.slice(last).join(" | ")));
+    next += 1;
+  }
+  return { header, rows, next };
+}
 const MAX_SOURCE_CHARS = 64e3;
 const MAX_BLOCKS = 1e3;
 const MAX_LIST_ITEMS = 500;
@@ -247,9 +285,15 @@ function parseReleaseMarkdown(source, asWritten = false) {
       index = result.next;
       continue;
     }
+    if (startsTable(lines, index)) {
+      const table = readTable(lines, index, (row) => startsBlock(row) || !!listMarker(row));
+      blocks.push({ kind: "table", header: table.header.map(inline), rows: table.rows.map((row) => row.map(inline)) });
+      index = table.next;
+      continue;
+    }
     const paragraph = [tidy(lines[index])];
     index += 1;
-    while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index])) {
+    while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index]) && !startsTable(lines, index)) {
       paragraph.push(tidy(lines[index]));
       index += 1;
     }
@@ -288,7 +332,7 @@ function readList(lines, start, asWritten, depth = 0) {
     }
     const lead = [marker.text];
     index += 1;
-    while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index])) {
+    while (index < lines.length && lines[index].trim() && !listMarker(lines[index]) && !startsBlock(lines[index]) && !startsTable(lines, index)) {
       const own = Math.min(line.length - marker.text.length, lines[index].search(/\S/));
       lead.push(asWritten ? lines[index].slice(own).trimEnd() : lines[index].trim());
       index += 1;
@@ -401,6 +445,12 @@ const HEADING_CLASS = {
   2: "mt-6 text-sm font-semibold tracking-[-0.01em] text-brand-dark first:mt-0",
   3: "mt-5 text-sm font-semibold text-brand-dark/80 first:mt-0"
 };
+function Table({ block }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "region", "aria-label": "Table", tabIndex: 0, className: "my-4 overflow-x-auto rounded-sm", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full border-collapse text-left text-sm leading-6 text-brand-dark/80", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { className: "border-b border-brand-dark/20", children: block.header.map((cell, position) => /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", className: "min-w-20 py-2 pr-4 align-bottom font-semibold text-brand-dark", children: /* @__PURE__ */ jsxRuntimeExports.jsx(InlineNodes, { nodes: cell }) }, position)) }) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: block.rows.map((row, position) => /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { className: "border-b border-brand-dark/10", children: row.map((cell, column) => /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "min-w-20 py-2 pr-4 align-top", children: /* @__PURE__ */ jsxRuntimeExports.jsx(InlineNodes, { nodes: cell }) }, column)) }, position)) })
+  ] }) });
+}
 function Block({ block }) {
   switch (block.kind) {
     case "heading": {
@@ -415,6 +465,8 @@ function Block({ block }) {
       return block.ordered ? /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "my-3 list-decimal space-y-1.5 pl-5 text-sm leading-6 text-brand-dark/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ListItems, { items: block.items, depth: 0 }) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "my-3 list-disc space-y-1.5 pl-5 text-sm leading-6 text-brand-dark/80", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ListItems, { items: block.items, depth: 0 }) });
     case "code":
       return /* @__PURE__ */ jsxRuntimeExports.jsx(CodeBlock, { block });
+    case "table":
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(Table, { block });
     case "rule":
       return /* @__PURE__ */ jsxRuntimeExports.jsx("hr", { className: "my-5 border-brand-dark/10" });
   }

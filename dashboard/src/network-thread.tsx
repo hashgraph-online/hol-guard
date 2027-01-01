@@ -17,14 +17,14 @@ import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attach
 
 export default function OverviewConversation({
   network, device, apps, nativeSetup, epoch, paused,
-  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest, inboxes,
+  canStart, canStartOmp, rosterReady, rosterLoading, team, settings, shareAnswer, shareRequest, inboxes,
 }: {
   network: string; device: string; apps: string[];
   nativeSetup: boolean;
   paused?: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
-  rosterReady: boolean;
+  rosterReady: boolean; rosterLoading: boolean;
   shareAnswer: (text: string) => void; shareRequest?: (text: string, target?: AgentNetworkContextRecipient) => void;
   inboxes?: AgentNetworkContextRecipient[];
   epoch?: number | null;
@@ -32,6 +32,8 @@ export default function OverviewConversation({
 }) {
   const linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
   const hasApps = apps.length > 0 || linked;
+  const [rosterKnown, setRosterKnown] = useState(!rosterLoading);
+  if (!rosterLoading && !rosterKnown) setRosterKnown(true);
   const { projects: all, sessions: defaults, open, occupied, connection, failed, disabled, loaded, retry } = useProjects(nativeSetup || linked, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
@@ -292,6 +294,8 @@ export default function OverviewConversation({
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
+  if ((!rosterKnown || hasApps && thread === undefined) && !readFailed && !failed)
+    return <p role="status" className="text-sm text-slate-600">Opening the conversation…</p>;
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>

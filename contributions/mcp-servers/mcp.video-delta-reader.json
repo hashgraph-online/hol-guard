@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.video-delta-reader",
+  "version": "1.0.0",
+  "name": "Video Delta Reader (vdr)",
+  "description": "Local-only video indexing and inspection MCP server (video_index and video_inspect) for LLM agents. video_index writes only to vdr's own local OS user cache directory (plus temporary PNGs when OCR is enabled) and rejects remote URLs in OSS MCP mode; video_inspect extracts targeted frames, ROI crops, collages, or reveal transforms from local video files. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.akeb-ter",
+    "displayName": "akeb-ter",
+    "url": "https://github.com/akeb-ter/video-delta-reader"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://akeb-ter.github.io/video-delta-reader/",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "vdr-mcp"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "local-command-execution",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "video_index",
+      "state": "review"
+    },
+    {
+      "name": "video_inspect",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/akeb-ter/video-delta-reader",
+    "https://github.com/akeb-ter/video-delta-reader/blob/main/server.json",
+    "https://github.com/akeb-ter/video-delta-reader/blob/main/src/mcp.rs",
+    "https://github.com/akeb-ter/video-delta-reader/blob/main/src/cache.rs",
+    "https://github.com/akeb-ter/video-delta-reader/blob/main/src/ocr.rs",
+    "https://www.npmjs.com/package/vdr-mcp"
+  ],
+  "saferAlternatives": [
+    "video_index caches timeline JSON only in vdr's own OS user cache directory (resolved via ProjectDirs for 'vdr'). No network fetches occur in OSS MCP mode; http:// and https:// inputs are rejected.",
+    "When video_index is called with ocr='auto' or 'on', it writes temporary PNGs under the OS temp directory (vdr_ocr_batch_<pid>) and invokes an available local OCR backend (tesseract, Windows PowerShell WinRT OCR, or macOS swift Vision).",
+    "In vdr 0.7.0, passing any custom string other than 'off'/'none'/'false'/'auto'/'on'/'true' to video_index's ocr parameter runs it as '<cmd> <png>'. Treat untrusted ocr arguments with care and prefer 'off' or 'auto'.",
+    "video_inspect reads the specified local video file via ffmpeg/ffprobe and returns an inline base64 PNG (default) or writes a local PNG path when return_mode='path'.",
+    "Any tool not listed as video_index or video_inspect falls back to the 'other' row (review)."
+  ]
+}

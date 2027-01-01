@@ -25,6 +25,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::codex_hook_bridge::contain::{discard, resolved_workspace, write_snapshot};
+use crate::contained_test_request::{other_sink, OTHER_SINK, OTHER_SINK_COMMAND};
 use crate::hook_decision_containment_route::{containment_sink, host_platform};
 #[cfg(unix)]
 use crate::hook_direct::contained::only_the_runtime_sink_launches;
@@ -100,7 +101,7 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
         return None;
     }
     let workspace = resolved_workspace(inputs.workspace.as_deref()?)?;
-    let serialized = serde_json::to_vec(&json!({
+    let mut document = json!({
         "schema": REQUEST_SCHEMA,
         "workspace": workspace,
         "payload": {
@@ -111,17 +112,13 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
             "session_id": inputs.session_id,
             "tool_call_id": inputs.tool_call_id,
         },
-    }))
-    .ok()?;
-    if serialized.len() > MAX_REQUEST_BYTES {
-        return None;
-    }
-    let request = write_snapshot(&serialized)?;
-    let Some(request_text) = request.to_str().map(str::to_owned) else {
-        discard(&request);
-        return None;
+    });
+    let serialize = |document: &Value| {
+        serde_json::to_vec(document)
+            .ok()
+            .filter(|bytes| bytes.len() <= MAX_REQUEST_BYTES)
     };
-    let digest = hex::encode(Sha256::digest(&serialized));
+    let mut serialized = serialize(&document)?;
     // The receipt's facts, as the direct route hands them to the sink's
     // shape check; a read-only route is matched on all of them.
     let answer = json!({
@@ -130,6 +127,8 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
         "reason_code": inputs.reason_code,
         "required_execution_profile": inputs.required_execution_profile,
         "observe_mode": inputs.observe_mode,
+        "reason": inputs.reason,
+        "command_binding_digest": inputs.command_binding_digest,
     });
     let session = inputs.session_id.as_str();
     let _view = session_view(
@@ -151,14 +150,29 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
         && inputs.harness == CURSOR
         && only_the_runtime_sink_launches(&answer, original, &workspace, &inputs.home)
     {
-        discard(&request);
         return None;
     }
-    let mut command = native.unwrap_or_else(|| {
-        let mut command = inputs.sink_command.clone();
-        command.extend(["guard", "execute-contained-test"].map(str::to_owned));
-        command
+    let mut other = inputs.sink_command.clone();
+    other.extend(OTHER_SINK_COMMAND.map(str::to_owned));
+    // The runtime's Windows sink hands a list it cannot box to Guard's other
+    // one, so the snapshot names that sink. A call whose snapshot cannot name it
+    // goes to the other sink at once.
+    let native = native.filter(|_| {
+        !cfg!(windows) || {
+            document[OTHER_SINK] = json!(other);
+            other_sink(&document[OTHER_SINK])
+                .and_then(|_| serialize(&document))
+                .map(|named| serialized = named)
+                .is_some()
+        }
     });
+    let request = write_snapshot(&serialized)?;
+    let Some(request_text) = request.to_str().map(str::to_owned) else {
+        discard(&request);
+        return None;
+    };
+    let digest = hex::encode(Sha256::digest(&serialized));
+    let mut command = native.unwrap_or(other);
     command.extend(
         [
             "--harness",

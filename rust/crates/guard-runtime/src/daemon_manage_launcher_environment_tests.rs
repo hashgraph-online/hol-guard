@@ -45,6 +45,7 @@ fn a_managed_daemon_inherits_only_launch_variables_and_disables_idle_shutdown() 
                 "PYINSTALLER_RESET_ENVIRONMENT": "0",
                 "HOL_GUARD_DESKTOP": "1",
                 "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS": "20",
+                "HOL_GUARD_NATIVE_CONTAINED_SINK": "0",
             }),
         ),
     );
@@ -55,6 +56,7 @@ fn a_managed_daemon_inherits_only_launch_variables_and_disables_idle_shutdown() 
     assert_eq!(answer["PYTHONSAFEPATH"], "1");
     assert_eq!(answer["HOL_GUARD_SHIM_TOOL_DIRS"], "1");
     assert_eq!(answer[IDLE_TIMEOUT], "0");
+    assert_eq!(answer["HOL_GUARD_NATIVE_CONTAINED_SINK"], "0");
     for key in [
         "PYTHONPATH",
         "PYTHONSTARTUP",

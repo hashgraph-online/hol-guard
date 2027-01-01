@@ -14,6 +14,7 @@ class SelectedValuesOnly(Mapping):
             "Lang": "synthetic-locale",
             "LC_MESSAGES": "C",
             "lc_extra": "synthetic-extra",
+            "HOL_GUARD_NATIVE_CONTAINED_SINK": "0",
             "HOL_GUARD_NATIVE_DIAGNOSTIC": "1",
             "HOL_GUARD_PROVIDER_FIXTURE_ORIGIN": "http://localhost:9",
             "HOL_GUARD_RESIDENT_TEST_SEAMS": "0",

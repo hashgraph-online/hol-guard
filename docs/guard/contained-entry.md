@@ -382,6 +382,17 @@ program itself ([ADR 0031](adr/0031-windows-workspace-write-box.md)). A shell sc
 `while read` loop and most `$(…)` forms around a program therefore keep their review on Windows, even
 where the same command runs in the sandbox on macOS or Linux.
 
+A workspace sandbox call is started by Guard's runtime program itself, as on macOS and Linux. That
+program runs a list that fits whole in one private copy of the workspace. It hands any other list,
+such as one with a Git step that runs outside the copy, to Guard's Python program before any step
+starts, which adds a few seconds of start-up. Both make the same checks. In Codex, a list goes straight to the
+Python program when the runtime's own path has a space or another character that only PowerShell
+reads as intended, and the Python program's path has none.
+
+Set `HOL_GUARD_NATIVE_CONTAINED_SINK=0` to send every list through Python. Guard's background service
+reads it when it starts and can stay up for an hour after Guard closes. Set it in your Windows user
+environment, then sign out and back in, so no earlier copy of the service is left.
+
 These forms also keep their review on Windows, with the switch on:
 
 - a line carried on with a backslash, or a comment among the steps;

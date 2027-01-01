@@ -23,7 +23,7 @@ const RECEIPT_ONLY_FIELD: &str = "guard_containment_receipt_only";
 #[cfg(all(unix, test))]
 const WORKSPACE_PROFILE: &str = "workspace-contained-v1";
 /// Set to `0` to keep every workspace sandbox on the daemon's sink.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 const NATIVE_SINK_SWITCH: &str = guard_command::contained_entry::RUNTIME_SINK_SWITCH;
 /// Package manager flags that run a script in another directory. The native
 /// sink takes them only when `package_directory` holds.
@@ -183,17 +183,6 @@ pub(crate) fn unprojected_sink_command(
     ])
 }
 
-#[cfg(not(unix))]
-pub(crate) fn unprojected_sink_command(
-    _response: &Value,
-    _original: &Map<String, Value>,
-    _workspace: &str,
-    _home_dir: &str,
-    _native: NativeSink,
-) -> Option<Vec<String>> {
-    None
-}
-
 /// The runtime executable, when it runs this call's sink itself: a workspace
 /// sandbox of a shape the native sink reproduces, on a platform whose sandbox
 /// the sink runs itself. Any other call keeps the daemon's sink.
@@ -217,16 +206,6 @@ pub(crate) fn native_sink(
         .is_file()
         .then(|| executable.to_str().map(str::to_owned))
         .flatten()
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn native_sink(
-    _response: &Value,
-    _original: &Map<String, Value>,
-    _workspace: &str,
-    _home: &str,
-) -> Option<String> {
-    None
 }
 
 /// Whether the native sink reproduces this workspace sandbox: a workspace
@@ -469,6 +448,13 @@ fn routed_response(original: &Map<String, Value>, command: &[String]) -> Value {
 mod projection;
 #[cfg(unix)]
 pub(crate) use projection::only_the_runtime_sink_launches;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[path = "hook_direct_contained_elsewhere.rs"]
+mod elsewhere;
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) use elsewhere::native_sink;
+#[cfg(not(unix))]
+pub(crate) use elsewhere::unprojected_sink_command;
 pub(crate) use projection::session_view;
 
 #[cfg(unix)]
