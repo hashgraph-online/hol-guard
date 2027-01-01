@@ -15,9 +15,17 @@ from pathlib import Path
 
 import pytest
 
+from codex_plugin_scanner.guard import extension_control_host
 from codex_plugin_scanner.guard.runtime_health import background_diagnostics
 from codex_plugin_scanner.guard.runtime_health.diagnostics import BackgroundLogWriter
 from codex_plugin_scanner.guard.workers import host as worker_host
+
+
+@pytest.fixture
+def _no_retry_wait(monkeypatch):
+    """Lets a captured retry run at once; the waits have their own tests."""
+
+    monkeypatch.setattr(extension_control_host.MigrationRetry, "waiting", lambda self: False)
 
 
 @pytest.fixture(autouse=True)
@@ -106,6 +114,7 @@ def test_worker_host_reports_the_migration_steps_inside_the_turn(tmp_path, monke
     ]
 
 
+@pytest.mark.usefixtures("_no_retry_wait")
 def test_a_migration_retry_reports_no_steps_after_the_daemon_stopped_reading(tmp_path, monkeypatch):
     # Only the first attempt reports; the daemon reads steps until ready.
     store = _SteppingStore(tmp_path, failures=1)
@@ -125,6 +134,7 @@ def test_a_migration_retry_reports_no_steps_after_the_daemon_stopped_reading(tmp
     assert steps == ["bundle_checked", "turn_held", "admitted", "publishing"]
 
 
+@pytest.mark.usefixtures("_no_retry_wait")
 def test_worker_host_retries_a_failed_migration_until_it_lands(tmp_path, monkeypatch):
     store = _Store(tmp_path, failures=2)
     loops: dict[str, object] = {}

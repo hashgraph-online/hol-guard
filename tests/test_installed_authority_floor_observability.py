@@ -17,6 +17,7 @@ import pytest
 
 from codex_plugin_scanner.guard.extension_control_host import (
     ExtensionControlHost,
+    MigrationRetry,
     _InstalledAuthorityMigrationError,
 )
 from codex_plugin_scanner.guard.runtime_health import background_diagnostics
@@ -53,6 +54,7 @@ def test_a_failed_startup_migration_is_recorded(tmp_path, recorded) -> None:
     server = SimpleNamespace(
         store=SimpleNamespace(guard_home=tmp_path, migrate_installed_command_pack_authority=unavailable),
         _installed_authority_pending=False,
+        _installed_authority_retry=MigrationRetry(),
     )
 
     with pytest.raises(_InstalledAuthorityMigrationError):
@@ -73,6 +75,7 @@ def test_the_recorded_startup_detail_carries_no_path(tmp_path, recorded) -> None
     server = SimpleNamespace(
         store=SimpleNamespace(guard_home=tmp_path, migrate_installed_command_pack_authority=unavailable),
         _installed_authority_pending=False,
+        _installed_authority_retry=MigrationRetry(),
     )
 
     with pytest.raises(_InstalledAuthorityMigrationError):

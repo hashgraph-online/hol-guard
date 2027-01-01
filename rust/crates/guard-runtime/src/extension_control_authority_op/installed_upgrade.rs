@@ -208,15 +208,23 @@ impl Ctx<'_> {
         let directory = Path::new(&self.request.guard_home).join("native-runtime/command-packs");
         let previous_open = open("previous", &evidence["previous"], &policy_key, &directory)?;
         let candidate_open = open("candidate", &evidence["candidate"], &policy_key, &directory)?;
+        let previous = &previous_open["value"];
+        let candidate = &candidate_open["value"];
+        let release: Value = serde_json::from_str(
+            evidence["release"]["release_data"]
+                .as_str()
+                .ok_or_else(|| refused("installed release data missing"))?,
+        )
+        .map_err(|_| refused("installed release data malformed"))?;
+        let shared = previous["program_digest"] == candidate["program_digest"];
         legacy::validate_predecessor(
             &payload,
             &evidence["previous"]["digest"],
             &previous_open,
             &stored_catalog,
             &directory,
+            shared.then_some(&release["policy"]["root"]),
         )?;
-        let previous = &previous_open["value"];
-        let candidate = &candidate_open["value"];
         let installed = crate::pack_lifecycle::evaluate(&json!({"kind":"installed",
             "runtime_manifest":evidence["release"]["runtime_manifest"],
             "compiler_manifest":evidence["release"]["compiler_manifest"],
@@ -294,12 +302,6 @@ impl Ctx<'_> {
             PackAdmissionBudget::resident(),
         )
         .map_err(|_| refused("candidate program is not in the pack cache"))?;
-        let release: Value = serde_json::from_str(
-            evidence["release"]["release_data"]
-                .as_str()
-                .ok_or_else(|| refused("installed release data missing"))?,
-        )
-        .map_err(|_| refused("installed release data malformed"))?;
         let set_bytes = guard_secure_fs::read_bounded(
             &directory.join("sets").join(format!("{digest}.json")),
             65536,
