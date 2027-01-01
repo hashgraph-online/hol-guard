@@ -464,26 +464,32 @@ fn settings_an_earlier_step_can_change_are_not_trusted() {
     assert_eq!(answer(&status), "allow");
     let alone = format!("cd {shown} && git switch plain");
     git(home, primary, &["config", "include.path", "../guard.inc"]);
-    let mut wrong: Vec<&String> = [&restored, &status]
+    let wrong: Vec<&String> = [&restored, &status]
         .into_iter()
         .filter(|command| answer(command) == "allow")
         .collect();
     // Nothing reads the configuration after a checkout that ends the command.
     assert_eq!(answer(&alone), "allow");
     git(home, primary, &["config", "--unset-all", "include.path"]);
-    // The user's own relative include sits beside the user's configuration.
-    std::fs::write(
-        home.join(".gitconfig"),
-        "[include]\n\tpath = .gitconfig-work\n",
-    )
-    .unwrap();
+    // The user's own relative include sits beside the user's configuration,
+    // which is above the work tree and may still name a file inside it.
+    std::fs::write(home.join(".gitconfig-work"), "[core]\n\tabbrev = 12\n").unwrap();
+    let include = |path: &str| {
+        let text = format!("[include]\n\tpath = {path}\n");
+        std::fs::write(home.join(".gitconfig"), text).unwrap();
+    };
+    include(".gitconfig-work");
     assert_eq!(answer(&status), "allow");
-    let inward = format!("[include]\n\tpath = {}\n", settings.display());
-    std::fs::write(home.join(".gitconfig"), inward).unwrap();
-    wrong.extend(
-        [&status]
-            .into_iter()
-            .filter(|command| answer(command) == "allow"),
-    );
+    let inward = settings.strip_prefix(home).unwrap().to_str().unwrap();
+    for path in [settings.to_str().unwrap(), inward] {
+        include(path);
+        for step in [
+            "switch watched",
+            "reset --hard watched",
+            "restore -s watched .",
+        ] {
+            session.assert_not_allow(&format!("cd {shown} && git {step} && git status --short"));
+        }
+    }
     assert!(wrong.is_empty(), "allowed: {wrong:#?}");
 }

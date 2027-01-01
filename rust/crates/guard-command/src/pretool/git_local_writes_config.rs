@@ -84,6 +84,8 @@ pub(super) fn rewritten(
 
 /// Whether a step may replace or remove a tracked file while Git can still
 /// read its configuration. A checkout that ends the command has read it all.
+/// A `reset` or `restore` is a write here only in the forms that leave the
+/// work tree alone (`index_only_reset`, `index_only_restore`).
 fn rewrites_files(model: &CanonicalCommandV1, index: usize, hooks: &[&str]) -> bool {
     let words = &model.segments[index].arguments;
     let verb = words
