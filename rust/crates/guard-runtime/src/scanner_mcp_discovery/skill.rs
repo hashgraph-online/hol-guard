@@ -290,6 +290,6 @@ mod tests {
             assert_eq!(actual, row["result"], "{row}");
             count += 1;
         }
-        assert_eq!(count, 164);
+        assert_eq!(count, 172);
     }
 }
