@@ -183,3 +183,127 @@ fn a_read_in_a_new_worktree_of_a_linked_branch_keeps_its_review() {
         ));
     }
 }
+
+/// `linked` with a commit on top that touches another file, and `undone`,
+/// which brings the link in and takes it out again.
+fn buried(label: &str) -> Session {
+    let session = branches(label);
+    let (home, primary) = (&session.home, &session.primary);
+    for (name, from) in [("above", "linked"), ("undone", "linked")] {
+        git(home, primary, &["switch", "--quiet", "-c", name, from]);
+        if name == "undone" {
+            std::fs::remove_file(primary.join("tracked.txt")).unwrap();
+            std::fs::write(primary.join("tracked.txt"), "back\n").unwrap();
+        }
+        std::fs::write(primary.join("above.txt"), "above\n").unwrap();
+        git(home, primary, &["add", "-A"]);
+        git(home, primary, &["commit", "--quiet", "-m", name]);
+    }
+    git(home, primary, &["switch", "--quiet", "main"]);
+    session
+}
+
+#[test]
+fn a_link_in_the_middle_of_a_replayed_range_is_found() {
+    let session = buried("write-buried-link");
+    let primary = session.primary.display();
+    for write in [
+        "git cherry-pick main..above",
+        "git cherry-pick main..plain above",
+        "git cherry-pick above ^main",
+        "git cherry-pick main..undone",
+        "git switch undone && git rebase plain",
+    ] {
+        session.assert_not_allow(&format!(
+            "cd {primary} && git switch -c fresh && {write}; cat tracked.txt"
+        ));
+    }
+    // One commit by name brings in that commit alone.
+    session.assert_quiet(
+        &format!("cd {primary} && git switch -c fresh && git cherry-pick above && cat above.txt"),
+        "native_exact_safe_git_local_write",
+    );
+}
+
+#[test]
+fn a_git_read_that_opens_a_named_file_keeps_its_review() {
+    let session = branches("write-then-git-opens");
+    let primary = session.primary.display();
+    for read in [
+        "git blame --contents tracked.txt .gitignore",
+        "git blame --conten tracked.txt .gitignore",
+        "git hash-object tracked.txt",
+        "git diff --no-index .gitignore tracked.txt",
+        "git grep --no-index fix",
+        "git grep -f tracked.txt",
+        "git blame -S tracked.txt .gitignore",
+        "git tag -F tracked.txt v1",
+        "git commit --allow-empty -F tracked.txt",
+        "git commit --allow-empty --file=tracked.txt && git log -1",
+    ] {
+        session.assert_not_allow(&format!("cd {primary} && git switch linked && {read}"));
+    }
+}
+
+#[test]
+fn a_read_finished_before_the_write_stays_quiet() {
+    let session = branches("read-then-linked");
+    let primary = session.primary.display();
+    session.assert_quiet(
+        &format!("cd {primary} && cat tracked.txt && git switch linked"),
+        "native_exact_safe_git_local_write",
+    );
+    for command in [
+        "cat tracked.txt & git switch linked",
+        "cat tracked.txt | git switch linked",
+        "cat tracked.txt && git switch linked && cat tracked.txt",
+    ] {
+        session.assert_not_allow(&format!("cd {primary} && {command}"));
+    }
+}
+
+#[test]
+fn stash_steps_that_reach_an_unread_entry_keep_the_review() {
+    let session = branches("stash-shifts");
+    let (home, primary) = (&session.home, &session.primary);
+    let tracked = primary.join("tracked.txt");
+    let shown = primary.display();
+    std::fs::remove_file(&tracked).unwrap();
+    symlink(".env", &tracked).unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+    std::fs::write(primary.join(".gitignore"), "node_modules/\nout/\n").unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+    // The first entry is ordinary; popping it puts the linked one in its place.
+    session.assert_quiet(
+        &format!("cd {shown} && git stash pop && cat tracked.txt"),
+        "native_exact_safe_git_local_write",
+    );
+    session.assert_not_allow(&format!(
+        "cd {shown} && git stash pop && git stash pop && cat tracked.txt"
+    ));
+    for reset in ["git reset --soft linked", "git reset linked"] {
+        session.assert_not_allow(&format!(
+            "cd {shown} && {reset} && git stash && cat tracked.txt"
+        ));
+    }
+}
+
+#[test]
+fn a_file_named_like_a_link_record_is_not_a_link() {
+    let session = session("link-shaped-name");
+    let (home, primary) = (&session.home, &session.primary);
+    git(home, primary, &["switch", "--quiet", "-c", "named"]);
+    for name in [":120000 120000 a", ":100644 120000 b"] {
+        std::fs::write(primary.join(name), "plain\n").unwrap();
+    }
+    git(home, primary, &["add", "-A"]);
+    git(home, primary, &["commit", "--quiet", "-m", "named"]);
+    git(home, primary, &["switch", "--quiet", "main"]);
+    session.assert_quiet(
+        &format!(
+            "cd {} && git switch named && cat tracked.txt",
+            primary.display()
+        ),
+        "native_exact_safe_git_local_write",
+    );
+}

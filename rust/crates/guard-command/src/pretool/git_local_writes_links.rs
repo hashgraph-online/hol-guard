@@ -13,10 +13,23 @@ use super::super::super::git_session_probe::Probe;
 use super::super::{merge, rebase};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
-/// Stash entries read for one restore. An earlier `git stash` in the same
-/// chain shifts them, so every entry up to the one named counts.
+/// Stash entries read for one restore. Earlier stash steps in the same chain
+/// shift them either way, so every entry the name may reach counts.
 const MAX_STASH_ENTRIES: usize = 8;
 const LINK: &str = "120000";
+/// A comparison with the working tree can pass a file through its clean
+/// filter when timestamps do not settle it. Git LFS is the only filter the
+/// configuration proof lets through; an empty command starts no program.
+const NO_FILTER: [&str; 8] = [
+    "-c",
+    "filter.lfs.clean=",
+    "-c",
+    "filter.lfs.process=",
+    "-c",
+    "filter.lfs.required=false",
+    "-c",
+    "core.fsmonitor=false",
+];
 
 /// Whether no step of `model` can open a link one of `writes` brings in.
 pub(in super::super) fn unopened(
@@ -24,16 +37,36 @@ pub(in super::super) fn unopened(
     model: &CanonicalCommandV1,
     writes: &[(usize, &[&str])],
 ) -> bool {
-    let opens = model.segments.iter().any(opens_files);
+    let written = |index: usize| writes.iter().any(|(write, _)| *write == index);
+    let first = writes.iter().map(|(index, _)| *index).min().unwrap_or(0);
+    // A read the shell finished before the first write saw the files the
+    // proof saw. Across a pipe or `&` the two may run at once.
+    let finished = |index: usize| {
+        (index..first).all(|step| {
+            super::super::super::worktree_add::separator_between(model, step, step + 1)
+                .is_some_and(|separator| matches!(separator.trim(), "&&" | ";"))
+        })
+    };
+    let opens = model.segments.iter().enumerate().any(|(index, segment)| {
+        !written(index) && opens_files(segment) && !(index < first && finished(index))
+    });
     if !opens {
         return true;
     }
     // Every commit the chain may have checked out so far.
     let mut tips = vec!["HEAD".to_string()];
-    writes
-        .iter()
-        .enumerate()
-        .all(|(order, (index, _))| brings_none(probe, &model.segments[*index], order, &mut tips))
+    // `git reset` and `git restore --staged` move `HEAD` or the index to
+    // files nothing here has read, which a later `git stash` checks out.
+    let mut reset = false;
+    writes.iter().enumerate().all(|(order, (index, _))| {
+        let segment = &model.segments[*index];
+        let verb = segment.arguments.first().map(String::as_str);
+        if reset && verb == Some("stash") {
+            return false;
+        }
+        reset |= matches!(verb, Some("reset" | "restore"));
+        brings_none(probe, segment, order, &mut tips)
+    })
 }
 
 /// Programs whose words are never the names of files to open.
@@ -45,8 +78,10 @@ fn opens_files(segment: &CommandSegmentV1) -> bool {
     let Some(program) = segment.executable.as_deref() else {
         return true;
     };
-    if matches!(program, "git" | "cd") {
-        return false;
+    match program {
+        "cd" => return false,
+        "git" => return !shows_links_as_text(segment),
+        _ => {}
     }
     let plain = segment.wrapper_chain.is_empty()
         && !segment.path_overridden
@@ -59,6 +94,46 @@ fn opens_files(segment: &CommandSegmentV1) -> bool {
             }
     };
     !(plain && (OPENS_NOTHING.contains(&program) || filters()))
+}
+
+/// Whether a Git read prints a link's own text rather than what it names.
+/// `git blame --contents F`, `git hash-object F` and `git diff --no-index`
+/// open a file by name, so a form not listed here counts as opening one.
+fn shows_links_as_text(segment: &CommandSegmentV1) -> bool {
+    let Some((verb, options)) = segment.arguments.split_first() else {
+        return false;
+    };
+    let options = options.iter().map(String::as_str);
+    !segment.text.contains('<')
+        && match verb.as_str() {
+            "branch" | "cat-file" | "describe" | "for-each-ref" | "ls-files" | "ls-tree"
+            | "merge-base" | "push" | "reflog" | "remote" | "rev-list" | "rev-parse"
+            | "shortlog" | "status" | "symbolic-ref" | "worktree" => true,
+            // `-F` takes the message from a file.
+            "tag" => !options
+                .into_iter()
+                .any(|option| option.starts_with("-F") || option.starts_with("--fi")),
+            // `-O` names a file, and `--no-index` compares files by name. Git
+            // takes any unique start of a long option.
+            "diff" | "log" | "show" => !options
+                .into_iter()
+                .any(|option| option.starts_with("-O") || option.starts_with("--no-i")),
+            "blame" => options.into_iter().all(|option| {
+                !(option.starts_with("--") || option.starts_with("-S"))
+                    || matches!(
+                        option,
+                        "--" | "--porcelain" | "--line-porcelain" | "--date=short"
+                    )
+            }),
+            "grep" => options.into_iter().all(|option| {
+                !(option.starts_with("--f")
+                    || option.starts_with("--no-i")
+                    || (option.starts_with('-')
+                        && !option.starts_with("--")
+                        && option.contains(['f', 'O'])))
+            }),
+            _ => false,
+        }
 }
 
 fn brings_none(
@@ -79,9 +154,15 @@ fn brings_none(
         "merge" => merge::revisions(rest)
             .into_iter()
             .all(|revision| settled(revision, order) && checked_out(probe, revision, tips)),
-        "cherry-pick" => merge::revisions(rest).into_iter().all(|revision| {
-            settled(revision, order) && replayed(probe, &["--no-walk", revision], &[])
-        }),
+        // One walk over every operand, as the cherry-pick makes: beside a
+        // range, each other operand brings its ancestors along.
+        "cherry-pick" => {
+            let revisions = merge::revisions(rest);
+            let mut selection = vec!["--no-walk"];
+            selection.extend(&revisions);
+            revisions.iter().all(|revision| settled(revision, order))
+                && replayed(probe, &selection, &[])
+        }
         "rebase" => rebase::upstream(rest).is_some_and(|upstream| {
             // A conflict leaves any one of the replayed commits checked out.
             let replays = replayed(probe, &["--not", upstream, "--not"], tips);
@@ -89,11 +170,11 @@ fn brings_none(
         }),
         "stash" => match rest {
             ["list" | "show", ..] => true,
-            ["apply" | "pop", options @ ..] => restored(probe, options),
+            ["apply" | "pop", options @ ..] => restored(probe, options, order),
             _ => pushed(probe),
         },
         _ => match super::write_hooks(original) {
-            Some((hooks, _)) if hooks.is_empty() => true,
+            Some(([], _)) => true,
             // A new branch at `HEAD` moves no file.
             Some((_, None)) => true,
             Some((_, Some(target))) => {
@@ -113,23 +194,29 @@ fn settled(revision: &str, order: usize) -> bool {
     order == 0 || revision == "FETCH_HEAD" || !revision.contains("HEAD")
 }
 
-/// Whether `commit` holds no link that differs from the working tree. The
-/// plumbing form compares without refreshing the index, so it runs no filter.
+/// Whether `commit` holds no link that differs from the working tree.
 fn checked_out(probe: &Probe, commit: &str, tips: &mut Vec<String>) -> bool {
     tips.push(commit.to_string());
-    let listed = probe.output(&[
-        "--no-pager",
-        "diff-index",
+    unlinked(probe, &["diff-index", commit])
+}
+
+/// Whether the working-tree comparison `query` lists no link on its Git side.
+fn unlinked(probe: &Probe, query: &[&str]) -> bool {
+    let mut arguments = NO_FILTER.to_vec();
+    arguments.extend(["--no-pager", query[0]]);
+    arguments.extend([
         "--raw",
         "-z",
         "--no-renames",
         "--no-relative",
         "--no-ext-diff",
         "--ignore-submodules=all",
-        commit,
-        "--",
     ]);
-    listed.is_some_and(|output| !lists_link(&output, 0))
+    arguments.extend(&query[1..]);
+    arguments.push("--");
+    probe
+        .output(&arguments)
+        .is_some_and(|output| !lists_link(&output, 0))
 }
 
 /// Whether none of the commits `selection` and `tips` name adds or changes a
@@ -161,25 +248,12 @@ fn replayed(probe: &Probe, selection: &[&str], tips: &[String]) -> bool {
 /// A `git stash` puts `HEAD`, or with `--keep-index` the index, back into the
 /// working tree.
 fn pushed(probe: &Probe) -> bool {
-    checked_out(probe, "HEAD", &mut Vec::new())
-        && probe
-            .output(&[
-                "--no-pager",
-                "diff-files",
-                "--raw",
-                "-z",
-                "--no-renames",
-                "--no-relative",
-                "--no-ext-diff",
-                "--ignore-submodules=all",
-                "--",
-            ])
-            .is_some_and(|output| !lists_link(&output, 0))
+    checked_out(probe, "HEAD", &mut Vec::new()) && unlinked(probe, &["diff-files"])
 }
 
 /// `git stash apply` or `pop`: the entry's files and, in its third parent,
 /// the untracked ones.
-fn restored(probe: &Probe, options: &[&str]) -> bool {
+fn restored(probe: &Probe, options: &[&str], earlier: usize) -> bool {
     let named = options
         .iter()
         .find(|option| !option.starts_with('-'))
@@ -191,6 +265,8 @@ fn restored(probe: &Probe, options: &[&str]) -> bool {
     let Ok(last) = named.parse::<usize>() else {
         return false;
     };
+    // Each earlier pop moves a later entry down into the place named here.
+    let last = last.saturating_add(earlier);
     last < MAX_STASH_ENTRIES
         && (0..=last).all(|entry| {
             let commit = |parent: &str| {
@@ -215,12 +291,18 @@ fn restored(probe: &Probe, options: &[&str]) -> bool {
         })
 }
 
-/// Whether a raw `-z` diff lists a link on the old (0) or new (1) side.
+/// Whether a raw `-z` diff lists a link on the old (0) or new (1) side. Each
+/// record is a header and then one path, which may look like a header itself.
 fn lists_link(output: &[u8], side: usize) -> bool {
-    output.split(|byte| *byte == 0).any(|record| {
-        let record = record.trim_ascii_start();
-        record.strip_prefix(b":").is_some_and(|modes| {
-            modes.split(|byte| *byte == b' ').nth(side) == Some(LINK.as_bytes())
-        })
-    })
+    let mut fields = output.split(|byte| *byte == 0);
+    while let Some(field) = fields.next() {
+        let Some(modes) = field.trim_ascii_start().strip_prefix(b":") else {
+            continue;
+        };
+        if modes.split(|byte| *byte == b' ').nth(side) == Some(LINK.as_bytes()) {
+            return true;
+        }
+        fields.next();
+    }
+    false
 }
