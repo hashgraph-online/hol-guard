@@ -206,6 +206,7 @@ impl CompiledNativeCommandControls {
                         model,
                         &batch.observations,
                         &batch.permission_observations,
+                        &[],
                         deadline,
                         context,
                         environment,

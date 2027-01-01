@@ -421,8 +421,8 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
         let result = fixture.evaluate(&with_enabled_permissions(permission_ids), command);
         assert_eq!(
             result.minimum_action, "allow",
-            "{command}: {} ({})",
-            result.reason_code, result.reason
+            "{command}: {} ({}); synthetic fixture observations: {:?}",
+            result.reason_code, result.reason, result.command_extensions
         );
     }
 }

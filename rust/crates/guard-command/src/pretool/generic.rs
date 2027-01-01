@@ -2336,13 +2336,7 @@ fn helper_context_settled_by_allow(
     controls.explicit_allow_settles_command(
         model,
         observations,
-        deadline,
-        context,
-        execution_environment,
-    ) && controls.user_permits_git_reads(
-        model,
         &unanswered,
-        observations,
         deadline,
         context,
         execution_environment,
@@ -2374,18 +2368,11 @@ fn git_read_settled_by_allow(
     controls.explicit_allow_covers_command(
         model,
         observations,
+        &unanswered,
         deadline,
         context,
         execution_environment,
-    ) && (unanswered.is_empty()
-        || controls.user_permits_git_reads(
-            model,
-            &unanswered,
-            observations,
-            deadline,
-            context,
-            execution_environment,
-        ))
+    )
 }
 
 /// The Git floor's reason when every Git read was proven helper-free on its
