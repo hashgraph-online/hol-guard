@@ -5,10 +5,41 @@ use guard_command::contained_expectation::runner_rechecks;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
+// The worker chooses references to host-local inputs. No command text or
+// grant crosses the driver channel, even when a retry changes directories.
+fn entry_effect(route: &str) -> Value {
+    match route {
+        "workspace" | "root_workspace" | "scope_workspace" | "sibling_workspace" => json!({
+            "route":"workspace", "rooted":route == "root_workspace",
+            "location":if route == "workspace" {"original"} else {"root"},
+            "refusals":route == "workspace"
+        }),
+        "root" | "changed" | "project" | "wrapped" | "core" | "assign" => json!({
+            "route":"retry",
+            "input":match route {
+                "wrapped" | "core" => "peeled",
+                _ => route,
+            },
+            "location":match route {
+                "root" => "root",
+                "wrapped" | "core" => "directory",
+                _ => "original",
+            },
+            "wrapper":match route {
+                "wrapped" => "payload",
+                "assign" => "previous",
+                _ => "none",
+            },
+            "issue":route == "assign",
+        }),
+        _ => json!({"route":route}),
+    }
+}
+
 impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
-            Some("entry") => self.contained_entry(facts)?,
+            Some("entry") => return self.contained_entry(facts).map(entry_effect),
             Some("prepare") => self.prepare_run(facts)?,
             Some("capability") => {
                 self.recheck("capability", facts)?;

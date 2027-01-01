@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypedDict
@@ -68,7 +69,7 @@ def _drive(
     *,
     execution_seconds: int = 0,
     **facts: object,
-) -> str:
+) -> dict[str, Any]:
     from ..native_hook_direct import _DRIVER
     from ..native_runtime import native_runtime_status
     from ..native_stdio import driver_path, exchange
@@ -85,9 +86,9 @@ def _drive(
         effect,
         propagate_callback_errors=True,
     )
-    if not isinstance(answer, dict) or not isinstance(route := answer.get("route"), str):
+    if not isinstance(answer, dict) or not isinstance(answer.get("route"), str):
         raise _reject(current())
-    return route
+    return answer
 
 
 def run_authorized_contained_test(
@@ -189,7 +190,7 @@ def run_authorized_contained_test(
         and runs_from_workspace(tool_input, workspace)
         and runs_from_workspace({"cwd": str(cwd)}, workspace)
     )
-    route = _drive(
+    effect = _drive(
         entry,
         lambda: receipt,
         phase="entry",
@@ -199,69 +200,63 @@ def run_authorized_contained_test(
     )
     common = _Run(authorize=authorize, timeout_seconds=timeout_seconds, home_dir=home_dir, merge_stderr=merge_stderr)
 
+    route = effect["route"]
     if route == "ended" and status is not None:
         return status
-    if route in ("workspace", "root_workspace", "sibling_workspace", "scope_workspace") and isinstance(
-        receipt, Mapping
-    ):
-        return run_workspace_contained(
-            rooted if route == "root_workspace" else payload,
-            workspace=workspace if route == "workspace" else root,
-            cwd=cwd if route == "workspace" else root,
-            first_receipt=receipt,
-            refusals=refusals if route == "workspace" else None,
-            **common,
-        )
     if route == "invalid":
         if isinstance(unreadable, RestrictedPytestError):
             raise unreadable
         raise _reject(receipt) from unreadable
-    if route in ("root", "changed"):
-        return run_authorized_contained_test(
-            rooted if route == "root" else changed,
-            workspace=root if route == "root" else workspace,
-            cwd=root if route == "root" else cwd,
-            _budget=budget,
-            **common,
-        )
-    if route == "project" and isinstance(peeled, str):
-        return run_authorized_contained_test(
-            {**payload, "tool_input": {**tool_input, "command": peeled}},
-            workspace=workspace,
-            cwd=cwd,
-            _budget=budget,
-            **common,
-        )
-    if route in ("wrapped", "core") and isinstance(peeled, tuple):
-        core, directory, output = peeled
-        common["merge_stderr"] = output is not None and output.merge_stderr
-        with bounded_output(output):
+    if route in ("workspace", "retry"):
+        target, run_dir = {"original": (workspace, cwd), "root": (root, root), "directory": (root, directory)}[
+            effect["location"]
+        ]
+        if route == "workspace" and isinstance(receipt, Mapping):
+            return run_workspace_contained(
+                rooted if effect["rooted"] else payload,
+                workspace=target,
+                cwd=run_dir,
+                first_receipt=receipt,
+                refusals=refusals if effect["refusals"] else None,
+                **common,
+            )
+        if route != "retry":
+            raise _reject(receipt)
+        output = None
+        with ExitStack() as stack:
+            source = effect["input"]
+            if source in ("root", "changed"):
+                retry = {"root": rooted, "changed": changed}[source]
+            elif source == "project" and isinstance(peeled, str):
+                retry = {**payload, "tool_input": {**tool_input, "command": peeled}}
+            elif source == "peeled" and isinstance(peeled, tuple):
+                core, _, output = peeled
+                common["merge_stderr"] = output is not None and output.merge_stderr
+                stack.enter_context(bounded_output(output))
+                retry = {**payload, "cwd": str(run_dir), "tool_input": {**tool_input, "command": core}}
+            elif source == "assign" and program is not None and program[1] is not None:
+                stack.enter_context(_assignments_applied(program[1]))
+                literal = authorization_plan("literal", program[0], budget=budget)
+                retry = {**payload, "tool_input": {**tool_input, "command": literal.command}}
+            else:
+                raise _reject(receipt)
             exit_code = run_authorized_contained_test(
-                {**payload, "cwd": str(directory), "tool_input": {**tool_input, "command": core}},
-                workspace=root,
-                cwd=directory,
-                wrapped=payload if route == "wrapped" else None,
+                retry,
+                workspace=target,
+                cwd=run_dir,
+                wrapped={"payload": payload, "previous": wrapped, "none": None}[effect["wrapper"]],
+                issued=receipt if effect["issue"] and isinstance(receipt, Mapping) else None,
                 _budget=budget,
                 **common,
             )
-        status_line = output.status_line(exit_code) if output is not None else None
+        if output is None:
+            return exit_code
+        status_line = output.status_line(exit_code)
         if status_line is None:
-            return exit_code if output is None else output.ended(exit_code)
+            return output.ended(exit_code)
         sys.stdout.write(status_line)
         sys.stdout.flush()
         return 0
-    if route == "assign" and program is not None and program[1] is not None:
-        with _assignments_applied(program[1]):
-            literal = authorization_plan("literal", program[0], budget=budget)
-            return run_authorized_contained_test(
-                {**payload, "tool_input": {**tool_input, "command": literal.command}},
-                workspace=workspace,
-                cwd=cwd,
-                wrapped=wrapped,
-                issued=receipt if isinstance(receipt, Mapping) else None,
-                _budget=budget,
-                **common,
-            )
     if route != "plan":
         raise _reject(None if route == "empty" else receipt)
 
@@ -382,7 +377,7 @@ def run_authorized_contained_test(
             wrapped=wrapped is not None,
             timeout=timeout_seconds,
             clock=program[2] if program else None,
-        )
+        )["route"]
 
     execution = verify("prepare")
     if execution == "workspace" and isinstance(state.receipt, Mapping):
