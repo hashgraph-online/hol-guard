@@ -425,3 +425,65 @@ fn a_name_an_earlier_step_gives_a_new_meaning_keeps_the_review() {
         );
     }
 }
+
+/// The repository's own configuration may include a tracked file, so a step
+/// that changes files changes the settings the steps after it run under.
+#[test]
+fn settings_an_earlier_step_can_change_are_not_trusted() {
+    let session = branches("tracked-settings");
+    let (home, primary) = (&session.home, &session.primary);
+    let shown = primary.display();
+    let settings = primary.join("guard.inc");
+    std::fs::write(&settings, "[stash]\n\tindex = false\n").unwrap();
+    git(home, primary, &["add", "guard.inc"]);
+    git(home, primary, &["commit", "--quiet", "-m", "settings"]);
+    for (name, text) in [
+        ("enabled", "[stash]\n\tindex = true\n"),
+        ("watched", "[core]\n\tfsmonitor = ./tool.sh\n"),
+    ] {
+        git(home, primary, &["switch", "--quiet", "-c", name, "main"]);
+        std::fs::write(&settings, text).unwrap();
+        git(home, primary, &["commit", "--quiet", "-am", name]);
+        git(home, primary, &["switch", "--quiet", "main"]);
+    }
+    // An entry with a link only in its index.
+    let tracked = primary.join("tracked.txt");
+    let text = std::fs::read(&tracked).unwrap();
+    std::fs::remove_file(&tracked).unwrap();
+    symlink(home.join(".ssh/id_rsa"), &tracked).unwrap();
+    git(home, primary, &["add", "tracked.txt"]);
+    std::fs::remove_file(&tracked).unwrap();
+    std::fs::write(&tracked, [text.as_slice(), b"more\n"].concat()).unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+
+    let answer = |command: &str| session.evaluate(command).minimum_action;
+    let restored = format!(
+        "cd {shown} && git switch enabled && git stash apply && git stash --keep-index && cat tracked.txt"
+    );
+    let status = format!("cd {shown} && git switch watched && git status --short");
+    assert_eq!(answer(&status), "allow");
+    let alone = format!("cd {shown} && git switch plain");
+    git(home, primary, &["config", "include.path", "../guard.inc"]);
+    let mut wrong: Vec<&String> = [&restored, &status]
+        .into_iter()
+        .filter(|command| answer(command) == "allow")
+        .collect();
+    // Nothing reads the configuration after a checkout that ends the command.
+    assert_eq!(answer(&alone), "allow");
+    git(home, primary, &["config", "--unset-all", "include.path"]);
+    // The user's own relative include sits beside the user's configuration.
+    std::fs::write(
+        home.join(".gitconfig"),
+        "[include]\n\tpath = .gitconfig-work\n",
+    )
+    .unwrap();
+    assert_eq!(answer(&status), "allow");
+    let inward = format!("[include]\n\tpath = {}\n", settings.display());
+    std::fs::write(home.join(".gitconfig"), inward).unwrap();
+    wrong.extend(
+        [&status]
+            .into_iter()
+            .filter(|command| answer(command) == "allow"),
+    );
+    assert!(wrong.is_empty(), "allowed: {wrong:#?}");
+}
