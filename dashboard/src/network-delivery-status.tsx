@@ -25,15 +25,16 @@ function PendingLabel({ send }: { send: AgentNetworkPendingContextSend }) {
   return "Waiting for send confirmation";
 }
 
-export function PendingSends({ sends, recipientName, disabled, check, cancelButton }: {
+export function PendingSends({ sends, answered, recipientName, disabled, check, cancelButton }: {
   sends: AgentNetworkPendingContextSend[];
+  answered: { send: AgentNetworkPendingContextSend; reply: AgentNetworkContextProposal }[];
   recipientName: (key: unknown, address: string) => string;
   disabled: boolean;
   check: (send: AgentNetworkPendingContextSend) => void;
   cancelButton: (send: AgentNetworkPendingContextSend) => React.ReactNode;
 }) {
-  if (!sends.length) return null;
-  return <ul aria-label="Pending context sends" className="space-y-2">
+  return <>
+  {sends.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
     {sends.map(send => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">
       <span className="break-all">{recipientName(send.binding.recipient_key_id, send.recipient_uaid)}</span>
       <Badge tone="info"><PendingLabel send={send} /></Badge>
@@ -43,7 +44,18 @@ export function PendingSends({ sends, recipientName, disabled, check, cancelButt
       </ActionButton>
       {cancelButton(send)}
     </li>)}
-  </ul>;
+  </ul>}
+  {answered.length > 0 && <details className="text-sm">
+    <summary className="cursor-pointer py-2">Delivery receipts for answered questions</summary>
+    <p className="text-slate-600">These agents replied. Checking for a signed receipt won’t send the question again.</p>
+    <ul className="divide-y divide-slate-200">
+      {answered.map(({ send, reply }) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 py-2">
+        <ReplyLink reply={reply} name={recipientName(send.binding.recipient_key_id, send.recipient_uaid)} />
+        <ActionButton variant="quiet" disabled={disabled} onClick={() => check(send)}>Check delivery</ActionButton>
+      </li>)}
+    </ul>
+  </details>}
+  </>;
 }
 
 type Receipt = Pick<AgentNetworkPendingContextSend, "binding" | "message_id">;

@@ -6,16 +6,16 @@ import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api"
 import { ActionButton } from "./approval-center-primitives";
 import { useCopyValue } from "./network-transfer";
 
-export function useSendingProject(initialAsk: boolean, hasText: boolean, loading: boolean, choices: ContextWorkspaceScope[]) {
+export function useSendingProject(initialAsk: boolean, text: string, loading: boolean, choices: ContextWorkspaceScope[]) {
   const [project, setProject] = useState<ContextWorkspaceScope>();
-  const initial = useRef(initialAsk);
+  const initial = useRef(initialAsk ? text : undefined);
   useLayoutEffect(() => {
-    // Only the first successful lookup may choose a sender, before typing.
-    if (hasText) initial.current = false;
-    if (!initial.current || loading) return;
-    initial.current = false;
+    // A saved question may arrive already filled in. Never select after an edit.
+    if (text !== initial.current) initial.current = undefined;
+    if (initial.current === undefined || loading) return;
+    initial.current = undefined;
     if (!project && choices.length === 1) setProject(choices[0]);
-  }, [loading, choices, project, hasText]);
+  }, [loading, choices, project, text]);
   return [project, setProject] as const;
 }
 

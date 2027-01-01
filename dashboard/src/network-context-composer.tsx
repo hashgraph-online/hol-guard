@@ -3,7 +3,7 @@ import { recipientLabels } from "./network-choice-labels";
 import { DeliveryCard, deliveryLabels, matchingReply, PendingSends } from "./network-delivery-status";
 import { ActionButton } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { AgentNetworkContextApprovalStaleError, cancelAgentNetworkContextSend, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
+import { AgentNetworkContextApprovalStaleError, cancelAgentNetworkContextSend, prepareAgentNetworkContext, submitAgentNetworkHookEffect, type AgentNetworkContextApproval, type AgentNetworkContextProposal, type AgentNetworkContextRecipient, type AgentNetworkPendingContextSend } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { initialWork, validWork, workDocument, WorkFields } from "./network-work-draft";
@@ -34,7 +34,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   rekeyRequired?: boolean;
   networkId: string;
   recipients: AgentNetworkContextRecipient[];
-  proposals?: import("./guard-api").AgentNetworkContextProposal[];
+  proposals?: AgentNetworkContextProposal[];
   pendingSends?: AgentNetworkPendingContextSend[];
   workspaces: ContextWorkspaceScope[];
   gate: GuardApprovalGatePublicConfig | null;
@@ -48,7 +48,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
   const [text, setText] = useState(answer ?? request ?? "");
   const [quote, setQuote] = useState<QuotedReply>();
   const expired = useExpired(Date.parse(quote?.expires ?? ""));
-  const [project, setProject] = useSendingProject(!!ask, !!text, projectsLoading, workspaces);
+  const [project, setProject] = useSendingProject(!!ask, text, projectsLoading, workspaces);
   const [question, setQuestion] = useState<boolean | "owner">(!!ask || (!!request && !answer));
   const outgoing = followUp(text, quote, question === "owner") ?? "";
   const [work, setWork] = useState<typeof initialWork | null>(null);
@@ -365,13 +365,21 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
     typeof send.message_id === "string" && send.message_id.trim() &&
     typeof send.recipient_uaid === "string" && send.recipient_uaid.trim());
   const incomplete = validSends.length !== pendingSends.length;
-  const recoverable = validSends.filter(send => !finished.has(send.binding.effect_digest) && !matchingReply(send, proposals));
+  const answered: { send: AgentNetworkPendingContextSend; reply: AgentNetworkContextProposal }[] = [];
+  const recoverable: AgentNetworkPendingContextSend[] = [];
+  for (const send of validSends) {
+    if (finished.has(send.binding.effect_digest)) continue;
+    const reply = matchingReply(send, proposals);
+    if (!reply) recoverable.push(send);
+    // Accepted sends only look up receipts. Never retry a submission for an answered question.
+    else if (send.state === "accepted") answered.push({ send, reply });
+  }
   const response = receipt && matchingReply(receipt, proposals);
   const pending = recoverable.find(send => send.binding.effect_digest === binding?.effect_digest &&
     send.message_id === receipt?.message_id && send.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !response && !envelope && !pending && (state === null || state === "accepted");
   if (importing) return <p role="status">Checking the approved note…</p>;
-  if (recipients.length === 0 && !hasDraft && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
+  if (recipients.length === 0 && !hasDraft && !importFailed && !binding && !recoverable.length && !answered.length && !incomplete && !error && !canceled) return null;
   function cancelButton(send?: AgentNetworkPendingContextSend) {
     return send?.can_cancel === true && send.state === "approved" &&
       <ActionButton variant="quiet" disabled={busy || confirm || (!binding && !!envelope)}
@@ -403,7 +411,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
     {!binding && !recipients.length && text && !quote &&
       <LocalClusterNoteDraft brokerOnly={!!transfer.current} key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
-    {!binding && <PendingSends sends={recoverable} recipientName={recipientName} cancelButton={cancelButton}
+    {!binding && <PendingSends sends={recoverable} answered={answered} recipientName={recipientName} cancelButton={cancelButton}
       disabled={busy || confirm || envelope !== null} check={send => {
         setReceipt(send);
         setExpiresAt(send.expires_at ?? "");
@@ -477,7 +485,7 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
         <ActionButton variant="quiet" disabled={busy || confirm} onClick={() => {
           resetSend(); setError(null);
         }}>Start over</ActionButton>}
-      {receipt && !response && !unavailable && (state === null || state === "accepted") &&
+      {receipt && !unavailable && ((state === null && !response) || state === "accepted") &&
         <ActionButton variant="quiet" disabled={busy} onClick={() => void checkDelivery(receipt, envelope !== null)}>
           {state === "accepted" ? "Check delivery" : "Resume delivery"}
         </ActionButton>}

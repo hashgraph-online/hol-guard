@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { requestContextWorkspace } from "./context-assistance/workspaces-api";
+import type { AgentNetworkContextRecipient } from "./guard-api";
+import { recipientLabels } from "./network-choice-labels";
 
 function revision(data: Record<string, unknown>) {
   if (typeof data.revision !== "string" || !data.revision) throw new Error("Draft unavailable");
@@ -145,8 +147,22 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       placeholder="What should they work on together?"
     />}
   </>;
-  function share(review?: (text: string) => void) {
+  function share(review?: (text: string, target?: AgentNetworkContextRecipient) => void, inboxes: AgentNetworkContextRecipient[] = []) {
     if (!review || !message.trim() || offer) return null;
+    const linked = inboxes.filter(r => r.owner_questions && r.local_label);
+    const label = recipientLabels(inboxes);
+    if (linked.length && linked.length <= 4) return <div className="space-y-2" role="group" aria-label="Start with one agent">
+      <p className="text-sm">Ask one agent first. Review the question before sending. Your team draft stays here.</p>
+      <div className="flex flex-wrap gap-2">
+        {linked.map(r => <ActionButton key={r.key_id} variant="outline" disabled={state !== "saved"}
+          className="max-w-full whitespace-normal break-all" onClick={() => review(message, r)}>
+          Ask <bdi>{label(r.key_id, r.uaid)}</bdi>
+        </ActionButton>)}
+        {linked.length < inboxes.length && <ActionButton variant="quiet" disabled={state !== "saved"} onClick={() => review(message)}>
+          Choose someone else
+        </ActionButton>}
+      </div>
+    </div>;
     return <div className="space-y-1">
       <ActionButton variant="outline" disabled={state !== "saved"} onClick={() => review(message)}>
         Ask one agent by inbox

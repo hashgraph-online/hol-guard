@@ -223,9 +223,8 @@ function CloudConnector({
         ] }),
         !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           open === false && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-            "Guard can’t reach ",
             name,
-            " yet. Opening the app won’t connect it. Your draft stays here."
+            " has no live chat connected for this project. You can still use a linked inbox to ask one agent at a time."
           ] }),
           skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip.run, children: skip.label })
         ] }),

@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-C2H54dLr.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-Ckct1QMe.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-BY_N0gEk.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-Bnrw921q.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DevWGADP.js","assets/chunks/composer-Btg1MYVc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-ocZekF4a.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-cloud-connector-G8_g2DTT.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/network-thread-SQXRYPz0.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, i as harnessDisplayName, k as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, m as updateAgentNetworkWork, n as fetchWithGuardAuth, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, o as ask, p as parseContextScope, q as fetchContextData, f as fetchContextAssistance, s as normalizeHarnessSlug, t as isConnectableAppHarness, v as listContextAgentSessions, x as registerAgentNetworkAgent, y as lazyWorkspace, S as SettingsSaveProofModal, z as prepareAgentNetworkContext, D as cancelAgentNetworkContextSend, E as submitAgentNetworkHookEffect, F as AgentNetworkContextApprovalStaleError, G as fetchSettings, I as ConfirmDialog, J as previewAgentNetworkContext, K as updateAgentNetworkContextProposal, L as HiMiniComputerDesktop, M as HiMiniArrowLeft, N as HiMiniChevronDown, O as applyAgentNetworkMembershipUpdate, P as refreshAgentNetworkKeys, Q as listAgentNetworkMembershipUpdates, R as createAgentNetworkJoinRequest, U as connectAgentNetworkRelay, V as prepareAgentNetworkInvite, W as clusterDevices, X as removeClusterDevice, Y as HiMiniChevronRight, Z as fetchAgentNetworkStatus, $ as fetchAgentNetworkContextProposals, a0 as fetchAgentNetworkAgents, a1 as fetchAgentNetworkAudit, a2 as fetchAgentNetworkRecovery, a3 as NetworkUnavailable, a4 as acknowledgeAgentNetworkRecovery, a5 as createAgentNetwork, a6 as reactDomExports, a7 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BIh0DvOL.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QSejsdJy.js";
@@ -1642,8 +1642,8 @@ function projectSessions(sessions, started) {
   }
   return { ids, next };
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2H54dLr.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2H54dLr.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ocZekF4a.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ocZekF4a.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -3204,15 +3204,24 @@ function PendingLabel({ send }) {
   if (send.can_cancel === true) return "Waiting to send";
   return "Waiting for send confirmation";
 }
-function PendingSends({ sends, recipientName, disabled, check, cancelButton }) {
-  if (!sends.length) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: sends.map((send) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: recipientName(send.binding.recipient_key_id, send.recipient_uaid) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PendingLabel, { send }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send.expires_at }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled, onClick: () => check(send), children: send.state === "accepted" ? "Check delivery" : "Resume delivery" }),
-    cancelButton(send)
-  ] }, send.message_id)) });
+function PendingSends({ sends, answered, recipientName, disabled, check, cancelButton }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    sends.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: sends.map((send) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: recipientName(send.binding.recipient_key_id, send.recipient_uaid) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { tone: "info", children: /* @__PURE__ */ jsxRuntimeExports.jsx(PendingLabel, { send }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(DeliveryDeadline, { value: send.expires_at }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled, onClick: () => check(send), children: send.state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      cancelButton(send)
+    ] }, send.message_id)) }),
+    answered.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "text-sm", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Delivery receipts for answered questions" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-slate-600", children: "These agents replied. Checking for a signed receipt won’t send the question again." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "divide-y divide-slate-200", children: answered.map(({ send, reply }) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 py-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ReplyLink, { reply, name: recipientName(send.binding.recipient_key_id, send.recipient_uaid) }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled, onClick: () => check(send), children: "Check delivery" })
+      ] }, send.message_id)) })
+    ] })
+  ] });
 }
 function matchingReply(receipt, proposals) {
   return proposals.find((p) => p.verified_source?.ciphertext_digest && p.verified_source.network_id === receipt.binding.network_id && p.verified_source.sender_key_id === receipt.binding.recipient_key_id && p.package.disclosure_class === "answer-v1" && p.package.package_id === "answer-" + receipt.message_id && (p.state === "admitted" || p.state === "quarantined" && p.contains_local_evidence));
@@ -3505,15 +3514,15 @@ function QuestionFields({ id, text, setText, question, setQuestion, fits, size, 
     ] })
   ] });
 }
-function useSendingProject(initialAsk, hasText, loading, choices) {
+function useSendingProject(initialAsk, text, loading, choices) {
   const [project, setProject] = reactExports.useState();
-  const initial = reactExports.useRef(initialAsk);
+  const initial = reactExports.useRef(initialAsk ? text : void 0);
   reactExports.useLayoutEffect(() => {
-    if (hasText) initial.current = false;
-    if (!initial.current || loading) return;
-    initial.current = false;
+    if (text !== initial.current) initial.current = void 0;
+    if (initial.current === void 0 || loading) return;
+    initial.current = void 0;
     if (!project && choices.length === 1) setProject(choices[0]);
-  }, [loading, choices, project, hasText]);
+  }, [loading, choices, project, text]);
   return [project, setProject];
 }
 function LocalClusterNoteDraft({ text, discard, brokerOnly }) {
@@ -3607,7 +3616,7 @@ function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailab
   const [text, setText] = reactExports.useState(answer ?? request ?? "");
   const [quote, setQuote] = reactExports.useState();
   const expired = useExpired(Date.parse(quote?.expires ?? ""));
-  const [project, setProject] = useSendingProject(!!ask$1, !!text, projectsLoading, workspaces);
+  const [project, setProject] = useSendingProject(!!ask$1, text, projectsLoading, workspaces);
   const [question, setQuestion] = reactExports.useState(!!ask$1 || !!request && !answer);
   const outgoing = followUp(text, quote, question === "owner") ?? "";
   const [work, setWork] = reactExports.useState(null);
@@ -3904,12 +3913,19 @@ function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailab
   }
   const validSends = pendingSends.filter((send2) => matchesNetwork(send2?.binding, networkId) && typeof send2.message_id === "string" && send2.message_id.trim() && typeof send2.recipient_uaid === "string" && send2.recipient_uaid.trim());
   const incomplete = validSends.length !== pendingSends.length;
-  const recoverable = validSends.filter((send2) => !finished.has(send2.binding.effect_digest) && !matchingReply(send2, proposals));
+  const answered = [];
+  const recoverable = [];
+  for (const send2 of validSends) {
+    if (finished.has(send2.binding.effect_digest)) continue;
+    const reply = matchingReply(send2, proposals);
+    if (!reply) recoverable.push(send2);
+    else if (send2.state === "accepted") answered.push({ send: send2, reply });
+  }
   const response = receipt && matchingReply(receipt, proposals);
   const pending = recoverable.find((send2) => send2.binding.effect_digest === binding?.effect_digest && send2.message_id === receipt?.message_id && send2.recipient_uaid === receipt.recipient_uaid);
   const unavailable = binding && !response && !envelope && !pending && (state === null || state === "accepted");
   if (importing) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the approved note…" });
-  if (recipients.length === 0 && !hasDraft && !importFailed && !binding && recoverable.length === 0 && !incomplete && !error && !canceled) return null;
+  if (recipients.length === 0 && !hasDraft && !importFailed && !binding && !recoverable.length && !answered.length && !incomplete && !error && !canceled) return null;
   function cancelButton(send2) {
     return send2?.can_cancel === true && send2.state === "approved" && /* @__PURE__ */ jsxRuntimeExports.jsx(
       ActionButton,
@@ -3952,6 +3968,7 @@ function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailab
       PendingSends,
       {
         sends: recoverable,
+        answered,
         recipientName,
         cancelButton,
         disabled: busy || confirm || envelope !== null,
@@ -4082,7 +4099,7 @@ function NetworkContextComposer({ ask: ask$1, projectsLoading = false, unavailab
         resetSend();
         setError(null);
       }, children: "Start over" }),
-      receipt && !response && !unavailable && (state === null || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(receipt, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
+      receipt && !unavailable && (state === null && !response || state === "accepted") && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => void checkDelivery(receipt, envelope !== null), children: state === "accepted" ? "Check delivery" : "Resume delivery" }),
       binding && state === null && cancelButton(pending),
       binding && (response || state !== null || !envelope) && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy, onClick: () => {
         if (envelope) {
@@ -4133,7 +4150,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-C2H54dLr.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-ocZekF4a.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -6383,7 +6400,7 @@ function RosterRow({ agent, label: label2, manageApp }) {
     ] })
   ] });
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BY_N0gEk.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-SQXRYPz0.js"), true ? __vite__mapDeps([17,1,2,13,14,15,11,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
@@ -6820,7 +6837,8 @@ function NetworkWorkspace(props) {
           shareAnswer: (text) => openContext(void 0, void 0, text),
           team: section?.route === route && section.owner === enrollmentScope ? section.team : void 0,
           network: savedNetwork.network_id,
-          shareRequest: !status.recovery_required && (savedNetwork.context_recipients?.length || needsPeer && savedNetwork.messaging_setup) ? (request) => showContext({ request, connect: !!needsPeer }) : void 0,
+          inboxes,
+          shareRequest: !status.recovery_required && (savedNetwork.context_recipients?.length || needsPeer && savedNetwork.messaging_setup) ? (request, ask2) => showContext({ request, ask: ask2, connect: !!needsPeer }) : void 0,
           canStart: savedNetwork.can_start_codex === true,
           canStartOmp: savedNetwork.can_start_omp === true,
           settings: localPicker && canAdd && !status?.recovery_required ? openCigarSettings : void 0,
@@ -6991,20 +7009,21 @@ const networkWorkspace = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.de
   NetworkWorkspace
 }, Symbol.toStringTag, { value: "Module" }));
 export {
-  projectReviewText as a,
-  projectNames as b,
+  readProjectStatus as a,
+  projectReviewText as b,
   canExpand as c,
-  canEnableNotes as d,
-  activeProjects as e,
-  notesChange as f,
-  reusableProjects as g,
-  confirmedProject as h,
-  projectLimitHelp as i,
-  networkWorkspace as j,
+  projectNames as d,
+  canEnableNotes as e,
+  activeProjects as f,
+  notesChange as g,
+  reusableProjects as h,
+  confirmedProject as i,
+  projectLimitHelp as j,
+  networkWorkspace as k,
   localName as l,
   needsRoom as n,
   projectSessions as p,
-  readProjectStatus as r,
+  recipientLabels as r,
   setupClusterTeam as s,
   teamFolderLabel as t
 };
