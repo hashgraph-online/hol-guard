@@ -28,8 +28,16 @@ def _group(configure):
     ],
 )
 def test_canonical_cli_contract_is_packaged(name, configure, operations, commands):
-    resource = files("codex_plugin_scanner.guard").joinpath("contracts/data/cli", f"{name}.v1.json")
-    grammar = json.loads(resource.read_bytes())
+    resource = (
+        files("codex_plugin_scanner.guard")
+        .joinpath("contracts")
+        .joinpath("data")
+        .joinpath("cli")
+        .joinpath(f"{name}.v1.json")
+    )
+    raw = resource.read_bytes()
+    assert b"\r" not in raw
+    grammar = json.loads(raw)
     assert grammar["schema"] == "guard.cli-grammar.v1"
     assert grammar["group"] == name
     assert len(grammar["operations"]) == operations
@@ -60,3 +68,24 @@ def test_local_run_and_shim_defaults_are_preserved():
     assert parsed.dry_run is True and parsed.passthrough_args == ["fixture"]
     shim = local.choices["run-shim"].parse_args(["codex", "fixture"])
     assert shim.dry_run is False and shim.passthrough_args == ["fixture"]
+
+
+def test_single_component_traversable_compatibility(monkeypatch):
+    """Python 3.10 Traversable.joinpath accepts one child, not *children."""
+    from codex_plugin_scanner.guard.cli import command_grammar
+
+    class SingleComponent:
+        def __init__(self, resource):
+            self.resource = resource
+
+        def joinpath(self, child):
+            assert "/" not in child
+            return SingleComponent(self.resource.joinpath(child))
+
+        def open(self, *args, **kwargs):
+            return self.resource.open(*args, **kwargs)
+
+    actual = files("codex_plugin_scanner.guard")
+    monkeypatch.setattr(command_grammar, "files", lambda _: SingleComponent(actual))
+    _, commands = _group(_configure_guard_cloud_parsers)
+    assert len(commands.choices) == 23

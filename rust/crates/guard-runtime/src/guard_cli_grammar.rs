@@ -35,7 +35,7 @@ fn grammar(group: &str) -> Option<(&'static str, Grammar)> {
         "local" => LOCAL,
         _ => return None,
     };
-    if raw.len() > 256 * 1024 {
+    if raw.len() > 256 * 1024 || raw.contains('\r') {
         return None;
     }
     let grammar: Grammar = serde_json::from_str(raw).ok()?;

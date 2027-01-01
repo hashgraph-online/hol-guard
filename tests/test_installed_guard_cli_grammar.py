@@ -36,7 +36,11 @@ def test_installed_cli_grammar_current_or_prior():
     with ZipFile(Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])) as wheel:
         for group, configure, command_count in groups:
             resource_name = f"contracts/data/cli/{group}.v1.json"
-            raw = files("codex_plugin_scanner.guard").joinpath(resource_name).read_bytes()
+            resource = files("codex_plugin_scanner.guard")
+            for part in resource_name.split("/"):
+                resource = resource.joinpath(part)
+            raw = resource.read_bytes()
+            assert b"\r" not in raw
             assert raw == wheel.read(f"codex_plugin_scanner/guard/{resource_name}")
             parser = FriendlyArgumentParser(prog="guard")
             subs = parser.add_subparsers(dest="command")

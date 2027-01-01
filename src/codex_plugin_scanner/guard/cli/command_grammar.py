@@ -37,11 +37,17 @@ def _value(value, bindings):
 def configure_grammar(group, guard_subparsers, *, symbols, helpers):
     if group not in _GROUPS:
         raise ValueError("unknown packaged CLI grammar group")
-    resource = files("codex_plugin_scanner.guard").joinpath("contracts/data/cli", f"{group}.v1.json")
+    resource = (
+        files("codex_plugin_scanner.guard")
+        .joinpath("contracts")
+        .joinpath("data")
+        .joinpath("cli")
+        .joinpath(f"{group}.v1.json")
+    )
     with resource.open("rb") as stream:
         raw = stream.read(256 * 1024 + 1)
-    if len(raw) > 256 * 1024:
-        raise ValueError("packaged CLI grammar exceeds bound")
+    if len(raw) > 256 * 1024 or b"\r" in raw:
+        raise ValueError("packaged CLI grammar is not bounded canonical LF data")
     grammar = json.loads(raw, object_pairs_hook=unique_json_object)
     if (
         set(grammar) != {"schema", "group", "operations"}
