@@ -292,7 +292,7 @@ pub fn bind_traversal_directory(path: &Path) -> io::Result<PrivateDirectoryBindi
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
             )?;
-            validate_handle(&handle, true)?;
+            super::bound_open::validate_traversal_directory(&handle)?;
             handles.push(handle);
         }
     }

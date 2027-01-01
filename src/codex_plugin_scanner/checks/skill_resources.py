@@ -13,7 +13,7 @@ from itertools import islice
 from pathlib import Path
 from typing import cast
 
-from packaging.version import Version
+from packaging.version import InvalidVersion, Version
 
 from ..guard.mdm.runtime_request import runtime_answer
 from ..models import CheckResult, Finding, IntegrationResult, Severity
@@ -117,7 +117,11 @@ def _native_layout_available() -> bool | None:
             return True
         # Merely omitting a feature is not evidence that a current runtime
         # predates it. Require a positively identified earlier wheel.
-        if Version(caps.runtime_version) < Version(__version__):
+        try:
+            is_prior = Version(caps.runtime_version) < Version(__version__)
+        except InvalidVersion:
+            return None
+        if is_prior:
             manifest = status.manifest
             if manifest is None:
                 manifest, _ = _manifest_for_bundled_identity(

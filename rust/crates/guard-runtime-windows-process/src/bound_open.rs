@@ -176,13 +176,20 @@ fn handle_info(file: &std::fs::File, require_tag: bool) -> io::Result<HandleInfo
 /// object.
 fn checked_info(file: &std::fs::File, directory: bool) -> io::Result<HandleInfo> {
     let info = handle_info(file, true)?;
-    let alias = info
-        .reparse_tag
-        .is_some_and(|tag| tag == 0 || tag & NAME_SURROGATE_TAG_BIT != 0);
-    if info.directory != directory || alias {
+    if info.directory != directory || alias_reparse_tag(info.reparse_tag) {
         return Err(changed("path component is a link or the wrong object type"));
     }
     Ok(info)
+}
+
+fn alias_reparse_tag(tag: Option<DWORD>) -> bool {
+    tag.is_some_and(|tag| tag == 0 || tag & NAME_SURROGATE_TAG_BIT != 0)
+}
+
+// Traversal barriers may bind non-alias placeholder ancestors, unlike
+// private state paths. The caller still holds a no-delete-share handle.
+pub(super) fn validate_traversal_directory(file: &std::fs::File) -> io::Result<()> {
+    checked_info(file, true).map(|_| ())
 }
 
 fn changed(message: &'static str) -> io::Error {
@@ -380,7 +387,16 @@ fn open_leaf(path: &Path, single_link: bool, share: DWORD) -> io::Result<std::fs
 
 #[cfg(test)]
 mod tests {
-    use super::FileId;
+    use super::{alias_reparse_tag, FileId};
+
+    #[test]
+    fn non_alias_cloud_placeholder_is_not_a_path_redirect() {
+        assert!(!alias_reparse_tag(None));
+        assert!(!alias_reparse_tag(Some(0x9000_001a)));
+        assert!(alias_reparse_tag(Some(0xa000_000c))); // symlink
+        assert!(alias_reparse_tag(Some(0xa000_0003))); // mount point
+        assert!(alias_reparse_tag(Some(0)));
+    }
 
     #[test]
     fn missing_volume_or_file_id_is_not_an_alias_identity() {

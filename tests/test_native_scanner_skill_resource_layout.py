@@ -88,6 +88,7 @@ def test_native_probe_failure_is_partial_without_legacy(tmp_path: Path, monkeypa
     [
         ("current", True),
         ("current_missing", None),
+        ("invalid_version", None),
         ("prior", False),
         ("prior_invalid", None),
         ("override_mismatch", None),
@@ -107,6 +108,8 @@ def test_layout_runtime_selection_requires_witnessed_prior(tmp_path, monkeypatch
         rule_digest="b" * 64,
         features=(layout._FEATURE,) if case == "current" else (),
     )
+    if case == "invalid_version":
+        caps.runtime_version = "unknown-runtime"
     status = SimpleNamespace(
         available=True, compatible=True, identity=identity, capabilities=caps, mode="force", manifest=None
     )
