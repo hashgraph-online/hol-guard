@@ -41,7 +41,7 @@ fn retry_outage(within: bool, unavailable: bool) -> bool {
 
 // A host step can retry a missing response. A receipt requires an explicit
 // outage and enough time left inside its original deadline.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) fn receipt_retry(
     response: Option<&Map<String, Value>>,
     elapsed: Duration,
@@ -175,6 +175,22 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
             "message": REFUSAL,
         }),
     }
+}
+
+/// The call in the snapshot at `path`, read once and removed, for the sink
+/// that started in `launch_directory`.
+#[cfg(windows)]
+pub(crate) fn claim(
+    path: &Path,
+    sha256: &str,
+    launch_directory: &Path,
+) -> Option<Map<String, Value>> {
+    let input = json!({
+        "path": path.to_str()?,
+        "sha256": sha256,
+        "workspace": launch_directory.to_str()?,
+    });
+    read(&input, Some(launch_directory))
 }
 
 fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {

@@ -130,6 +130,8 @@ fn rewrite(inputs: &ContainmentRewriteInputsV1, native: Option<NativeSink>) -> O
         "reason_code": inputs.reason_code,
         "required_execution_profile": inputs.required_execution_profile,
         "observe_mode": inputs.observe_mode,
+        "reason": inputs.reason,
+        "command_binding_digest": inputs.command_binding_digest,
     });
     let session = inputs.session_id.as_str();
     let _view = session_view(

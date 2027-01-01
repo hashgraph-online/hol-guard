@@ -79,8 +79,9 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "secret_store_platform",
                     "browser_secret",
                 ),
-                # Workspace box: one copy for the whole list, one copy-back, undo.
-                ("windows_box", "--nocapture"),
+                # Workspace box: one copy for the whole list, one copy-back, undo,
+                # and the runtime's own launch of it.
+                ("windows_box", "contained_workspace_sink", "--nocapture"),
                 # A per-user Python started from a private copy.
                 ("windows_readonly::python", "--nocapture"),
                 # A hook program that is missing, damaged or stopped still stops the call.

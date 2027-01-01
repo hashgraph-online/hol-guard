@@ -138,6 +138,18 @@ fn a_sink_routed_call_comes_back_as_the_routed_allow() {
     discard(Path::new(argument_after(&argv, "--request-file")));
 }
 
+/// A sink that, like the Windows one, reads the whole receipt.
+fn bound_sink(
+    answer: &Value,
+    call: &Map<String, Value>,
+    workspace: &str,
+    home: &str,
+) -> Option<String> {
+    assert_eq!(answer["reason"], "protected");
+    assert_eq!(answer["command_binding_digest"], "sha256:fixture");
+    runtime_sink(answer, call, workspace, home)
+}
+
 #[test]
 fn a_call_the_runtime_reproduces_runs_its_own_sink() {
     let workspace = tempfile::tempdir().expect("workspace");
@@ -152,7 +164,7 @@ fn a_call_the_runtime_reproduces_runs_its_own_sink() {
         &sandbox_required(),
         false,
         &mut response,
-        runtime_sink,
+        bound_sink,
     );
 
     assert_eq!(answer, Some(ROUTED));
