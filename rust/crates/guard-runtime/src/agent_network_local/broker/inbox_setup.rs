@@ -7,7 +7,7 @@ mod project_brief;
 mod questions;
 pub(crate) use questions::Endpoint;
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckConnection {},
@@ -22,22 +22,24 @@ enum Step {
     },
     AskTeammate {
         handle: String,
+        project: String,
         request_id: String,
         conversation: String,
         text: String,
     },
     CheckTeammate {
         handle: String,
+        project: String,
         request_id: String,
         conversation: String,
-        #[serde(default)]
-        wait: bool,
     },
     PendingTeammateQuestions {
+        project: String,
         conversation: String,
     },
     FinishTeammateQuestion {
         handle: String,
+        project: String,
         request_id: String,
         conversation: String,
     },
@@ -143,21 +145,6 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
         Step::CheckConnection {} => Err(invalid()),
-        action @ Step::CheckTeammate { wait: true, .. } => {
-            // Keep the originating chat open for a quick answer. No journal
-            // lock is held while waiting. Slow replies remain resumable.
-            let start = std::time::Instant::now();
-            let mut result = questions::teammates::process(home, &owner, action.clone())?;
-            for delay in [3, 6, 12] {
-                if result["state"] != "waiting" || start.elapsed().as_secs() + delay > 30 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_secs(delay));
-                gate(home)?;
-                result = questions::teammates::process(home, &owner, action.clone())?;
-            }
-            Ok(result)
-        }
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }
         | Step::SetTeammateNote { .. }

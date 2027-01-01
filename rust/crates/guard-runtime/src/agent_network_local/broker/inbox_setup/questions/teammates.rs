@@ -162,20 +162,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         return Err(changed());
     }
     let group = mls_lifecycle::restore_group(&state, &endpoint.network)?;
-    let origin = match &action {
-        Step::AskTeammate { conversation, .. }
-        | Step::PendingTeammateQuestions { conversation }
-        | Step::FinishTeammateQuestion { conversation, .. }
-        | Step::CheckTeammate { conversation, .. } => {
-            if !is_uuid(conversation) {
-                return Err(changed());
-            }
-            Some(hex::encode(Sha256::digest(
-                json!(["return-v1", grant.grant_id, endpoint.network, conversation]).to_string(),
-            )))
-        }
-        _ => None,
-    };
+    let origin = dispatch::return_route(&action, &grant, endpoint)?;
     let mut peers = Vec::new();
     for proposal in &state.context_proposals {
         let (Some(source), Some(receipt)) = (&proposal.verified_source, &proposal.relay_receipt)
@@ -213,7 +200,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             || !is_uuid(&peer.link)
             || !(peer.can_ask || peer.can_receive)
             || !profiles::valid_name(&json!(peer.name))
-            || !profiles::valid_name(&json!(peer.project))
+            || !delivery::is_digest(&peer.project)
             || peer.key_id == state.device_key_id
             || peer.key_id == endpoint.peer
             || peer.address == endpoint.address
@@ -317,10 +304,14 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             }
             Step::AskTeammate {
                 handle: target,
+                project,
                 request_id,
                 text,
                 ..
             } if target == handle && peer.can_ask => {
+                if project != &peer.project {
+                    return Err((409, json!({"error":"peer_project_changed"})));
+                }
                 drop(lock);
                 return route.send(request_id, text, expiry, origin);
             }
@@ -333,8 +324,10 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         && e.packet.epoch == epoch
                         && not_expired(&e.packet.expires_at)
                     {
-                        peers
-                            .push(json!({"handle":handle,"name":peer.name,"request_id":e.request}));
+                        peers.push(json!({
+                            "handle":handle, "name":peer.name, "request_id":e.request,
+                            "project":peer.project
+                        }));
                     }
                 }
             }
@@ -469,6 +462,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         }
                         return Ok(json!({
                           "state":"peer_question", "question_id":id, "question":question,
+                          "project":peer.project,
                           "expires_at":expiry, "approved_note":note.map(|(text, _)| text)
                         }));
                     }

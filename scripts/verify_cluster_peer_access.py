@@ -11,7 +11,7 @@ from uuid import uuid4
 
 def verify(runtime: Path) -> None:
     peer = {"handle": str(uuid4())}
-    chat = {"conversation": str(uuid4())}
+    chat = {"conversation": str(uuid4()), "project": uuid4().hex + uuid4().hex}
     request = {**peer, **chat, "request_id": str(uuid4())}
     actions = {
         "list_teammates": {},

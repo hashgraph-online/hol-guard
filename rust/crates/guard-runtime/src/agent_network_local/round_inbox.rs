@@ -135,11 +135,15 @@ pub(crate) fn introductions(
     }
     let uuid = || delivery::message_uuid(&mut crate::encrypted_secret_store::random_bytes(16));
     let link = uuid();
-    // Keep local paths and scope IDs on the owner's machine.
-    let project = hex::encode(Sha256::digest(json!([network, scope, link]).to_string()));
     let expiry = (chrono::Utc::now() + chrono::Duration::hours(1))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let seal = |target: &Route, other: &Route| {
+        // One inbox can recognize its teammates on the same project even
+        // across separate introductions. Other inboxes get unrelated tags.
+        // Neither a path nor the owner's random scope ID leaves this device.
+        let project = hex::encode(Sha256::digest(
+            json!(["peer-project-v1", network, epoch, scope, target.key_id]).to_string(),
+        ));
         let description = json!({
             "link":link, "name":other.local_label, "project":project, "isolated_chat":isolated_chat,
             "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true

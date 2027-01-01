@@ -84,7 +84,7 @@ export function useTeamInboxes(
           </label>}
         {!fresh && <p role="status">Use a fresh local session or deselect the open chat to continue.</p>}
         {pair.length === 2 && <PeerPermission key={pairKey} pairKey={pairKey}
-          network={network} epoch={epoch} scope={setup?.loaded ? sending?.scope_id : undefined} routes={pair} />}
+          network={network} epoch={epoch} project={setup?.loaded ? sending : undefined} routes={pair} />}
         <p>For a request sent from Guard, keep Guard running for up to an hour. Each agent sees earlier replies when it checks in.</p>
       </>}
     </div>

@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-pSzgFamM.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-B5jFuShD.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-D5J7eZUQ.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-DpAaqvDt.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, O as submitAgentNetworkHookEffect, L as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-B5jFuShD.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DpAaqvDt.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-fYkcli2d.js";
 import { R as ReleaseNotes } from "./release-notes-Bhj9tuyb.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
@@ -581,7 +581,8 @@ function currentAttempt(key) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
   return attempts.get(key);
 }
-function PeerPermission({ network, epoch, scope, routes, pairKey }) {
+function PeerPermission({ network, epoch, project, routes, pairKey }) {
+  const scope = project?.scope_id;
   const [gate, setGate] = reactExports.useState();
   const [pending, setPending] = reactExports.useState(() => currentAttempt(pairKey)?.permission);
   const [isolated, setIsolated] = reactExports.useState(() => currentAttempt(pairKey)?.isolated ?? false);
@@ -628,6 +629,7 @@ function PeerPermission({ network, epoch, scope, routes, pairKey }) {
           }
         }
         if (!active.current) return;
+        attempt.started = true;
         const result = await ask("workspace-grant", {
           action: "connect_cluster_peers",
           request_id: attempt.id,
@@ -669,6 +671,7 @@ function PeerPermission({ network, epoch, scope, routes, pairKey }) {
       setError(permission ? "Guard couldn’t confirm both deliveries. Retry to check the same permissions." : "Guard couldn’t confirm permission. Check the project and both agents, then try again.");
     } finally {
       attempt.busy = false;
+      if (!attempt.started && attempts.get(pairKey) === attempt) attempts.delete(pairKey);
       setBusy(false);
     }
   }
@@ -710,19 +713,18 @@ function PeerPermission({ network, epoch, scope, routes, pairKey }) {
       scope && epoch == null && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Waiting for Guard to verify both memberships." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy || !!gate || !scope || epoch == null, onClick: () => void connect(), children: label })
     ] }),
-    gate && /* @__PURE__ */ jsxRuntimeExports.jsx(
+    gate && project && /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsSaveProofModal,
       {
         open: true,
         mode: "verify-save",
         gate,
         title: "Allow direct questions",
-        detail,
+        detail: detail + " This permission applies to " + project.workspace + " on this device.",
         confirmLabel: "Allow for one hour",
         pending: busy,
         error: error || null,
         onCancel: () => {
-          if (!pending && !error) attempts.delete(pairKey);
           setGate(void 0);
           setError("");
         },
@@ -731,7 +733,7 @@ function PeerPermission({ network, epoch, scope, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-pSzgFamM.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D5J7eZUQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -825,7 +827,7 @@ function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgent
           pairKey,
           network,
           epoch,
-          scope: setup?.loaded ? sending?.scope_id : void 0,
+          project: setup?.loaded ? sending : void 0,
           routes: pair
         },
         pairKey
@@ -962,7 +964,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-pSzgFamM.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D5J7eZUQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

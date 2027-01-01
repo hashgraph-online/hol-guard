@@ -1,6 +1,51 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
+// A single provider conversation can span several projects. Match both
+// before listing, reading or retiring a pending request on that endpoint.
+pub(super) fn return_route(
+    action: &Step,
+    grant: &PairedGrant,
+    endpoint: &Endpoint,
+) -> Result<Option<String>, (u16, Value)> {
+    Ok(match action {
+        Step::AskTeammate {
+            conversation,
+            project,
+            ..
+        }
+        | Step::PendingTeammateQuestions {
+            conversation,
+            project,
+        }
+        | Step::FinishTeammateQuestion {
+            conversation,
+            project,
+            ..
+        }
+        | Step::CheckTeammate {
+            conversation,
+            project,
+            ..
+        } => {
+            if !is_uuid(conversation) || !delivery::is_digest(project) {
+                return Err(changed());
+            }
+            Some(hex::encode(Sha256::digest(
+                json!([
+                    "return-v2",
+                    grant.grant_id,
+                    endpoint.network,
+                    project,
+                    conversation
+                ])
+                .to_string(),
+            )))
+        }
+        _ => None,
+    })
+}
+
 // Return only known values and a parsed timestamp, never the peer's raw text.
 pub(super) fn progress_reply(text: &str) -> Option<(&str, Option<String>)> {
     if status_value(text) {

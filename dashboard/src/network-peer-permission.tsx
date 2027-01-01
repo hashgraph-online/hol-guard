@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
-import { requestContextWorkspace, type ContextProof } from "./context-assistance/workspaces-api";
+import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { AgentNetworkContextApprovalStaleError, fetchSettings, submitAgentNetworkHookEffect, type AgentNetworkContextApproval } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -15,18 +15,19 @@ type Permission = {
 };
 
 // Keep a single attempt across view switches. Never retain the approval proof.
-type Attempt = { id: string; isolated: boolean; permission?: Permission; until: number; busy?: boolean };
+type Attempt = { id: string; isolated: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
 const attempts = new Map<string, Attempt>();
 function currentAttempt(key: string) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
   return attempts.get(key);
 }
 
-export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
+export function PeerPermission({ network, epoch, project, routes, pairKey }: {
   pairKey: string;
-  network: string; epoch?: number | null; scope?: string;
+  network: string; epoch?: number | null; project?: ContextWorkspaceScope;
   routes: { key_id: string; uaid: string; local_label: string }[];
 }) {
+  const scope = project?.scope_id;
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
   const [isolated, setIsolated] = useState(() => currentAttempt(pairKey)?.isolated ?? false);
@@ -65,6 +66,7 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
           if (config?.enabled) { setGate(config); return; }
         }
         if (!active.current) return;
+        attempt.started = true;
         const result = await requestContextWorkspace("workspace-grant", {
           action: "connect_cluster_peers", request_id: attempt.id, isolated_chat: attempt.isolated, scope_id: scope, network_id: network, epoch, routes,
         }, proof);
@@ -103,7 +105,12 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
       if (failure instanceof ContextAssistanceApiError) { setError(failure.message); return; }
       setError(permission ? "Guard couldn’t confirm both deliveries. Retry to check the same permissions."
         : "Guard couldn’t confirm permission. Check the project and both agents, then try again.");
-    } finally { attempt.busy = false; setBusy(false); }
+    } finally {
+      attempt.busy = false;
+      // Keep the request id only when the server may have received it.
+      if (!attempt.started && attempts.get(pairKey) === attempt) attempts.delete(pairKey);
+      setBusy(false);
+    }
   }
 
   let label = "Allow for one hour";
@@ -131,8 +138,8 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
         {label}
       </ActionButton>
     </div>
-    {gate && <SettingsSaveProofModal open mode="verify-save" gate={gate}
-      title="Allow direct questions" detail={detail} confirmLabel="Allow for one hour"
-      pending={busy} error={error || null} onCancel={() => { if (!pending && !error) attempts.delete(pairKey); setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
+    {gate && project && <SettingsSaveProofModal open mode="verify-save" gate={gate}
+      title="Allow direct questions" detail={detail + " This permission applies to " + project.workspace + " on this device."} confirmLabel="Allow for one hour"
+      pending={busy} error={error || null} onCancel={() => { setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
   </details>;
 }
