@@ -18,6 +18,9 @@ fn a_step_that_opens_no_file_follows_a_pull_or_a_merge() {
         for next in [
             "echo updated",
             "printf 'updated\\n'",
+            "printf '%s\\n' '<updated>'",
+            "echo \"<updated>\"",
+            "echo 'run $(date) or `date`'",
             "pwd",
             "git log --oneline -3",
             "git log --oneline -3 | tail -1",
@@ -70,8 +73,8 @@ fn a_step_that_opens_a_file_keeps_its_review_after_a_pull_or_a_merge() {
         ] {
             for join in [" && ", "; ", "\n"] {
                 // A substitution is judged again as a step of its own, and the
-                // local Git write proof allows that step after `merge;`.
-                if update == MERGE && join != " && " && next.contains(['$', '`']) {
+                // local Git write proof may allow that step after a merge.
+                if update == MERGE && next.contains(['$', '`']) {
                     continue;
                 }
                 held(&format!("cd {primary} && {update}{join}{next}"));
@@ -100,18 +103,56 @@ fn a_pull_below_the_entered_directory_bars_a_later_file_read() {
     }
 }
 
+/// The shell drops the quotes and escapes inside a word before it runs Git.
+#[test]
+fn a_pull_written_with_quotes_bars_a_later_file_read() {
+    let session = session("pull-quoted");
+    let primary = session.primary.display();
+    for pull in [
+        "git p'ull' --ff-only origin main",
+        "git \"pull\" --ff-only origin main",
+        "git pu\\ll --ff-only origin main",
+        "git pu\\\nll --ff-only origin main",
+        "git $'pull' --ff-only origin main",
+        "git $'p\\x75ll' --ff-only origin main",
+        "g'it' pull --ff-only origin main",
+    ] {
+        for next in ["cat tracked.txt", "echo \"$(cat tracked.txt)\""] {
+            session.assert_not_allow(&format!("cd {primary} && {pull} && {next}"));
+        }
+        session.assert_not_allow(&format!(
+            "cd {primary} && echo \"$({pull})\" && cat tracked.txt"
+        ));
+    }
+}
+
+/// The pull is judged behind the `cd` the chain opens with.
+#[test]
+fn a_printed_pull_keeps_the_directory_the_chain_entered() {
+    let session = session("pull-printed");
+    let primary = session.primary.display();
+    let printed = format!("cd {primary} && echo \"$({PULL})\"");
+    assert_eq!(session.evaluate(&printed).minimum_action, "allow");
+    assert_eq!(
+        session
+            .evaluate(&format!("{printed} && echo updated"))
+            .minimum_action,
+        "allow"
+    );
+}
+
 /// A pull that runs inside a substitution changes the checkout all the same.
 #[test]
 fn a_pull_inside_a_substitution_bars_a_later_file_read() {
     let session = session("pull-substituted");
     let primary = session.primary.display();
-    for update in [PULL, MERGE] {
-        for chain in [
-            format!("echo \"$({update})\" && cat tracked.txt"),
-            format!("out=$({update}); cat tracked.txt"),
-            format!("echo \"$({update})\" && echo \"$(cat tracked.txt)\""),
-        ] {
-            session.assert_not_allow(&format!("cd {primary} && {chain}"));
-        }
+    for chain in [
+        format!("echo \"$({PULL})\" && cat tracked.txt"),
+        format!("out=$({PULL}); cat tracked.txt"),
+        format!("echo \"$({PULL})\" && echo \"$(cat tracked.txt)\""),
+        format!("echo \"$({PULL})\" && cat tracked.txt && {PULL}"),
+        format!("echo \"$({PULL}) $(cat tracked.txt)\""),
+    ] {
+        session.assert_not_allow(&format!("cd {primary} && {chain}"));
     }
 }

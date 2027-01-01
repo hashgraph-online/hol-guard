@@ -129,7 +129,30 @@ pub(super) fn opens_no_file(segment: &CommandSegmentV1) -> bool {
 }
 
 /// Whether the shell may open a file for a step that names none itself:
-/// `echo "$(cat notes)"` prints the file, and `tail -1 < notes` reads it.
+/// `echo "$(cat notes)"` prints the file, and `tail -1 < notes` reads it. In
+/// single quotes both are text, and a `<` is text in double quotes too.
 pub(super) fn opens_a_file_in_the_shell(segment: &CommandSegmentV1) -> bool {
-    segment.text.contains(['`', '<']) || segment.text.contains("$(")
+    let mut characters = segment.text.chars().peekable();
+    let (mut single, mut double) = (false, false);
+    while let Some(c) = characters.next() {
+        match c {
+            '\'' if single => single = false,
+            _ if single => {}
+            '\\' => {
+                characters.next();
+            }
+            '\'' if !double => single = true,
+            '"' => double = !double,
+            '`' => return true,
+            '<' if !double => return true,
+            // `$'...'` has escapes of its own, which this walk does not read.
+            '$' if characters.peek() == Some(&'(')
+                || (!double && characters.peek() == Some(&'\'')) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    single || double
 }
