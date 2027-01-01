@@ -31,7 +31,7 @@ mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v29";
+pub(crate) const FEATURE: &str = "worker-delivery-v30";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -122,9 +122,32 @@ impl<R: BufRead, W: Write> Session<R, W> {
             self.receipt()?;
         }
         if has("post") {
-            self.call(
-                json!({"op":"post","receipt_recorded":self.receipt_recorded||has("hold_receipt")}),
-            )?;
+            let receipt_recorded = self.receipt_recorded || has("hold_receipt");
+            let activity_recorded = edge["activity_recorded"] == true;
+            let discovered = edge["post_tool_discovery_recorded"] == true;
+            let writers = crate::hook_direct_evidence::worker_post(
+                flag("accepted")? && !receipt_recorded,
+                !activity_recorded,
+                discovered,
+            );
+            // A negotiated frame is sent even when both records already exist.
+            // Only an explicit missing writer permits a split. Never retry a write.
+            let reply = self.call(json!({
+                "op":"post","receipt_recorded":receipt_recorded,
+                "activity_recorded":activity_recorded,"discovery_recorded":discovered,
+                "write":!writers.is_empty()
+            }))?;
+            if reply["submitted"] == false {
+                for writer in writers.iter().skip(1) {
+                    match *writer {
+                        "receipt" => self.receipt()?,
+                        "activity" => {
+                            self.call(json!({"op":"post_activity","event":event}))?;
+                        }
+                        _ => return Err(INVALID.into()),
+                    }
+                }
+            }
         }
         let mut answer = edge["harness_response"].clone();
         let mut reviewed = false;

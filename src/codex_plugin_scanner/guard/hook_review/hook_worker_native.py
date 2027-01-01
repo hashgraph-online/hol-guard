@@ -270,15 +270,19 @@ class HookWorkerNativeMixin:
             if op == "post":
                 if post_tool_evidence is not None:
                     post_tool_evidence.activity_submitted = True
-                submit_post_tool_edge(
+                submitted = submit_post_tool_edge(
                     self,
                     harness=native_harness,
                     payload=payload,
                     receipt=accepted_receipt,
                     receipt_recorded=request["receipt_recorded"],
-                    activity_recorded=accepted_edge.get("activity_recorded") is True,
-                    discovery_recorded=accepted_edge.get("post_tool_discovery_recorded") is True,
+                    activity_recorded=request["activity_recorded"],
+                    discovery_recorded=request["discovery_recorded"],
+                    write=request["write"],
                 )
+                return {"ok": True, "submitted": submitted}
+            if op == "post_activity":
+                self._record_post_tool_activity(harness=native_harness, event=request["event"], payload=payload)
             elif op == "receipt":
                 submit_edge_receipt(self, accepted_receipt, recorded=False)
             elif op == "activity":

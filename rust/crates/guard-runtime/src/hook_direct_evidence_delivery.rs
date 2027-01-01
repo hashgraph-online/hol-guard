@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 #[path = "hook_evidence_writer_routes.rs"]
 mod routes;
+pub(crate) use routes::worker_post;
 
 /// Select the lease family before filtering unsupported fields. A Unix
 /// publication must never become a Windows nonce on resident downgrade.

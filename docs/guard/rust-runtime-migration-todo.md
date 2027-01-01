@@ -78,6 +78,8 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 
 - [x] The rebuilt Rust driver now evaluates the raw legacy destination probe for the CLI and the worker. With the current resident, all five Pi and OMP names withheld content on invalid configuration and recovered after restoration. The 3.62.0 resident could not verify the destination and the driver withheld content throughout. These checks used the source build after the wheel check above.
 
+- [x] The Rust dispatcher decides claim eligibility even when the daemon supplies the route. The Rust worker selects separate post-tool writes only after the host reports a missing combined writer. On macOS arm64, both writer paths preserved the original decision for a matching command and stored one unpaired observation without a decision when there was no matching start. Short invalid call identifiers produced no rows. The live daemon bridge also returned the expected post-tool response.
+
 ### Python removal
 
 - [ ] Finish the worker, launcher, evidence and control-plane migration together. The local inventory counts all tracked Guard Python paths containing `hook`, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.

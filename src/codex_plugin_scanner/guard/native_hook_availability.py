@@ -243,18 +243,8 @@ def native_worker_dispatch(
     values: list[str] | None = None,
 ) -> dict[str, Any]:
     """Project the call in Rust without forwarding tool input, environment or results."""
-    # The daemon already selected a route. Read its packaged delivery row
-    # without adding a resident round trip to every pre- and post-tool call.
-    if event and route and (harness is not None or not values):
-        row = offline_availability()["worker_routes"].get(route)
-        if row and row["calls"][int(uncertain)] == "review":
-            return {
-                "harness": harness or default,
-                "event": event,
-                "route": route,
-                "call": "review",
-                "claim": claim and row["claim"] is True,
-            }
+    # A supplied route is input to the native dispatcher. Only it can
+    # decide whether a continuation can claim an approval.
     request = {key: payload[key] for key in offline_availability()["event_fields"] if key in payload}
     metadata: dict[str, object] = {
         "default": default,
