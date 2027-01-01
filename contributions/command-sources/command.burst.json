@@ -1100,7 +1100,7 @@
           "Burst patch safety override"
         ],
         "default_mode": "review",
-        "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst changes nothing, but the override stays under review.",
+        "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. A later `--force=false` doesn't clear an earlier `--force`. With `--check` burst changes nothing, but the override stays under review.",
         "family": null,
         "matcher": {
           "config": {},
@@ -1114,11 +1114,124 @@
                 "fail_secure_unknown_options": false,
                 "forbidden_flags": [
                   "--force=on",
-                  "--force=yes",
+                  "--force=yes"
+                ],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force=t"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
                   "-force=0",
+                  "-force=f",
                   "-force=false",
                   "-force=no",
-                  "-force=off"
+                  "-force=off",
+                  "-force=on",
+                  "-force=yes"
+                ],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--force=0",
+                  "--force=false",
+                  "--force=no",
+                  "--force=off",
+                  "-force=on",
+                  "-force=yes"
                 ],
                 "interspersed_flags": [
                   "--h",
@@ -1165,7 +1278,7 @@
                   "-repo"
                 ],
                 "required_flags": [
-                  "--force"
+                  "-force"
                 ],
                 "required_flags_in_all_arguments": true,
                 "required_option_values": [],
@@ -1228,7 +1341,1441 @@
                   "-repo"
                 ],
                 "required_flags": [
+                  "-force=t"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--allow-path"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-allow-path"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force=1"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
                   "--force=t"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force=true"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=1"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=T"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=TRUE"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=True"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=t"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "excluded_first_arguments": [
+                  "cancel",
+                  "collect",
+                  "demo",
+                  "doctor",
+                  "down",
+                  "help",
+                  "init",
+                  "ls",
+                  "print",
+                  "prune",
+                  "reap",
+                  "run",
+                  "status",
+                  "ui",
+                  "up",
+                  "upgrade",
+                  "version",
+                  "watch",
+                  "wave"
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "minimum_operands": 1,
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force=true"
+                ]
+              },
+              "op": "operand-gated-flags.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    1
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    1
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    1
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    2
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    1
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    2
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    1
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    1
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    2
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    1
+                  ],
+                  [
+                    "-repo",
+                    1
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            },
+            {
+              "config": {
+                "command_arities": [
+                  [
+                    "--3way=true",
+                    0
+                  ],
+                  [
+                    "--check=true",
+                    0
+                  ],
+                  [
+                    "--config",
+                    1
+                  ],
+                  [
+                    "--force=true",
+                    0
+                  ],
+                  [
+                    "--json=true",
+                    0
+                  ],
+                  [
+                    "--repo",
+                    1
+                  ],
+                  [
+                    "-3way=true",
+                    0
+                  ],
+                  [
+                    "-check=true",
+                    0
+                  ],
+                  [
+                    "-config",
+                    1
+                  ],
+                  [
+                    "-force=true",
+                    0
+                  ],
+                  [
+                    "-json=true",
+                    0
+                  ],
+                  [
+                    "-repo",
+                    2
+                  ],
+                  [
+                    "apply",
+                    0
+                  ]
+                ],
+                "executables": [
+                  "burst"
+                ],
+                "forbidden_flags": [],
+                "ignore_forbidden_flags_after_delimiter": false,
+                "non_ascii_operands_are_data": true,
+                "options_with_values": [],
+                "required_delimiter_positions": [],
+                "target_commands": [
+                  "--force=true",
+                  "-force=true"
+                ]
+              },
+              "op": "command-sequence.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.burst.permission.apply-override",
+        "risk_classes": [
+          "local_write",
+          "policy_bypass"
+        ],
+        "rule_id": "command.burst.apply-override",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
+          "Open single paths with `--allow-path` only after you read that part of the patch."
+        ],
+        "severity": "critical",
+        "title": "Burst patch safety override"
+      },
+      {
+        "action_classes": [
+          "Burst patch safety override"
+        ],
+        "default_mode": "review",
+        "description": "Repeats the checks of `command.burst.apply-override` that never fail on unusual input. The other checks fail when a command has a program with a non-ASCII name, as in `./\u00fcber.sh && burst apply LEASE --force`. This rule keeps the evidence then, so a disabled permission still blocks the command.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--force=on",
+                  "--force=yes"
+                ],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "--force=t"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": [
+                  "apply"
+                ]
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": false,
+                "executables": [
+                  "burst"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "-force=0",
+                  "-force=f",
+                  "-force=false",
+                  "-force=no",
+                  "-force=off",
+                  "-force=on",
+                  "-force=yes"
+                ],
+                "interspersed_flags": [
+                  "--h",
+                  "--help"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allow-path",
+                  "--config",
+                  "--repo",
+                  "-allow-path",
+                  "-config",
+                  "-repo"
+                ],
+                "required_flags": [
+                  "-force"
                 ],
                 "required_flags_in_all_arguments": true,
                 "required_option_values": [],
@@ -1442,7 +2989,7 @@
           "local_write",
           "policy_bypass"
         ],
-        "rule_id": "command.burst.apply-override",
+        "rule_id": "command.burst.apply-override-direct",
         "rule_version": "1.0.0",
         "safe_variants": [],
         "safer_alternatives": [
@@ -1450,7 +2997,7 @@
           "Open single paths with `--allow-path` only after you read that part of the patch."
         ],
         "severity": "critical",
-        "title": "Burst patch safety override"
+        "title": "Burst patch safety override, direct checks"
       },
       {
         "action_classes": [
