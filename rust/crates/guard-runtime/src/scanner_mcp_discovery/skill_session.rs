@@ -9,7 +9,9 @@ pub struct SkillState {
     pub uri: Option<String>,
     pub request_id: Option<i64>,
     reads: BTreeMap<i64, SkillFile>,
-    frontmatter: Option<Value>,
+    // Keep the native lexical JSON as an opaque string across host receipts.
+    // The host must not round fractions or add nesting around this value.
+    frontmatter: Option<String>,
     status: String,
 }
 impl SkillState {
@@ -65,7 +67,10 @@ impl SkillState {
             self.status = "over-budget".into();
             return vec![];
         }
-        self.frontmatter = Some(skill["frontmatter"].clone());
+        let Ok(frontmatter) = serde_json::to_string(&skill["frontmatter"]) else {
+            return vec![];
+        };
+        self.frontmatter = Some(frontmatter);
         let mut output = Vec::new();
         for item in items {
             let file = SkillFile {
@@ -111,6 +116,11 @@ impl SkillState {
                 .try_fold(0u64, |n, f| n.checked_add(f.size))
                 .is_some_and(|sum| sum <= 65536)
             && self.uri.as_ref().is_none_or(|u| u.len() <= 256 * 1024)
+            && self.reads.is_empty() == self.frontmatter.is_none()
+            && self.frontmatter.as_ref().is_none_or(|raw| {
+                raw.len() <= 2 * 1024 * 1024
+                    && serde_json::from_str::<Value>(raw).is_ok_and(|v| v.is_object())
+            })
             && self
                 .request_id
                 .is_none_or(|id| id >= 5 && id < next && self.uri.is_some())
@@ -140,7 +150,7 @@ impl SkillState {
         }
         Some((
             file.matching_bytes(replies.get(id)?)?,
-            self.frontmatter.clone()?,
+            serde_json::from_str(self.frontmatter.as_deref()?).ok()?,
         ))
     }
     pub fn verified_files(&self) -> Vec<(String, String, u64)> {
@@ -173,6 +183,9 @@ impl SkillState {
                 if !same_metadata(&entry["frontmatter"], &selected["frontmatter"]) {
                     return false;
                 }
+                // Historical catalog entries can advertise dynamic resources
+                // while a direct selected lookup supplies a static manifest.
+                // The established contract compares the first matching URI.
                 if entry["resources"] == "dynamic" {
                     return true;
                 }
@@ -227,7 +240,11 @@ impl SkillState {
                 let Some(parsed) = parse_primary(&data) else {
                     return "primary-unverified";
                 };
-                if self.frontmatter.as_ref() != Some(&parsed) {
+                let expected = self
+                    .frontmatter
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+                if !expected.is_some_and(|expected| same_metadata(&parsed, &expected)) {
                     return "mismatch";
                 }
             }
@@ -246,20 +263,40 @@ fn same_metadata(actual: &Value, expected: &Value) -> bool {
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same_metadata(x, y))
         }
-        (Value::Number(a), Value::Number(b)) => {
-            let (a, b) = (a.to_string(), b.to_string());
-            let integer = |s: &str| !s.contains(['.', 'e', 'E']);
-            if integer(&a) != integer(&b) {
-                return false;
-            }
-            if integer(&a) {
-                return a == b;
-            }
-            // This requires exact distinction between rounded Python float
-            // subclasses and ordinary floats; preserve conservative equality
-            // until the full typed metadata differential is implemented.
-            a == b
-        }
+        (Value::Number(a), Value::Number(b)) => super::contracts::same_number(a, b),
         _ => actual == expected,
     }
+}
+
+#[test]
+fn metadata_comparison_matches_python_number_types_and_values() {
+    let value = |raw: &str| serde_json::from_str::<Value>(raw).unwrap();
+    assert!(same_metadata(&value("1.0"), &value("1.00")));
+    assert!(same_metadata(&value("1e0"), &value("1.0")));
+    assert!(!same_metadata(&value("1"), &value("1.0")));
+    assert!(!same_metadata(
+        &value("1.00000000000000000001"),
+        &value("1.0")
+    ));
+    assert!(same_metadata(
+        &value("1.00000000000000000001"),
+        &value("1.00000000000000000002")
+    ));
+    assert!(same_metadata(&value("-0.0"), &value("0.0")));
+}
+
+#[test]
+fn selected_frontmatter_roundtrips_as_exact_opaque_json() {
+    let original =
+        r#"{"name":"example","description":"Synthetic","fraction":1.00000000000000000001}"#;
+    let mut state = SkillState::new(Some("test://synthetic/example/SKILL.md".into()));
+    state.frontmatter = Some(original.into());
+    let roundtrip: SkillState =
+        serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+    assert_eq!(roundtrip.frontmatter.as_deref(), Some(original));
+    let expected: Value = serde_json::from_str(roundtrip.frontmatter.as_deref().unwrap()).unwrap();
+    let ordinary: Value =
+        serde_json::from_str(r#"{"name":"example","description":"Synthetic","fraction":1.0}"#)
+            .unwrap();
+    assert!(!same_metadata(&expected, &ordinary));
 }

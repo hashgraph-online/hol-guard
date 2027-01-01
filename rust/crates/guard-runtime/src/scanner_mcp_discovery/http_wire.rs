@@ -1,8 +1,8 @@
 //! Bound passive HTTP exchange receipts. It does not open a network connection.
+use super::sha;
 use super::{append_response, complete_http, inspect_reply, DiscoveryPages, Value};
 use base64::Engine;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 const SCHEMA: &str = "guard.scanner-mcp-discovery-http.v1";
 const CAP: usize = 256 * 1024;
@@ -10,7 +10,8 @@ const CAP: usize = 256 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
-    HttpExchange {
+    #[serde(rename = "http_exchange")]
+    Exchange {
         schema: String,
         version: String,
         request_id: i64,
@@ -18,14 +19,16 @@ enum Request {
         body_base64: String,
         transcript_base64: String,
     },
-    HttpPrepare {
+    #[serde(rename = "http_prepare")]
+    Prepare {
         schema: String,
         version: String,
         state: Value,
         transcript_base64: String,
         advertised: BTreeSet<String>,
     },
-    HttpFinish {
+    #[serde(rename = "http_finish")]
+    Finish {
         schema: String,
         version: String,
         state: Value,
@@ -34,9 +37,6 @@ enum Request {
         evidence_sha256: String,
         analyzer: Option<String>,
     },
-}
-fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 fn decode(text: &str) -> Option<Vec<u8>> {
     if text.len() > CAP.div_ceil(3) * 4 {
@@ -80,7 +80,7 @@ pub(crate) fn http_answer(input: &[u8]) -> Option<Value> {
     }
     let request: Request = serde_json::from_slice(input).ok()?;
     let body = match request {
-        Request::HttpExchange {
+        Request::Exchange {
             schema,
             version,
             request_id,
@@ -112,7 +112,7 @@ pub(crate) fn http_answer(input: &[u8]) -> Option<Value> {
             }
             serde_json::json!({"operation":"http_exchange","advertised":fields,"transcript_base64":base64::engine::general_purpose::STANDARD.encode(&transcript)})
         }
-        Request::HttpPrepare {
+        Request::Prepare {
             schema,
             version,
             state,
@@ -125,7 +125,7 @@ pub(crate) fn http_answer(input: &[u8]) -> Option<Value> {
             let (digest, _, tools) = prepare(&version, state, &transcript_base64, &advertised)?;
             serde_json::json!({"operation":"http_prepare","evidence_sha256":digest,"tools_json":tools})
         }
-        Request::HttpFinish {
+        Request::Finish {
             schema,
             version,
             state,

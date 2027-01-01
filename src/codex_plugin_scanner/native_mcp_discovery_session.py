@@ -6,6 +6,9 @@ import base64
 import hashlib
 import json
 from collections.abc import Callable
+from functools import partial
+
+from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
 
 from .mcp_skill_integrity import _skill_path, _skill_resource_address
 from .mcp_stdio_capabilities import SESSION_VERSIONS
@@ -29,13 +32,7 @@ ALLOWED_METHODS = frozenset(
 )
 
 
-def unique(pairs):
-    result = {}
-    for k, v in pairs:
-        if k in result:
-            raise ValueError("Duplicate native response field")
-        result[k] = v
-    return result
+unique = partial(unique_json_object, duplicate_error="Duplicate native response field")
 
 
 def reject_constant(_):
@@ -266,6 +263,14 @@ class NativeDiscoveryExchange:
             or not isinstance(skill.get("reads"), dict)
         ):
             raise ValueError("Native skill request binding mismatch")
+        frontmatter = skill.get("frontmatter")
+        previous_frontmatter = None if self.state is None else self.state["page"]["skill"].get("frontmatter")
+        if (
+            (frontmatter is not None and (not isinstance(frontmatter, str) or len(frontmatter) > MAX_WIRE))
+            or (previous_frontmatter is not None and frontmatter != previous_frontmatter)
+            or (bool(skill_reads) != (frontmatter is not None))
+        ):
+            raise ValueError("Native skill metadata binding mismatch")
         native_reads = skill["reads"]
         if set(native_reads) != {str(identifier) for identifier in skill_reads}:
             raise ValueError("Native skill read binding mismatch")

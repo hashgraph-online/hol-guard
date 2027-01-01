@@ -282,6 +282,7 @@ impl DiscoveryPages {
         let replies = responses(&messages);
         self.early
             .extend(replies.keys().filter(|id| !self.sent.contains(id)));
+        let previously_issued_pings = self.pings.clone();
         let mut outgoing = if session {
             self.legacy_pings(&messages)
         } else {
@@ -297,6 +298,9 @@ impl DiscoveryPages {
         };
         if session {
             if !valid_legacy(result) {
+                // A rejected handshake emits no new replies, so its state
+                // must not claim that those ping responses were sent.
+                self.pings = previously_issued_pings;
                 return (String::new(), true);
             }
             self.protocol = result["protocolVersion"].as_str().unwrap().to_owned();
@@ -439,8 +443,7 @@ impl DiscoveryPages {
                 .enumerate()
                 .map(|(i, id)| {
                     let result = list_result(replies.get(id)?, chain.field, &self.protocol)?;
-                    ((!result["nextCursor"].is_null()) == (i + 1 < chain.ids.len()))
-                        .then_some(result)
+                    (result["nextCursor"].is_null() != (i + 1 < chain.ids.len())).then_some(result)
                 })
                 .collect();
             let Some(pages) = pages else {

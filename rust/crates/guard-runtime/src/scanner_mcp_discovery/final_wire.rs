@@ -1,4 +1,5 @@
 //! Private bounded analyzer callbacks over exact native-selected evidence.
+use super::sha;
 use super::{
     contracts::callback_json,
     frames::valid_legacy,
@@ -8,14 +9,10 @@ use super::{
 };
 use base64::Engine;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 const SCHEMA: &str = "guard.scanner-mcp-discovery-final.v1";
 const MAX_CAPTURE: usize = 256 * 1024;
 const MAX_STDERR: usize = 8 * 1024 * 1024;
 const MAX_WIRE: usize = 2 * 1024 * 1024;
-fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CaptureState {
@@ -196,9 +193,7 @@ pub fn final_answer(input: &[u8]) -> Option<Value> {
             },
             |_| analyzer,
             |bytes| {
-                let Some((bound, expected)) = primary.as_ref() else {
-                    return None;
-                };
+                let (bound, expected) = primary.as_ref()?;
                 if bound != bytes {
                     return None;
                 }

@@ -13,7 +13,7 @@ from codex_plugin_scanner.version import __version__
 
 from .mcp_stdio_capabilities import SESSION_VERSIONS
 from .mcp_stdio_protocol import _mcp_probe_input, _mcp_responses_by_id, _parse_mcp_messages
-from .native_mcp_discovery_callbacks import analyzer_verdict
+from .native_mcp_discovery_callbacks import analyzer_verdict, valid_digest
 from .native_mcp_discovery_compat import PassiveHistory, deep_json
 from .native_mcp_discovery_session import NativeDiscoveryExchange
 from .native_mcp_discovery_transport import (
@@ -33,10 +33,6 @@ def _b64(data: bytes) -> str:
 
 def _reject_constant(_):
     raise ValueError("Invalid numeric value")
-
-
-def _digest(value: object) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
 def _fields(value: object) -> set[str]:
@@ -205,7 +201,7 @@ def discover_native(client, version: str, transport: PinnedDiscoveryTransport) -
         "advertised": sorted(advertised),
     }
     prepared = _request(call, "http_prepare", **evidence)
-    if set(prepared) != {"operation", "evidence_sha256", "tools_json"} or not _digest(prepared["evidence_sha256"]):
+    if set(prepared) != {"operation", "evidence_sha256", "tools_json"} or not valid_digest(prepared["evidence_sha256"]):
         raise DiscoveryUnavailableError("Invalid native analyzer evidence")
     verdict = analyzer_verdict(prepared["tools_json"])
     if verdict == "unavailable":

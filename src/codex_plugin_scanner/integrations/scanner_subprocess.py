@@ -129,7 +129,10 @@ def run_bounded_scanner_process(
     deny_network: bool = False,
     stdin_close_markers: Sequence[str] = (),
     stdin_exchange: Callable[[bytes], tuple[bytes, bool]] | None = None,
+    stdin_exchange_deadline: Callable[[float], None] | None = None,
 ) -> ScannerProcessResult:
+    if stdin_exchange_deadline is not None and stdin_exchange is None:
+        raise ValueError("Scanner exchange deadline requires a stdin exchange")
     command = _validated_scanner_argv(argv)
     if stdin_exchange is not None and (input_text is None or stdin_close_markers or os.name != "posix"):
         raise ValueError("Scanner stdin exchange requires initial input and a POSIX launcher")
@@ -162,6 +165,8 @@ def run_bounded_scanner_process(
             if process.stdin is not None:
                 try:
                     if input_text is not None and stdin_exchange is not None:
+                        if stdin_exchange_deadline is not None:
+                            stdin_exchange_deadline(deadline)
                         timed_out = _run_stdin_exchange(
                             process.stdin.fileno(),
                             input_text.encode("utf-8"),

@@ -34,6 +34,31 @@ fn exact_decimal(raw: &str) -> Option<ExactDecimal> {
         exponent,
     })
 }
+/// Python compares JSON number types before comparing their values.
+/// _RoundedFraction is a separate float subclass; its equality still uses the
+/// rounded floating point value, just as the historical _same_metadata does.
+pub(super) fn same_number(a: &serde_json::Number, b: &serde_json::Number) -> bool {
+    let a = a.to_string();
+    let b = b.to_string();
+    let integer = |raw: &str| !raw.contains(['.', 'e', 'E']);
+    if integer(&a) && integer(&b) {
+        return exact_decimal(&a) == exact_decimal(&b);
+    }
+    if integer(&a) || integer(&b) {
+        return false;
+    }
+    let kind = |raw: &str| -> Option<(bool, f64)> {
+        let rounded: f64 = raw.parse().ok()?;
+        if !rounded.is_finite() {
+            return None;
+        }
+        let exact = exact_decimal(raw)?;
+        let repr = exact_decimal(&guard_runtime_pyjson::float_repr(rounded))?;
+        Some((exact != repr, rounded))
+    };
+    kind(&a).zip(kind(&b)).is_some_and(|(a, b)| a == b)
+}
+
 type Correction = (usize, u8, String, i64);
 fn encode(
     value: &Value,
@@ -158,35 +183,6 @@ pub fn tool_inventory(tools: &[Value]) -> Option<(String, BTreeMap<String, usize
     }
     Some((format!("{:x}", hash.finalize()), counts))
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fmt::Write;
-    #[test]
-    fn exact_historical_contract_bytes() {
-        let rows: Vec<Value> = crate::scanner_mcp_discovery::test_oracle(include_bytes!(
-            "../../hol-mcp-contract-oracle.json.gz"
-        ));
-        let mut count = 0;
-        for row in rows {
-            let raw = format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}}",
-                row["raw"].as_str().unwrap()
-            );
-            let messages = super::super::parse_frames(raw.as_bytes(), false, false).unwrap();
-            let bytes = contract_bytes(&messages[0]["result"]).unwrap();
-            let mut actual = String::new();
-            for b in &bytes {
-                write!(&mut actual, "{b:02x}").unwrap();
-            }
-            assert_eq!(actual, row["bytes"], "{row}");
-            assert_eq!(format!("{:x}", Sha256::digest(bytes)), row["sha256"]);
-            count += 1;
-        }
-        assert_eq!(count, 68);
-    }
-}
-
 /// Reconstitute exact lexical numbers and Unicode codepoints for the host's
 /// existing JSON-schema / YAML validators. This is local callback evidence.
 pub fn callback_json(value: &Value) -> String {
@@ -221,4 +217,33 @@ pub fn callback_json(value: &Value) -> String {
     let mut out = String::new();
     write(value, &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write;
+    #[test]
+    fn exact_historical_contract_bytes() {
+        let rows: Vec<Value> = crate::scanner_mcp_discovery::test_oracle(include_bytes!(
+            "../../hol-mcp-contract-oracle.json.gz"
+        ));
+        let mut count = 0;
+        for row in rows {
+            let raw = format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}}",
+                row["raw"].as_str().unwrap()
+            );
+            let messages = super::super::parse_frames(raw.as_bytes(), false, false).unwrap();
+            let bytes = contract_bytes(&messages[0]["result"]).unwrap();
+            let mut actual = String::new();
+            for b in &bytes {
+                write!(&mut actual, "{b:02x}").unwrap();
+            }
+            assert_eq!(actual, row["bytes"], "{row}");
+            assert_eq!(format!("{:x}", Sha256::digest(bytes)), row["sha256"]);
+            count += 1;
+        }
+        assert_eq!(count, 68);
+    }
 }

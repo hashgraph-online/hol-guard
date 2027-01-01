@@ -7,12 +7,11 @@ from codex_plugin_scanner.mcp_stdio_protocol import (
     _mcp_probe_input,
     _mcp_request_metadata,
 )
-from codex_plugin_scanner.version import __version__
-
 from codex_plugin_scanner.native_mcp_discovery_session import (
     SCHEMA,
     NativeDiscoveryExchange,
 )
+from codex_plugin_scanner.version import __version__
 
 PROTOCOL = "2026-07-28"
 
@@ -22,6 +21,7 @@ class Reply:
         self.pending = []
         self.sent = [1]
         self.next = 2
+        self.skill = {"uri": None, "request_id": None, "reads": {}}
 
     def __call__(self, raw):
         req = json.loads(raw)
@@ -41,7 +41,7 @@ class Reply:
                         "pings": [],
                         "protocol": PROTOCOL,
                         "version": __version__,
-                        "skill": {"uri": None, "request_id": None, "reads": {}},
+                        "skill": self.skill,
                     },
                     "captured_bytes": len(capture),
                     "captured_sha256": hashlib.sha256(capture).hexdigest(),
@@ -91,3 +91,30 @@ def test_invalid_pagination_is_rejected_before_state_update(method, cursors):
     with pytest.raises(ValueError):
         exchange.advance(b"x" * len(cursors))
     assert len(exchange.list_cursors.get(method, set())) == len(cursors) - 1
+
+
+def test_skill_frontmatter_is_preserved_as_opaque_lexical_json():
+    reply = Reply()
+    uri = "skill://fixture/sample/SKILL.md"
+    reply.skill["uri"] = uri
+    exchange = NativeDiscoveryExchange(reply, PROTOCOL, __version__, uri)
+    params = {**_mcp_request_metadata(PROTOCOL), "uri": uri}
+    reply.pending = [{"jsonrpc": "2.0", "id": 2, "method": "skills/get", "params": params}]
+    reply.sent.append(2)
+    reply.skill["request_id"] = 2
+    exchange.advance(b"x")
+    reply.pending = [{"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": params}]
+    reply.sent.append(3)
+    reply.skill["reads"] = {"3": {"uri": uri, "digest": "sha256:" + "a" * 64, "size": 12}}
+    lexical = '{"number":0.100000000000000000000000000000000001}'
+    reply.skill["frontmatter"] = lexical
+    exchange.advance(b"xy")
+    assert exchange.state["page"]["skill"]["frontmatter"] == lexical
+    reply.pending = []
+    for mutated in ('{"number":0.1}', None, {"number": 0.1}):
+        reply.skill["frontmatter"] = mutated
+        with pytest.raises(ValueError, match="metadata binding"):
+            exchange.advance(b"xyz")
+        assert exchange.state["page"]["skill"]["frontmatter"] == lexical
+    reply.skill["frontmatter"] = lexical
+    exchange.advance(b"xyz")

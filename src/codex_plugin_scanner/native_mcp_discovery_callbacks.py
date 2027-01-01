@@ -51,11 +51,15 @@ def primary_verdict(primary):
         return False
 
 
+def valid_digest(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
 def proof(body):
     if set(body) != {"operation", "evidence_sha256", "tools_json", "primary"} or body["operation"] != "prepare":
         raise ValueError("Invalid evidence")
     digest = body["evidence_sha256"]
-    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+    if not valid_digest(digest):
         raise ValueError("Invalid evidence digest")
     return {
         "evidence_sha256": digest,

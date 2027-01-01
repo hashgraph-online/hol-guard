@@ -1,14 +1,11 @@
 //! Bound passive native-helper session transport. No live process execution.
+use super::sha;
 use super::{probe_input, DiscoveryPages, Value};
 use base64::Engine;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 const SCHEMA: &str = "guard.scanner-mcp-discovery-session.v1";
 const MAX_CAPTURE: usize = 256 * 1024;
 pub const MAX_REQUEST: usize = 2 * 1024 * 1024;
-fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {

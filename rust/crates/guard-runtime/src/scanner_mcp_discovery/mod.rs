@@ -1,5 +1,10 @@
 //! Private port of passive MCP discovery metadata checks. No process, file or network IO.
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+fn sha(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
 
 const DISCOVERY: [&str; 3] = ["tools", "resources", "prompts"];
 fn object(value: Option<&Value>) -> bool {
@@ -216,6 +221,21 @@ use task::task_timestamp;
 use task::valid_task;
 
 #[cfg(test)]
+fn test_oracle<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> T {
+    use std::io::Read;
+    // Every historical fixture is synthetic. Keep the large repetitive
+    // frames compressed in the repository, and bound decoded test data.
+    const LIMIT: usize = 2 * 1024 * 1024;
+    let mut decoded = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take((LIMIT + 1) as u64)
+        .read_to_end(&mut decoded)
+        .expect("historical MCP fixture");
+    assert!(decoded.len() <= LIMIT);
+    serde_json::from_slice(&decoded).expect("valid historical MCP fixture JSON")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -257,19 +277,4 @@ mod tests {
         }
         assert_eq!(count, 225);
     }
-}
-
-#[cfg(test)]
-fn test_oracle<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> T {
-    use std::io::Read;
-    // Every historical fixture is synthetic. Keep the large repetitive
-    // frames compressed in the repository, and bound decoded test data.
-    const LIMIT: usize = 2 * 1024 * 1024;
-    let mut decoded = Vec::new();
-    flate2::read::GzDecoder::new(bytes)
-        .take((LIMIT + 1) as u64)
-        .read_to_end(&mut decoded)
-        .expect("historical MCP fixture");
-    assert!(decoded.len() <= LIMIT);
-    serde_json::from_slice(&decoded).expect("valid historical MCP fixture JSON")
 }

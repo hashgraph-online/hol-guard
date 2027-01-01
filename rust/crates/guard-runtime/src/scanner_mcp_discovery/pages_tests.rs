@@ -182,3 +182,20 @@ mod state_wire_tests {
         assert!(DiscoveryPages::restore_state(invalid).is_none());
     }
 }
+
+#[test]
+fn whitespace_content_length_and_rejected_legacy_ping_are_bound() {
+    use super::super::frames::parse_frames;
+    use super::super::pages::DiscoveryPages;
+    let body = " \n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
+    let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    assert_eq!(
+        parse_frames(frame.as_bytes(), true, false).unwrap().len(),
+        1
+    );
+    let mut page = DiscoveryPages::new("2025-11-25", "fixture");
+    let raw = b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-1,\"message\":\"synthetic\"}}\n";
+    let (out, done) = page.advance(raw);
+    assert!(done && out.is_empty());
+    assert_eq!(page.export_state()["pings"], serde_json::json!([]));
+}

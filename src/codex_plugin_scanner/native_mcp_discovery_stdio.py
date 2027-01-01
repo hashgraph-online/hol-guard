@@ -25,6 +25,7 @@ from codex_plugin_scanner.verification_case import RuntimeTrace, VerificationCas
 from codex_plugin_scanner.version import __version__
 
 from .mcp_stdio_protocol import _mcp_probe_messages
+from .native_mcp_discovery_callbacks import valid_digest
 from .native_mcp_discovery_compat import CaptureBinding, PassiveHistory
 from .native_mcp_discovery_final import finalize
 from .native_mcp_discovery_session import NativeDiscoveryExchange
@@ -39,10 +40,6 @@ FINAL_TIMEOUT = 5.0
 
 class NativeProtocolDiagnosticError(ValueError):
     pass
-
-
-def _hash(value: object) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
 def _materialize(result: dict[str, Any], name: str, origin: str | None) -> tuple[list[VerificationCase], RuntimeTrace]:
@@ -86,20 +83,20 @@ def _materialize(result: dict[str, Any], name: str, origin: str | None) -> tuple
         or not all(isinstance(k, str) for k in trace["capabilities"])
         or not isinstance(trace["stdout"], str)
         or not isinstance(trace["stderr"], str)
-        or not _hash(trace["evidence_hash"])
+        or not valid_digest(trace["evidence_hash"])
     ):
         raise DiscoveryUnavailableError("Unexpected native discovery trace")
     for key in ("skill_manifest_sha256", "tool_inventory_sha256"):
-        if trace[key] is not None and not _hash(trace[key]):
+        if trace[key] is not None and not valid_digest(trace[key]):
             raise DiscoveryUnavailableError("Unexpected native digest")
     snapshot = trace["skill_snapshot"]
     if snapshot is not None:
         if not isinstance(snapshot, dict) or set(snapshot) != {field.name for field in fields(SkillSnapshot)}:
             raise DiscoveryUnavailableError("Unexpected native skill snapshot")
         if (
-            not _hash(snapshot["origin_sha256"])
+            not valid_digest(snapshot["origin_sha256"])
             or snapshot["origin_sha256"] != origin
-            or not _hash(snapshot["manifest_sha256"])
+            or not valid_digest(snapshot["manifest_sha256"])
             or snapshot["manifest_sha256"] != trace["skill_manifest_sha256"]
             or type(snapshot["file_count"]) is not int
             or snapshot["file_count"] <= 0
@@ -139,6 +136,10 @@ def probe_selected(
         # runtime is retained through both discovery attempts and finalization.
         native_deadline = time.monotonic() + PROCESS_TIMEOUT
 
+        def set_exchange_deadline(deadline: float) -> None:
+            nonlocal native_deadline
+            native_deadline = deadline
+
         def exchange_call(wire: bytes) -> bytes:
             return transport.call(wire, deadline=native_deadline)
 
@@ -175,7 +176,6 @@ def probe_selected(
                     )
                 }
             )
-            native_deadline = time.monotonic() + PROCESS_TIMEOUT
             result = runner(
                 command,
                 env=env,
@@ -183,6 +183,7 @@ def probe_selected(
                 input_text=exchange.initial.decode("ascii"),
                 deny_network=True,
                 stdin_exchange=advance,
+                stdin_exchange_deadline=set_exchange_deadline,
             )
         capture = result.stdout_bytes if result.stdout_bytes is not None else result.stdout.encode()
         stderr = result.stderr_bytes if result.stderr_bytes is not None else result.stderr.encode()

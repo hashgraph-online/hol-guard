@@ -120,7 +120,7 @@ impl<'a> Parser<'a> {
             // Match CPython Decimal's exponent range without exponent expansion.
             if token.split_once(['e', 'E']).is_some_and(|(_, exp)| {
                 exp.parse::<i64>().map_or(true, |n| {
-                    n > 999_999_999_999_999_999 || n < -1_999_999_999_999_999_997
+                    !(-1_999_999_999_999_999_997..=999_999_999_999_999_999).contains(&n)
                 })
             }) {
                 return Err(ParseFailure::Contract);
@@ -326,6 +326,7 @@ pub fn parse_frames(
                     .get(body_start..body_end)
                     .ok_or(ParseFailure::Syntax)?;
                 let mut bounded = Parser { data: body, pos: 0 };
+                bounded.whitespace();
                 let value = bounded.value(0)?;
                 bounded.whitespace();
                 if bounded.pos != body.len() {
