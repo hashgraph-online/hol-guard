@@ -242,3 +242,34 @@ fn windows_paths_are_shown_without_the_verbatim_prefix() {
         .unwrap()
         .ends_with(":\\"));
 }
+
+#[test]
+fn folders_name_the_starter_without_creating_it() {
+    let (_dir, root) = root();
+    let listing = browse(&json!({"path": root})).unwrap();
+    let starter = listing["starter"].as_str().unwrap();
+    assert_eq!(Path::new(starter).file_name().unwrap(), STARTER);
+    assert_eq!(super::starter().unwrap(), Path::new(starter));
+}
+
+#[cfg(all(unix, feature = "agent_network_mls"))]
+#[test]
+fn starter_is_private_and_made_only_for_its_own_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, root) = root();
+    let starter = root.join(STARTER);
+    create_starter(&starter, &root.join("elsewhere"));
+    assert!(!starter.exists() && !root.join("elsewhere").exists());
+    create_starter(&starter, &starter);
+    assert_eq!(
+        fs::metadata(&starter).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    fs::write(starter.join("kept.md"), "mine").unwrap();
+    create_starter(&starter, &starter);
+    assert_eq!(fs::read_to_string(starter.join("kept.md")).unwrap(), "mine");
+    let linked = root.join("linked");
+    link(&root.join("missing"), &linked);
+    create_starter(&linked, &linked);
+    assert!(!root.join("missing").exists(), "a link is never followed");
+}

@@ -32,7 +32,7 @@ test("a signed-out window offers Reconnect, then Clusters loads without a reload
 
   signedOut = false;
   await page.getByRole("button", { name: "Reconnect" }).click();
-  await expect(page.getByRole("heading", { name: "Enable Agent Clusters in Settings" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Put your AI apps in one conversation." })).toBeVisible({ timeout: 10_000 });
 });
 
 test("a failed settings read on a connected window can be retried", async ({ page }) => {
@@ -48,5 +48,5 @@ test("a failed settings read on a connected window can be retried", async ({ pag
 
   failing = false;
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "Enable Agent Clusters in Settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Put your AI apps in one conversation." })).toBeVisible();
 });

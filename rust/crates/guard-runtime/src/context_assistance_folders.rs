@@ -53,6 +53,8 @@ const PLACES: [&str; 14] = [
     "Documents/GitHub",
     "workspace",
 ];
+/// Made in the home folder for a first Cluster. Holds no project files.
+const STARTER: &str = "Guard Cluster";
 const NOISE_DIRS: [&str; 2] = ["node_modules", "__pycache__"];
 const BINARY_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "bmp", "tiff", "svgz", "pdf", "zip", "gz",
@@ -204,6 +206,33 @@ fn system_hidden(_entry: &DirEntry) -> bool {
     false
 }
 
+/// The folder Guard offers people who have no project to choose yet. Listing
+/// names it; only an approved grant creates it.
+pub(crate) fn starter() -> Option<PathBuf> {
+    Some(plain(fs::canonicalize(home().ok()?).ok()?).join(STARTER))
+}
+
+/// Creates the starter folder when a grant names exactly that path. Any other
+/// path, a link or a file in its place is left for the grant to refuse.
+#[cfg(feature = "agent_network_mls")]
+pub(crate) fn prepare_starter(workspace: &Path) {
+    if let Some(starter) = starter() {
+        create_starter(&starter, workspace);
+    }
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn create_starter(starter: &Path, workspace: &Path) {
+    if starter != workspace {
+        return;
+    }
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    // An existing folder is reused. The grant inspects whatever is there.
+    let _ = builder.create(workspace);
+}
+
 fn is_project(path: &Path) -> bool {
     PROJECT_MARKERS
         .iter()
@@ -286,7 +315,7 @@ fn list_folders(input: &Map<String, Value>) -> Result<Value, String> {
     Ok(json!({
         "schema":SCHEMA, "mode":"folders", "path":directory, "name":name, "parent":parent,
         "project":is_project(&directory), "home":home, "separator":std::path::MAIN_SEPARATOR_STR,
-        "places":places(&home), "roots":roots(), "entries":entries, "truncated":truncated,
+        "starter":starter(), "places":places(&home), "roots":roots(), "entries":entries, "truncated":truncated,
     }))
 }
 

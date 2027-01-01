@@ -144,6 +144,8 @@ test("a note keeps its sending device through roster changes and invalidates a c
   expect(writes).toEqual([]);
   await target.selectOption("scope");
   await admit.press("Enter");
+  // The box moves focus to the password once it opens.
+  await expect(dialog.getByLabel("Approval password")).toBeFocused();
   await dialog.getByRole("button", { name: "Go back" }).press("Enter");
   await expect(admit).toBeFocused();
   await admit.press("Enter");
@@ -296,16 +298,16 @@ test("a completed cluster leads with the final answer and follows up without sav
   const { group, writes, reads, setLookup, release } = await openConversationFixture(page, "complete");
   await expect(group.getByText("Answer from Cursor", { exact: true })).toBeVisible();
   await expect(group.getByText("Final fixture answer", { exact: true })).toBeVisible();
-  await expect(group.getByText("Original fixture request")).toBeHidden();
+  await expect(group.getByText("Original fixture request")).toBeVisible();
+  await expect(group.getByText("Shared fixture context")).toBeHidden();
   await expect(group.getByText("First fixture reply", { exact: true })).toBeHidden();
   const history = group.getByText("See how they answered", { exact: true });
   await history.click();
-  await expect(group.getByText("Original fixture request")).toBeVisible();
   await expect(group.getByText("Shared fixture context")).toBeVisible();
   await expect(group.getByText("First fixture reply", { exact: true })).toBeVisible();
   await expect(group.getByText("Final fixture answer", { exact: true })).toHaveCount(1);
   const historyBody = history.locator("xpath=..");
-  await expect(historyBody).toContainText(/Original fixture request[\s\S]*Shared fixture context[\s\S]*First fixture reply/);
+  await expect(historyBody).toContainText(/Shared fixture context[\s\S]*First fixture reply/);
   await history.click();
 
   const follow = group.getByRole("button", { name: "Follow up", exact: true });

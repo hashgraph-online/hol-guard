@@ -319,7 +319,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
         onSubmit={handleConfirm}
       >
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-blue/10">
             <HiMiniKey className="h-5 w-5 text-brand-blue" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -398,7 +398,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
         </div>
 
         {props.error !== null ? (
-          <p className="mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark">
+          <p role="alert" className="mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark">
             {props.error}
           </p>
         ) : null}

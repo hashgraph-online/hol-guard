@@ -13,7 +13,7 @@ function revision(data: Record<string, unknown>) {
 const saving = new Map<string, Promise<void>>();
 
 // The parent keys this component by account, device and cluster.
-export function useThreadDraft(network: string, device: string, composer: RefObject<HTMLTextAreaElement | null>, waiting: boolean) {
+export function useThreadDraft(network: string, device: string, composer: RefObject<HTMLTextAreaElement | null>, waiting: boolean, prompt = "What should they work on together?") {
   const [uncertain, setUncertain] = useState(false);
   const [message, display] = useState("");
   const [offer, setOffer] = useState("");
@@ -144,7 +144,7 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       maxLength={4096}
       value={message}
       onChange={(e) => change(e.target.value)}
-      placeholder="What should they work on together?"
+      placeholder={prompt}
     />}
   </>;
   function share(review?: (text: string, target?: AgentNetworkContextRecipient) => void, inboxes: AgentNetworkContextRecipient[] = []) {
@@ -170,5 +170,5 @@ export function useThreadDraft(network: string, device: string, composer: RefObj
       <p className="text-sm text-slate-600">Choose one recipient and review before sending. Your team draft stays here.</p>
     </div>;
   }
-  return { message, flush, track, sent, field, share, recovering: !!offer };
+  return { message, change, flush, track, sent, field, share, recovering: !!offer };
 }

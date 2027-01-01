@@ -7,6 +7,8 @@ export type FolderEntry = { name: string; path: string; project: boolean };
 export type FolderListing = {
   path: string; name: string; parent: string | null; project: boolean; home: string; separator: string;
   places: FolderPlace[]; roots: FolderPlace[]; entries: FolderEntry[]; truncated: boolean;
+  /** Where Guard keeps notes for people with no project to choose. Null on older versions. */
+  starter: string | null;
 };
 export type ProjectFileReason = "too_large" | "not_text" | "empty" | null;
 export type ProjectFile = { name: string; relative: string; size: number; available: boolean; reason: ProjectFileReason };
@@ -57,7 +59,7 @@ export async function listFolders(path: string | null, hidden: boolean, signal?:
       || !text(body.home) || !text(body.separator) || typeof body.truncated !== "boolean") invalid();
   return {
     path: body.path, name: body.name, parent: body.parent, project: body.project, home: body.home, separator: body.separator,
-    truncated: body.truncated, places: list(body.places, 32, place), roots: list(body.roots, 26, place),
+    truncated: body.truncated, starter: text(body.starter) ? body.starter : null, places: list(body.places, 32, place), roots: list(body.roots, 26, place),
     entries: list(body.entries, 400, (row): row is FolderEntry => object(row) && text(row.name) && text(row.path) && typeof row.project === "boolean"),
   };
 }
