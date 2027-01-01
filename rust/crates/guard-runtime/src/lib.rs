@@ -1613,6 +1613,7 @@ mod scanner_release_scans;
 mod scanner_runtime_comparison;
 mod scanner_score_dimensions;
 mod scanner_skill_trust_rubric;
+mod scanner_static_verification;
 mod secrets_cli;
 mod secrets_reference_cli;
 mod sensitive_request_op;
