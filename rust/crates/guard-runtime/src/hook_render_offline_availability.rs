@@ -1,4 +1,7 @@
 //! Fixed replies for workers without a renderer.
+pub(super) const UNAVAILABLE_KINDS: [&str; 2] =
+    ["unavailable_event", "unavailable_event_failure_reason"];
+
 use serde_json::{json, Map, Value};
 
 use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
@@ -338,7 +341,7 @@ fn render_transport() -> Value {
         "failure_kinds": ["availability_response", "fail_closed_verdict", "fail_closed_review_verdict"],
         "outcomes": ["document", "silent", "fallback"],
         "policy_status": "structured_outage",
-        "unavailable": ["unavailable_event", "unavailable_event_failure_reason"],
+        "unavailable": UNAVAILABLE_KINDS,
         "verdict": ["fail_closed_verdict", "fail_closed_review_verdict"],
     })
 }

@@ -116,7 +116,9 @@ def deliver_outage(
 
 def render_outage(
     *,
-    resident: Callable[[], dict[str, object] | None],
+    resident: Callable[[], dict[str, object] | None] | None = None,
+    guard_home: Path | None = None,
+    workspace: Path | None = None,
     standalone: Callable[[], dict[str, object] | None] | None = None,
     fallback: dict[str, object] | None = None,
     watch_renderer: Callable[[], dict[str, object] | None] | None = None,
@@ -130,9 +132,20 @@ def render_outage(
     facts: dict[str, object] = {"outage": expected_event}
     if fallback is not None:
         facts["fallback"] = fallback
+        facts["workspace"] = str(workspace) if workspace is not None else None
+        if standalone is not None:
+            facts["external_standalone"] = True
 
     def render(step: dict[str, object]) -> dict[str, object]:
         try:
+            if step["op"] == "resident" and guard_home is not None:
+                params = step.get("params")
+                if not isinstance(params, dict):
+                    return {"ok": True, "value": None}
+                reply = native_unavailable_event_response(
+                    str(step["kind"]), str(step["harness"]), guard_home=guard_home, deadline=deadline, **params
+                )
+                return {"ok": True, "value": reply}
             if step["op"] == "overlay" and overlay_renderer is not None:
                 return overlay_renderer()
             renderer = {"resident": resident, "standalone": standalone, "watch": watch_renderer}.get(str(step["op"]))
@@ -157,7 +170,7 @@ def worker_outage(
     **fields: Any,
 ) -> dict[str, object]:
     """The native session handles the read-only fallback without another process."""
-    fallback = outage_request(payload, False, watch_continue, **fields)
+    fallback = outage_request(payload, watch_continue, **fields)
     fallback.update(harness=harness, include_structured_outage=structured)
 
     return render_outage(
@@ -166,18 +179,8 @@ def worker_outage(
         expected_event=event,
         deadline=deadline,
         fallback=fallback,
-        resident=lambda: native_unavailable_event_response(
-            payload,
-            harness,
-            guard_home=guard_home,
-            deadline=deadline,
-            record_post_tool_activity=False,
-            record_pre_tool_activity=False,
-            include_structured_outage=structured,
-            workspace=workspace,
-            watch_continue=watch_continue,
-            **fields,
-        ),
+        guard_home=guard_home,
+        workspace=workspace,
     )
 
 

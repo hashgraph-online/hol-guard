@@ -177,18 +177,13 @@ def unavailable_reason_fields(
 
 def outage_request(
     payload: Mapping[str, object],
-    writing: bool,
     watch_continue: bool,
     **fields: str | None,
 ) -> dict[str, object]:
     """Encode both transports from the packaged Rust request specification."""
     spec = _OUTAGE["request"]
-    keys = spec["payload"][int(writing)]
-    request: dict[str, object] = {
-        "payload": dict(payload)
-        if keys is None
-        else {key: value for key in keys if isinstance(value := payload.get(key), str)}
-    }
+    keys = spec["payload"][0]
+    request: dict[str, object] = {"payload": {key: value for key in keys if isinstance(value := payload.get(key), str)}}
     request.update((key, fields[key]) for key in spec["text"] if fields.get(key) is not None)
     if watch_continue:
         request["watch_continue"] = True

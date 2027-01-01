@@ -66,7 +66,10 @@ pub(crate) fn worker_outage(
         expected
     };
     for renderer in ["resident", "standalone"] {
-        let document = if renderer == "standalone" && facts.get("fallback").is_some() {
+        let document = if renderer == "standalone"
+            && facts.get("fallback").is_some()
+            && facts["external_standalone"] != true
+        {
             let bytes = serde_json::to_vec(&facts["fallback"]).map_err(|_| INVALID)?;
             if bytes.len() > MAX_CLI_REQUEST_BYTES {
                 return Ok(json!({}));
@@ -76,7 +79,12 @@ pub(crate) fn worker_outage(
                 .and_then(|request| render_event(request).ok())
                 .unwrap_or_default()
         } else {
-            call(json!({"op":renderer}))?["value"].take()
+            let step = if renderer == "resident" && facts.get("fallback").is_some() {
+                worker::resident(facts)?
+            } else {
+                json!({"op":renderer})
+            };
+            call(step)?["value"].take()
         };
         match offline::outage_reply(
             !event.is_empty() && document["event_name"] == event,

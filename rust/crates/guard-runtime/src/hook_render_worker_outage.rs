@@ -5,6 +5,31 @@ use super::{
 };
 use serde_json::{json, Map};
 
+/// Build the read-only resident call from exactly the same event as the
+/// standalone renderer. Neither attempt owns the separate activity handoff.
+pub(super) fn resident(facts: &Value) -> Result<Value, String> {
+    let mut params = facts["fallback"].as_object().ok_or(INVALID)?.clone();
+    let harness = params
+        .remove("harness")
+        .filter(Value::is_string)
+        .ok_or(INVALID)?;
+    params.remove("record_pre_tool_activity");
+    params.insert("record_post_tool_activity".into(), Value::Bool(false));
+    params.remove("workspace");
+    if params.get("include_structured_outage") == Some(&Value::Bool(true)) {
+        if let Some(path) = facts["workspace"]
+            .as_str()
+            .filter(|path| std::path::Path::new(path).is_absolute())
+        {
+            params.insert("workspace".into(), json!(path));
+        }
+    } else {
+        params.remove("include_structured_outage");
+    }
+    let kind = super::offline::UNAVAILABLE_KINDS[usize::from(params.contains_key("failure_code"))];
+    Ok(json!({"op":"resident", "kind":kind, "harness":harness, "params":params}))
+}
+
 // Only a missing legacy delivery may trigger another probe. Malformed ones stay null.
 fn checked_delivery(mut document: Value) -> Value {
     if let Some(claimed) = document.get_mut(DELIVERY).map(Value::take) {

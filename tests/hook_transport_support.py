@@ -17,6 +17,7 @@ def bind_standalone(monkeypatch, standalone):
 
     def render_with_peer(*, fallback, **kwargs):
         return render(
+            fallback=fallback,
             standalone=lambda: standalone(**fallback, deadline=kwargs["deadline"]),
             **kwargs,
         )

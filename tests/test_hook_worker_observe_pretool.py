@@ -52,8 +52,8 @@ def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     )
     sent = renderer.call_args.kwargs
     assert sent["deadline"] == (None if expired else deadline)
-    assert sent["workspace"] == (None if expired else workspace)
-    assert sent["record_pre_tool_activity"] is False
+    assert sent.get("workspace") == (None if expired else str(workspace))
+    assert "record_pre_tool_activity" not in sent
     assert writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)
 
 

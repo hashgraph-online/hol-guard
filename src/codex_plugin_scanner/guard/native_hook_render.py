@@ -110,52 +110,15 @@ def native_hook_availability(
 
 
 def native_unavailable_event_response(
-    payload: Mapping[str, object],
+    kind: str,
     harness: str,
     *,
-    guard_home: Path | None = None,
+    guard_home: Path,
     deadline: float | None = None,
-    record_post_tool_activity: bool = False,
-    record_pre_tool_activity: bool = False,
-    include_structured_outage: bool = False,
-    workspace: Path | None = None,
-    reason_code: str | None = None,
-    reason: str | None = None,
-    prompt_reason: str | None = None,
-    failure_code: str | None = None,
-    watch_continue: bool = False,
+    **params: object,
 ) -> dict[str, object] | None:
-    """Ask Rust for the canonical event and its outage response.
-
-    The resident owns event aliases, permission passthrough and post-tool
-    evidence admission. Python only decodes this transport envelope.
-    """
-
-    params = _native_hook_availability.outage_request(
-        payload,
-        record_post_tool_activity or record_pre_tool_activity,
-        watch_continue,
-        reason_code=reason_code,
-        reason=reason,
-        prompt_reason=prompt_reason,
-        failure_code=failure_code,
-    )
-    params["record_post_tool_activity"] = record_post_tool_activity
-    if record_pre_tool_activity:
-        params["record_pre_tool_activity"] = True
-    if include_structured_outage:
-        params["include_structured_outage"] = True
-        if workspace is not None and workspace.is_absolute():
-            params["workspace"] = str(workspace)
-    # A foreign pre-upgrade resident rejects the new kind before recording.
-    # The installed standalone renderer can then apply the same failure code.
-    rendered = native_render_cli(
-        _TRANSPORT["unavailable"][int(failure_code is not None)],
-        harness,
-        params,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    """Forward the resident frame selected by the native outage driver."""
+    rendered = native_render_cli(kind, harness, params, guard_home=guard_home, deadline=deadline)
     # The Rust reply route distinguishes a missing stamp from a malformed one.
     # Keep event identity even when the renderer omitted the response.
     return rendered[1] if rendered is not None and rendered[0] == "document" else None

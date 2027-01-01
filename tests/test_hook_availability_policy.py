@@ -41,6 +41,7 @@ def test_availability_denies_inspection_and_high_impact_without_review(tmp_path:
     )
     assert allow["reason_code"] == "native_pre_tool_unavailable"
     assert allow["policy_action"] == "block"
+    assert isinstance(allow["hookSpecificOutput"], dict)
     assert allow["hookSpecificOutput"]["permissionDecision"] == "deny"
     deny = availability_harness_response(
         harness="cursor",
@@ -293,8 +294,9 @@ def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatc
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "post_toolcall"},
+        "unavailable_event",
         "pi",
+        payload={"hook_event_name": "post_toolcall"},
         guard_home=tmp_path,
         deadline=12.0,
         record_post_tool_activity=True,
@@ -334,13 +336,15 @@ def test_unavailable_event_response_can_request_native_pre_tool_activity(monkeyp
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "beforeShellExecution"},
+        "unavailable_event",
         "codex",
+        payload={"hook_event_name": "beforeShellExecution"},
         guard_home=tmp_path,
         deadline=12.0,
         record_pre_tool_activity=True,
     )
     assert answer is not None and answer["activity_recorded"] is True
+    assert isinstance(calls[0]["params"], dict)
     assert calls[0]["params"]["record_pre_tool_activity"] is True
 
 
@@ -360,10 +364,12 @@ def test_unavailable_event_response_can_request_rust_watch_continue(monkeypatch,
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "PreToolUse"},
+        "unavailable_event",
         "pi",
+        payload={"hook_event_name": "PreToolUse"},
         guard_home=tmp_path,
         watch_continue=True,
     )
     assert answer is not None and answer["watch_continue"] is True
+    assert isinstance(calls[0]["params"], dict)
     assert calls[0]["params"]["watch_continue"] is True

@@ -133,7 +133,7 @@ def _standalone_outage(
     from codex_plugin_scanner.guard.native_hook_availability import offline_availability, outage_request
 
     protocol = offline_availability()["outage_protocol"]
-    request = outage_request(payload, False, watch_continue, **fields)
+    request = outage_request(payload, watch_continue, **fields)
     assert isinstance(request["payload"], dict) and "tool_input" not in request["payload"]
     return runtime_answer(
         "native-hook-unavailable-event-v1",
@@ -147,6 +147,8 @@ def _standalone_outage(
 
 def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard.hook_review.hook_worker_unavailable import render_outage
+    from codex_plugin_scanner.guard.native_hook_availability import outage_request
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
     from codex_plugin_scanner.guard.native_hook_render import native_unavailable_event_response
     from codex_plugin_scanner.guard.native_policy_snapshot_windows_key import provision_native_policy_verifier_key
 
@@ -159,7 +161,22 @@ def test_installed_read_only_outage_ignores_oversized_tool_input(tmp_path: Path)
         "tool_input": {"output": "x" * (4 * 1024 * 1024)},
     }
     try:
-        resident = native_unavailable_event_response(payload, "codex", guard_home=home)
+        frame = outage_request(payload, False)
+        frame.update(harness="codex", include_structured_outage=False)
+
+        def forward(step) -> dict[str, object]:
+            assert step["op"] == "resident"
+            assert step["params"] == {
+                "payload": {"event": " ", "hook_event_name": "post_toolcall"},
+                "record_post_tool_activity": False,
+            }
+            document = native_unavailable_event_response(
+                step["kind"], step["harness"], guard_home=home, **step["params"]
+            )
+            assert document
+            return {"ok": True, "value": document}
+
+        resident = edge_projection({"outage": "PostToolUse", "fallback": frame}, None, None, forward)
         standalone = _standalone_outage(payload)
         assert resident and standalone
         assert resident["event_name"] == standalone["event_name"] == "PostToolUse"
