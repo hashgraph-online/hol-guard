@@ -165,6 +165,7 @@ def probe_selected(
             except DiscoveryDeadlineExpiredError:
                 # No reply from an uncertain helper is issued. Keep the
                 # process's captured bytes for a failed, bound timeout trace.
+                compatible_capture.observe(capture)
                 callback_expired = True
                 return b"", True
             history.remember(capture, response)
@@ -197,7 +198,11 @@ def probe_selected(
             result = replace(result, timed_out=True)
         capture = result.stdout_bytes if result.stdout_bytes is not None else result.stdout.encode()
         stderr = result.stderr_bytes if result.stderr_bytes is not None else result.stderr.encode()
-        if compatible_pages is None:
+        if callback_expired:
+            # The failed callback did not produce a verified new native
+            # state. Bind its observed prefix but do not switch parsers now.
+            compatible_capture.observe(capture)
+        elif compatible_pages is None:
             # A final read may never have reached stdin_exchange. Recover the
             # exact prior state, without treating newly parsed requests as sent.
             compatible_pages = history.restore(capture, protocol, skill_uri)

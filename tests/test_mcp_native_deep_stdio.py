@@ -223,8 +223,8 @@ def test_bounded_runner_supplies_its_exact_exchange_deadline(monkeypatch):
     assert result.returncode == 0 and not result.timed_out and result.stdout_bytes == b"fixture\n"
 
 
-@pytest.mark.parametrize("expired", [True, False])
-def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired):
+@pytest.mark.parametrize(("expired", "changed"), [(True, False), (True, True), (False, False)])
+def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired, changed):
     from dataclasses import asdict
 
     from codex_plugin_scanner.native_mcp_discovery_transport import (
@@ -251,7 +251,9 @@ def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired)
     def process(command, **kwargs):
         calls.append(command)
         assert kwargs["stdin_exchange"](first) == (b"", True)
-        return ScannerProcessResult(0, first.decode(), "", False, first, b"")
+        final = first.replace(b'"ttlMs":10', b'"ttlMs":11') if changed else first
+        assert (final != first) is changed
+        return ScannerProcessResult(0, final.decode(), "", False, final, b"")
 
     def finish(call, state, capture, name, returncode, timed_out, stderr, attempted_modern, origin):
         assert state["captured_bytes"] == 0
@@ -263,8 +265,36 @@ def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired)
     with patch.object(stdio, "finalize", side_effect=finish) as finalized:
         cases, trace = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
     assert len(calls) == 1 and not all(case.passed for case in cases)
-    if expired:
+    if expired and not changed:
         assert finalized.call_count == 1 and trace is not None
         assert trace.timed_out and trace.captured_stdout_bytes == len(first) and not trace.discovery_complete
     else:
         assert finalized.call_count == 0 and trace is None
+
+
+def test_complete_before_deadline_is_not_discarded():
+    from dataclasses import asdict
+
+    first, deep = captures()
+    second = b"\n".join(deep.splitlines()[:-1]) + b"\n"
+    native = NativeStub()
+    prior = _McpDiscoveryPages(PROTOCOL)
+    first_write = prior.advance(first)
+    second_write = prior.advance(second)
+    result = ScannerProcessResult(0, second.decode(), "", False, second, b"")
+    expected = project_observed_stdio(result, prior, PROTOCOL, "fixture", None, None)
+    assert expected[1].discovery_complete
+
+    def process(command, **kwargs):
+        assert kwargs["stdin_exchange"](first) == first_write
+        assert kwargs["stdin_exchange"](second) == second_write
+        return result
+
+    def finish(call, state, capture, name, returncode, timed_out, stderr, attempted_modern, origin):
+        assert capture == second and timed_out is False
+        cases, trace = expected
+        return json.loads(json.dumps({"cases": [asdict(case) for case in cases], "trace": asdict(trace)}))
+
+    with patch.object(stdio, "finalize", side_effect=finish):
+        actual = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
+    assert actual == expected
