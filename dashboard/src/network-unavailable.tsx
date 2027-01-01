@@ -2,7 +2,10 @@ import { ActionButton, EmptyState } from "./approval-center-primitives";
 
 export function NetworkUnavailable({ alphaEligible, joining, onNavigate }: { alphaEligible: boolean | null | undefined; joining?: boolean; onNavigate: (path: string) => void }) {
   if (alphaEligible === undefined) return <p role="status">Checking Cluster access…</p>;
-  if (alphaEligible === null) return <p role="status">Could not check Cluster access. Reload to retry.</p>;
+  if (alphaEligible === null) return <section>
+    <h1 className="text-2xl font-semibold tracking-tight text-brand-dark">Clusters</h1>
+    <p role="status" className="mt-2 text-sm text-slate-700">Your Clusters appear here once this window is connected to Guard.</p>
+  </section>;
   const settings = joining ? "/settings?section=experimental&returnTo=cluster-join" : "/settings?section=experimental";
   return <EmptyState
     title={alphaEligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build"}

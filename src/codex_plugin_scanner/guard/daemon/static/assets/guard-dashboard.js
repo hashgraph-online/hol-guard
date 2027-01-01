@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BUL3_L5U.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DevWGADP.js","assets/chunks/network-workspace-MU5xsGR_.js","assets/chunks/connect-guard-cloud-button-Cc6XDyN2.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/home-dashboard-0Z_wUIXm.js","assets/chunks/home-protection-module-BF4EN7J9.js","assets/chunks/supply-chain-protection-stats-C5UhozqB.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DceE9tsG.js","assets/chunks/harness-version-label-DXiqQ80d.js","assets/chunks/settings-workspace-CA8sUOmB.js","assets/chunks/integrations-workspace-BN8d9LxG.js","assets/chunks/protection-workspace-states-B0gFKmTx.js","assets/chunks/selection-settings-DISRZwAc.js","assets/chunks/vault-workspace-ByZ2n-dU.js","assets/chunks/extensions-workspace-DTQhKx7s.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-yw3lMVJG.js","assets/chunks/app-detail-workspace-D2PLY2vz.js","assets/chunks/harness-action-errors-DZqctMhw.js","assets/chunks/supply-chain-hub-workspace-BPsfTUB3.js","assets/chunks/policy-workspace-page-WH2OAwy7.js","assets/chunks/about-workspace-D5O4f525.js","assets/about-workspace.css","assets/chunks/browser-connect-page-CFD3zJ8y.js","assets/chunks/protection-repair-page-DuPwtKfI.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BUL3_L5U.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DevWGADP.js","assets/chunks/network-workspace-C6WxS2bO.js","assets/chunks/connect-guard-cloud-button-Cc6XDyN2.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/home-dashboard-0Z_wUIXm.js","assets/chunks/home-protection-module-BF4EN7J9.js","assets/chunks/supply-chain-protection-stats-C5UhozqB.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DceE9tsG.js","assets/chunks/harness-version-label-DXiqQ80d.js","assets/chunks/settings-workspace-CA8sUOmB.js","assets/chunks/integrations-workspace-BN8d9LxG.js","assets/chunks/protection-workspace-states-B0gFKmTx.js","assets/chunks/selection-settings-DISRZwAc.js","assets/chunks/vault-workspace-ByZ2n-dU.js","assets/chunks/extensions-workspace-DTQhKx7s.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-yw3lMVJG.js","assets/chunks/app-detail-workspace-D2PLY2vz.js","assets/chunks/harness-action-errors-DZqctMhw.js","assets/chunks/supply-chain-hub-workspace-BPsfTUB3.js","assets/chunks/policy-workspace-page-WH2OAwy7.js","assets/chunks/about-workspace-D5O4f525.js","assets/about-workspace.css","assets/chunks/browser-connect-page-CFD3zJ8y.js","assets/chunks/protection-repair-page-DuPwtKfI.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -47495,7 +47495,7 @@ function sessionLostCopy(reconnecting) {
     body: "Guard is still running on this device. You don't need to do anything."
   } : {
     title: "This window needs a signed session",
-    body: "Guard is still running on this device. Reconnect this window to see your protection again."
+    body: "Guard is still running on this device. If Reconnect doesn't work, open the dashboard again from HOL Guard Desktop, or run hol-guard dashboard in your own terminal."
   };
 }
 const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
@@ -49284,7 +49284,7 @@ function ApprovalCenterLayout(props) {
         workspaceId: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null : null,
         planName: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null : null,
         planCredits: props.runtime.kind === "ready" ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null : null,
-        networkAvailable: props.networkAvailable
+        networkAvailable: props.networkAvailable || props.networkUnknown && props.view === "clusters"
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -50040,7 +50040,10 @@ function PulseApprovalOverlay() {
 }
 function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
   if (alphaEligible === void 0) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Cluster access…" });
-  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Could not check Cluster access. Reload to retry." });
+  if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: "Clusters" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: "Your Clusters appear here once this window is connected to Guard." })
+  ] });
   const settings = joining ? "/settings?section=experimental&returnTo=cluster-join" : "/settings?section=experimental";
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     EmptyState,
@@ -50054,7 +50057,7 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BUL3_L5U.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-MU5xsGR_.js").then((n) => n.h), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-C6WxS2bO.js").then((n) => n.h), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-0Z_wUIXm.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DceE9tsG.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CA8sUOmB.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
@@ -50524,7 +50527,7 @@ function App() {
       cancelled = true;
       if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view, updateNetworkAccess]);
+  }, [view, guardReturns, updateNetworkAccess]);
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
@@ -51100,6 +51103,7 @@ function App() {
           }
         ) }) : /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkUnavailable, { joining: pathname === "/clusters/join", alphaEligible: networkAccess && networkAccess.alphaEligible, onNavigate: navigate }),
         networkAvailable,
+        networkUnknown: networkAccess === null,
         vaultContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(VaultWorkspace, { onNavigate: navigate }) }),
         supplyChainHubContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
           RuntimeGate,

@@ -625,7 +625,7 @@ export function App() {
       cancelled = true;
       if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view, updateNetworkAccess]);
+  }, [view, guardReturns, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1291,6 +1291,7 @@ export function App() {
         </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
       }
       networkAvailable={networkAvailable}
+      networkUnknown={networkAccess === null}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

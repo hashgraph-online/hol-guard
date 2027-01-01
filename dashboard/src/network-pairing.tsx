@@ -423,9 +423,11 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               setNeedsConnection(false); setRetryHint("");
             }}>Choose another agent</ActionButton>
           </div> : <>
-          <p className="mt-3 text-sm text-slate-700">Inviting someone else? Send these steps privately. They don’t grant access.</p>
+          <h4 className="mt-5 text-sm font-semibold text-brand-dark">1. Send the join steps</h4>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-700">Send them privately to the person you’re inviting. The steps don’t grant access.</p>
           <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
-          <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
+          <h4 className="mt-6 border-t border-brand-dark/10 pt-5 text-sm font-semibold text-brand-dark">2. Review their request</h4>
+          <p className="mb-4 mt-1 max-w-2xl text-sm leading-6 text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={locked} onChange={text => {
               setRequest(text);

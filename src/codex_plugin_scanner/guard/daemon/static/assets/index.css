@@ -8978,6 +8978,10 @@
       gap: var(--spacing);
     }
 
+    .md\:gap-8 {
+      gap: calc(var(--spacing) * 8);
+    }
+
     .md\:gap-x-2 {
       column-gap: calc(var(--spacing) * 2);
     }
@@ -9110,6 +9114,10 @@
 
     .lg\:w-60 {
       width: calc(var(--spacing) * 60);
+    }
+
+    .lg\:w-auto {
+      width: auto;
     }
 
     .lg\:w-full {
