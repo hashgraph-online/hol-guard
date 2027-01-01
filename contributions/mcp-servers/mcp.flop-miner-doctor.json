@@ -2,8 +2,8 @@
   "schemaVersion": "guard.mcp-server-contribution.v1",
   "id": "mcp.flop-miner-doctor",
   "version": "1.0.0",
-  "name": "FLOP Miner Doctor",
-  "description": "Zero-auth, strictly read-only hosted Streamable HTTP MCP server for FLOP Network Testnet at https://flop-miner-doctor.vercel.app/mcp. All 13 tools declare readOnlyHint=true and inspect public chain, incident, tip, RPC, validator, miner, and agent telemetry without private keys or signing. External and off until locally enabled.",
+  "name": "FLOP Doctor",
+  "description": "Zero-auth, strictly read-only hosted Streamable HTTP MCP server for FLOP Network Testnet at https://flopdoctor.xyz/mcp (formerly flop-miner-doctor). All 13 tools declare readOnlyHint=true and inspect public chain, incident, tip, RPC, validator, miner, and agent telemetry without private keys or signing. External and off until locally enabled.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -16,11 +16,11 @@
     "name": "HiMiniGlobeAlt",
     "background": "#0F172A"
   },
-  "homepage": "https://flop-miner-doctor.vercel.app",
+  "homepage": "https://flopdoctor.xyz",
   "license": "MIT",
   "launch": {
     "kind": "remote-http",
-    "url": "https://flop-miner-doctor.vercel.app/mcp",
+    "url": "https://flopdoctor.xyz/mcp",
     "serverNames": [
       "flop-miner-doctor",
       "flop-doctor",
@@ -90,15 +90,15 @@
     }
   ],
   "referenceUrls": [
-    "https://flop-miner-doctor.vercel.app/.well-known/mcp.json",
-    "https://flop-miner-doctor.vercel.app/.well-known/mcp/server-card.json",
-    "https://flop-miner-doctor.vercel.app/openapi.json",
+    "https://flopdoctor.xyz/.well-known/mcp.json",
+    "https://flopdoctor.xyz/.well-known/mcp/server-card.json",
+    "https://flopdoctor.xyz/openapi.json",
     "https://github.com/necoweb3/flop-miner-doctor",
     "https://www.npmjs.com/package/flop-miner-doctor"
   ],
   "saferAlternatives": [
-    "Read the zero-parse Markdown briefing directly at https://flop-miner-doctor.vercel.app/summary.md when an MCP tool call is unnecessary.",
-    "Keep private keys, mnemonics, and signing tokens out of prompts; flop-miner-doctor only accepts public FLOP Testnet SS58 addresses and HTTPS miner URLs.",
+    "Read the zero-parse Markdown briefing directly at https://flopdoctor.xyz/summary.md when an MCP tool call is unnecessary.",
+    "Keep private keys, mnemonics, and signing tokens out of prompts; FLOP Doctor only accepts public FLOP Testnet SS58 addresses and HTTPS miner URLs.",
     "Keep the unlisted 'other' tool rule on Review so any future tool added to the remote server is reviewed before execution."
   ]
 }
