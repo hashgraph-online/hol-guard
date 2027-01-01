@@ -141,7 +141,7 @@ def _remaining_seconds(deadline: float | None) -> float:
 
 
 _CLIENT = {
-    "feature": "ordered-adapter-client-v3",
+    "feature": "ordered-adapter-client-v4",
     "command": ["ordered-adapter-client", "--stdio"],
     "max_frame": _MAX_REQUEST_BYTES + 64 * 1024,
     "reply_limit": _MAX_REQUEST_BYTES + 64 * 1024,

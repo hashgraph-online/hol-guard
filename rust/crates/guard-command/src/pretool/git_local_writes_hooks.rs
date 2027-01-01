@@ -9,6 +9,8 @@ use crate::CommandSegmentV1;
 
 #[path = "git_local_writes_bisect.rs"]
 pub(super) mod bisect;
+#[path = "git_local_writes_links.rs"]
+pub(super) mod links;
 
 const INDEX_HOOKS: &[&str] = &["post-index-change"];
 

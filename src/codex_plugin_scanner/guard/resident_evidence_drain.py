@@ -13,7 +13,7 @@ from typing import cast
 from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_execution import _matches_variant
 from .native_hook_availability import projected_route
-from .resident_evidence_drain_transport import _decode_batch, _DrainHost
+from .resident_evidence_drain_transport import _decode_batch, _DrainHost, _project_fields
 
 _WIRE = EVIDENCE_DELIVERY["wire"]
 
@@ -133,56 +133,45 @@ class ResidentEvidenceDrain:
                 or callable(getattr(self._host.activity_writer, "recover_drain_store_fatal", None))
             )
         )
-        resident_owns_recovery = "resident" in send
-        health_handoff = "handoff" in send
-        native_health = "native" in send
-        ack = self._store_fatal_ack if health_handoff else None
-        check = self._pending_store_fatal if "check" in send and ack is None else None
-        batch_request: dict[str, object] = {"budget_ms": batch_budget_ms, "shutdown": shutdown}
-        native_observation = features.issuperset(EVIDENCE_DELIVERY["observation"])
-        native_health_transition = health_handoff and features.issuperset(EVIDENCE_DELIVERY["transition"])
-        native_poll = (
-            not shutdown and previous_wait_seconds is not None and features.issuperset(EVIDENCE_DELIVERY["poll_cursor"])
+
+        def identity(cursor: tuple[str, str] | None) -> dict[str, str] | None:
+            return {"epoch": cursor[0], "id": cursor[1]} if cursor is not None else None
+
+        layout = EVIDENCE_DELIVERY["batch_layout"]
+        present = {
+            "polling": not shutdown and previous_wait_seconds is not None,
+            "published": consumer is not None,
+            "attempted": attempted is not None,
+            "generation": attempted is not None and attempted[1] is not None,
+            "ack": self._store_fatal_ack is not None,
+            "pending": self._pending_store_fatal is not None,
+            "clear": self._health_clear(),
+        }
+        batch_request, flags = _project_fields(
+            layout,
+            features,
+            set(send).union(name for name, value in present.items() if value),
+            {
+                "budget": batch_budget_ms,
+                "shutdown": shutdown,
+                "yes": True,
+                "cursor": self._consumer_totals,
+                "interval": self._interval_seconds,
+                "previous_wait": previous_wait_seconds,
+                "native": "native" in send,
+                "ack": identity(self._store_fatal_ack),
+                "pending": identity(self._pending_store_fatal),
+                "candidate": attempted[0] if attempted else None,
+                "generation": attempted[1] if attempted else None,
+                "publication": consumer[1] if consumer else None,
+                "published_generation": consumer[0] if consumer else None,
+            },
         )
-        if native_observation:
-            observation: dict[str, object] = {"cursor": self._consumer_totals}
-            if native_poll:
-                observation["poll"] = {
-                    "interval_seconds": self._interval_seconds,
-                    "previous_wait_seconds": previous_wait_seconds,
-                }
-            if native_health_transition:
-                pending = self._pending_store_fatal
-                observation["health"] = {
-                    "pending": {"epoch": pending[0], "id": pending[1]} if pending is not None else None,
-                    "native_check": native_health,
-                }
-            batch_request["observation"] = observation
-        if attempted is not None:
-            batch_request["consumer_candidates"] = {
-                "attempted": attempted[0],
-                "previous": consumer[1] if consumer is not None else None,
-                "resident_generation": attempted[1],
-            }
-        elif consumer is not None:
-            batch_request["consumer"] = {"resident_generation": consumer[0], "publication": consumer[1]}
-        if ack is not None:
-            batch_request["store_fatal_ack"] = {"epoch": ack[0], "id": ack[1]}
-        if check is not None:
-            batch_request["store_fatal_check"] = {"epoch": check[0], "id": check[1]}
-            if "repair" in send:
-                batch_request["recover_store"] = True
-        if "select" in send:
-            batch_request["recover_store"] = True
-            if self._health_clear():
-                candidate = attempted is not None
-                generation = attempted is not None and attempted[1] is not None
-                wait_feature = _SCHEDULING["shutdown"][int(candidate)][int(generation)]
-                if wait_feature is not None and wait_feature in features:
-                    batch_request["wait_for_quiescence"] = True
+        ack = self._store_fatal_ack if "send_ack" in flags else None
+        check = self._pending_store_fatal if "send_check" in flags else None
         payload = json.dumps(
             {
-                "operation": "hook_direct_evidence_commit",
+                "operation": layout["operation"],
                 "deadline_budget_ms": budget_ms,
                 "request": {
                     "guard_home": str(self._host.guard_home),
@@ -211,11 +200,11 @@ class ResidentEvidenceDrain:
         pages, count, more, failed, decoded = batch
         failure = decoded.get("failure")
         self.last_failure = failure if isinstance(failure, str) else None
-        if resident_owns_recovery:
+        if "resident" in flags:
             self._pending_store_fatal = None
             self._store_fatal_ack = None
-        elif native_health_transition:
-            if not self._apply_health_transition(decoded, deadline_monotonic, native_health, ack, check):
+        elif "transition" in flags:
+            if not self._apply_health_transition(decoded, deadline_monotonic, "native" in flags, ack, check):
                 # A partial transition cannot certify retirement or advance the cursor.
                 self.failures += 1
                 if shutdown:
@@ -225,19 +214,21 @@ class ResidentEvidenceDrain:
             fatal = decoded.get("store_fatal")
             if isinstance(fatal, dict):
                 identifier = fatal.get("id")
-                if health_handoff and isinstance(identifier, str):
+                if "handoff" in flags and isinstance(identifier, str):
                     self._pending_store_fatal = (cast(str, decoded["epoch"]), identifier)
-                self._recover_writer_store(decoded, fatal, deadline_monotonic, health_handoff, native_health, check)
+                self._recover_writer_store(
+                    decoded, fatal, deadline_monotonic, "handoff" in flags, "native" in flags, check
+                )
             self._apply_legacy_health_reply(decoded, ack, check)
         next_wait_seconds = None
         status = decoded.get("consumer")
         confirmed = False
-        if native_observation:
+        if "observed" in flags:
             observed = decoded.get("observation")
             if not isinstance(observed, dict) or not self._apply_observation(observed):
                 self.failures += 1
                 return more, None
-            if native_poll:
+            if "poll_cursor" in flags:
                 wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait

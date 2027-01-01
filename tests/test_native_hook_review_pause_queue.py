@@ -99,7 +99,6 @@ class _BridgeQueueStore(_LegacyQueueStore):
 
 def test_hook_queue_prefers_the_pause_effect_store_method(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     store = _BridgeQueueStore()
-    monkeypatch.setattr(hook_native_review_approval, "native_review_input", lambda *_a, **_k: {})
     monkeypatch.setattr(hook_native_review_approval, "native_review_approval_center_url", lambda _store: "url")
 
     queued = hook_native_review_approval.queue_native_pre_tool_review(
@@ -120,7 +119,6 @@ def test_hook_queue_prefers_the_pause_effect_store_method(monkeypatch: pytest.Mo
 
 def test_hook_queue_falls_back_to_an_older_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     store = _LegacyQueueStore()
-    monkeypatch.setattr(hook_native_review_approval, "native_review_input", lambda *_a, **_k: {})
     monkeypatch.setattr(hook_native_review_approval, "native_review_approval_center_url", lambda _store: "url")
 
     queued = hook_native_review_approval.queue_native_pre_tool_review(

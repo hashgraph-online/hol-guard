@@ -30,7 +30,7 @@ for (const eligible of [false, true]) {
     target.pathname = "/clusters/new";
     target.searchParams.delete("section");
     await page.goto(target.href);
-    await expect(page.getByText(eligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build")).toBeVisible();
+    await expect(page.getByText(eligible ? "Put your AI apps in one conversation." : "Clusters are unavailable in this build")).toBeVisible();
     expect(requests).toEqual([]);
   });
 }

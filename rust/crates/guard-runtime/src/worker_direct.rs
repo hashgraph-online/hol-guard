@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
 impl<R: BufRead, W: Write> Session<R, W> {
-    pub(super) fn direct(&mut self, input: &Value) -> Result<Value, String> {
+    pub(super) fn direct(&mut self, input: &Value, answer_only: bool) -> Result<Value, String> {
         let plan = crate::hook_direct::request_plan();
         let features = input["features"].as_array().ok_or(INVALID)?;
         let attempt = &crate::hook_direct_evidence::delivery_plan()["attempt"];
@@ -44,7 +44,13 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 && attempt["defer_uncertain"][usize::from(continuation)]
                     [usize::from(route.is_some())]
                     == true;
-            return Ok(json!({"deferred":deferred,"uncertain":uncertain,"healthy":true}));
+            // Worker dispatch continues on this pipe. A deferral must never
+            // enter receipt or activity handling as an accepted edge.
+            let mut result = json!({"uncertain":uncertain,"healthy":true});
+            if !answer_only {
+                result["deferred"] = deferred;
+            }
+            return Ok(result);
         }
         if answer["outcome"] == plan["answer"] && response::direct(&answer["edge"], input, &plan) {
             let edge = &answer["edge"];

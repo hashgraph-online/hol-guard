@@ -9,7 +9,6 @@ writes, and prints the report's arm once the run's status is known.
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 
 from .contained_wrapper import OutputFilter
@@ -54,9 +53,4 @@ def report_only(filtered: OutputFilter) -> bool:
 def report_status(filtered: OutputFilter, exit_code: int) -> int:
     """Print the report's arm for `exit_code` and return the shell's status:
     the echo's own when an arm printed, the run's otherwise."""
-    line = filtered.status_line(exit_code)
-    if line is None:
-        return exit_code
-    sys.stdout.write(line)
-    sys.stdout.flush()
-    return 0
+    return filtered.finish(exit_code)

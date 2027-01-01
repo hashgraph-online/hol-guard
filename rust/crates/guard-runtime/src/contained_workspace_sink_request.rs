@@ -2,9 +2,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::hook_direct::contained::request::{
-    with_snapshot, MAX_REQUEST_BYTES, REQUEST_DIRECTORY_PREFIX, REQUEST_FILE_NAME,
-};
+use crate::hook_direct::contained::request::{with_snapshot, MAX_REQUEST_BYTES};
 
 use super::*;
 
@@ -14,21 +12,7 @@ pub(super) fn read_request(
     digest: &str,
     workspace: &Path,
 ) -> Outcome<Map<String, Value>> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| Failure::unauthorized_at("request_no_parent"))?;
-    let parent_named = parent
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(REQUEST_DIRECTORY_PREFIX));
-    let digest_valid = digest.len() == 64
-        && digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-    if path.file_name().and_then(|name| name.to_str()) != Some(REQUEST_FILE_NAME)
-        || !parent_named
-        || !digest_valid
-    {
+    if !crate::contained_test_request::valid_request_path(path, digest) {
         return Err(Failure::unauthorized_at("request_file_shape"));
     }
     let mut site = "request_unreadable";

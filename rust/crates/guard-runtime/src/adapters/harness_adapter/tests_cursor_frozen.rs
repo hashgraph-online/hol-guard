@@ -46,6 +46,7 @@ fn frozen_cursor_prepares_the_bridge_reply_only_for_a_managed_script() {
         )).unwrap();
         assert_eq!(answer["transport"], contract["cursor_launch"]);
         assert_eq!(answer["replies"], contract["cursor_replies"]);
+        assert_eq!(answer["completion"], contract["cursor_completion"]);
         let key = answer["unavailable"].as_str().unwrap();
         let reply = &contract["cursor_frozen"][key];
         let (stdout, status) =

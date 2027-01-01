@@ -80,8 +80,7 @@
             ],
             "fail_secure_unknown_options": false,
             "forbidden_flags": [
-              "--help",
-              "-h"
+              "--help"
             ],
             "interspersed_flags": [],
             "interspersed_options_with_values": [],

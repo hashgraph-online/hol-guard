@@ -120,7 +120,7 @@ impl Target {
 
     /// The revision the proof reads: the local branch Git will check out when
     /// the repository holds one, and the name as written otherwise.
-    fn commit(&self, probe: &Probe) -> Option<String> {
+    pub(super) fn commit(&self, probe: &Probe) -> Option<String> {
         if self.bisect != Bisect::No {
             return super::hooks::bisect::origin(probe)?.commit(probe);
         }

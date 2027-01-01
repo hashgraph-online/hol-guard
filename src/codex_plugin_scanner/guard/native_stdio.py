@@ -100,13 +100,14 @@ def session(
     *,
     limit: int,
     probe: float | None = None,
+    feature: str | None = None,
 ) -> dict[str, Any] | None:
     """Run a single v1 request/result dialogue with a verified executable."""
     from .native_runtime import native_runtime_status
 
     plan = {
         "command": [command, "--stdio"],
-        "feature": f"{command}-v1",
+        "feature": feature or f"{command}-v1",
         "max_frame": limit,
         "reply_limit": limit,
         "request": "request",

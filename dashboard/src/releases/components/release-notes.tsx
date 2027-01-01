@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { HiMiniCheck, HiMiniClipboard } from "react-icons/hi2";
 
 import { parseReleaseInline, parseReleaseMarkdown } from "../release-markdown";
@@ -12,6 +12,27 @@ import type { ReleaseBlock, ReleaseInline, ReleaseListItem } from "../release-ma
  * so a release note cannot inject anything into the dashboard however it is
  * written upstream.
  */
+
+const AsWritten = createContext(false);
+
+/** Text from an agent shows where each link goes, so its words can’t hide the address. */
+function ReleaseLink({ node }: { node: Extract<ReleaseInline, { kind: "link" }> }) {
+  const showAddress = useContext(AsWritten);
+  const [only] = node.children;
+  const named = node.children.length !== 1 || only.kind !== "text" || only.text !== node.href;
+  const shown: readonly ReleaseInline[] = showAddress ? [{ kind: "text", text: node.href }] : node.children;
+  const link = (
+    <a
+      href={node.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded-sm font-medium text-brand-blue underline decoration-brand-blue/35 underline-offset-[3px] transition-colors duration-150 hover:decoration-brand-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30 motion-reduce:transition-none"
+    >
+      <InlineNodes nodes={shown} />
+    </a>
+  );
+  return showAddress && named ? <><InlineNodes nodes={node.children} /> ({link})</> : link;
+}
 
 export function InlineNodes({ nodes }: { nodes: readonly ReleaseInline[] }) {
   return (
@@ -45,17 +66,7 @@ export function InlineNodes({ nodes }: { nodes: readonly ReleaseInline[] }) {
               </em>
             );
           case "link":
-            return (
-              <a
-                key={key}
-                href={node.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-sm font-medium text-brand-blue underline decoration-brand-blue/35 underline-offset-[3px] transition-colors duration-150 hover:decoration-brand-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/30 motion-reduce:transition-none"
-              >
-                <InlineNodes nodes={node.children} />
-              </a>
-            );
+            return <ReleaseLink key={key} node={node} />;
         }
       })}
     </>
@@ -66,17 +77,19 @@ function ListItems({ items, depth }: { items: readonly ReleaseListItem[]; depth:
   return (
     <>
       {items.map((item, position) => (
-        <li key={position} className="pl-1 marker:text-brand-blue/45">
+        <li key={position} value={item.number} className="pl-1 marker:text-brand-blue/45">
           <InlineNodes nodes={item.children} />
-          {item.items.length > 0 ? (
-            <ul className="mt-1.5 list-[circle] space-y-1.5 pl-5">
-              <ListItems items={item.items} depth={depth + 1} />
-            </ul>
-          ) : null}
+          {item.items.length > 0 && <NestedItems items={item.items} depth={depth + 1} />}
         </li>
       ))}
     </>
   );
+}
+
+function NestedItems({ items, depth }: { items: readonly ReleaseListItem[]; depth: number }) {
+  const list = <ListItems items={items} depth={depth} />;
+  if (items[0].number !== undefined) return <ol className="mt-1.5 list-decimal space-y-1.5 pl-5">{list}</ol>;
+  return <ul className="mt-1.5 list-[circle] space-y-1.5 pl-5">{list}</ul>;
 }
 
 /** A command in release notes is there to be run, so it is there to be copied. */
@@ -161,16 +174,21 @@ function Block({ block }: { block: ReleaseBlock }) {
   }
 }
 
-/** Rendered release notes, held to a readable measure. */
-export function ReleaseNotes({ source }: { source: string }) {
-  const blocks = useMemo(() => parseReleaseMarkdown(source), [source]);
+/**
+ * Rendered release notes, held to a readable measure. `asWritten` is for an
+ * agent's answer: every address, indent and symbol stays visible.
+ */
+export function ReleaseNotes({ source, asWritten = false }: { source: string; asWritten?: boolean }) {
+  const blocks = useMemo(() => parseReleaseMarkdown(source, asWritten), [source, asWritten]);
   if (blocks.length === 0) return null;
   return (
-    <div className="max-w-[68ch]">
-      {blocks.map((block, position) => (
-        <Block key={`${block.kind}-${position}`} block={block} />
-      ))}
-    </div>
+    <AsWritten.Provider value={asWritten}>
+      <div className={asWritten ? "max-w-[68ch] whitespace-pre-wrap" : "max-w-[68ch]"}>
+        {blocks.map((block, position) => (
+          <Block key={`${block.kind}-${position}`} block={block} />
+        ))}
+      </div>
+    </AsWritten.Provider>
   );
 }
 

@@ -39,6 +39,8 @@ pub(crate) mod python_json;
 mod review_file;
 #[path = "codex_hook_authority_review_request.rs"]
 mod review_request;
+#[path = "codex_hook_authority_review_session.rs"]
+pub(crate) mod review_session;
 
 use opening::*;
 use python_json::{parse_python_json, python_canonical_json};

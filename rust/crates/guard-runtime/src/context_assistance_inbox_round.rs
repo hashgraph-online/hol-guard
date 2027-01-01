@@ -239,7 +239,8 @@ pub(super) fn previous(engine: &Engine, network: &str) -> Result<Value, RuntimeE
     thread["ended"] = json!(true);
     // Resolve fresh dashboard selections only. A path alone can refer to a
     // different directory since the conversation, even with the same app.
-    if thread["next"].is_null() {
+    // An unfinished follow-up can still go back to the rounds before it.
+    if thread["next"].is_null() || thread["earlier"].is_array() {
         let scopes: Option<Vec<_>> = thread["participants"].as_array().and_then(|apps| {
             apps.iter()
                 .enumerate()

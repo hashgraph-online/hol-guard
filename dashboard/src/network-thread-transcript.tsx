@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { ensureGuardOverlayRoot } from "./guard-overlay-root";
 import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
+import { ReleaseNotes } from "./releases/components/release-notes";
 import { InboxChecks } from "./network-profile-devices";
 import { requestContextWorkspace } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
@@ -57,6 +58,8 @@ export type Thread = {
   thread_id: string;
   folders?: string[];
   follow_up_scopes?: string[];
+  /** Earlier questions these agents were shown, oldest first. */
+  earlier?: { message: string; replies: { app: string; text: string }[] }[];
   message: string;
   received_attachment?: boolean;
   note?: { from: string; text: string };
@@ -70,6 +73,33 @@ export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : l
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
+
+function Question({ text, focus }: { text: string; focus?: Ref<HTMLDivElement> }) {
+  return <div ref={focus} tabIndex={focus ? -1 : undefined} className="ml-auto w-fit max-w-[min(85%,60ch)] scroll-my-24 rounded-2xl bg-surface-2 px-4 py-3 outline-none">
+    <span className="sr-only">You asked: </span>
+    <p className="whitespace-pre-wrap leading-relaxed">{text}</p>
+  </div>;
+}
+
+function Words({ text }: { text: string }) {
+  return <div className="[&_a]:text-blue-700 [&_li]:text-base [&_p]:text-base"><ReleaseNotes asWritten source={text} /></div>;
+}
+
+function Earlier({ message, replies }: NonNullable<Thread["earlier"]>[number]) {
+  const answers = replies.map((reply, i) => <article key={reply.app} className="space-y-2">
+    <h5 className="text-sm font-semibold">{i === replies.length - 1 && "Answer from "}{name(reply.app)}</h5>
+    <Words text={reply.text} />
+  </article>);
+  return <>
+    <Question text={message} />
+    {answers.at(-1)}
+    {answers.length > 1 && <details>
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-blue-700">See how they answered</summary>
+      <div className="space-y-6">{answers.slice(0, -1)}</div>
+    </details>}
+  </>;
+}
+
 type FollowUp = (app: string, text: string) => Promise<"unsaved" | undefined>;
 
 function conversationStatus(thread: Thread, inbox?: string) {
@@ -82,8 +112,8 @@ function conversationStatus(thread: Thread, inbox?: string) {
     if (thread.brief_unavailable) return next + " couldn’t open the project note. Share it again or ask without it.";
     return "Conversation ended before " + next + " replied.";
   }
-  if (inbox) return <>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></>;
-  if (thread.requested) return next + " received the task.";
+  if (inbox) return <span>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></span>;
+  if (thread.requested) return next + " is working on a reply";
   return "Waiting for " + next;
 }
 
@@ -102,64 +132,86 @@ export function Transcript({
   followUp?: FollowUp;
   shareAnswer?: (text: string) => void;
 }) {
-  const summary = thread.participants.length === 1 ? "See request" : "See how they answered";
+  const earlier = thread.earlier ?? [];
+  const question = useRef<HTMLDivElement>(null);
+  const shown = useRef(thread.thread_id);
+  useEffect(() => {
+    // Sending removes the box someone was typing in. Move them to what they asked.
+    if (shown.current !== thread.thread_id && (!document.activeElement || document.activeElement === document.body)) question.current?.focus();
+    shown.current = thread.thread_id;
+  }, [thread.thread_id]);
   const complete = !thread.next && thread.replies.length > 0;
-  const inbox = thread.inbox_names?.[thread.replies.length];
+  const waiting = thread.next && !thread.ended ? name(thread.next) : undefined;
+  const asked = thread.replies.length;
+  const inbox = waiting ? thread.inbox_names?.[asked] : undefined;
+  const extras = !!thread.note || !!thread.received_attachment;
   const replies = thread.replies.map((reply, index) => {
     const folder = thread.folders?.[index];
     const last = complete && index === thread.replies.length - 1;
     return (
-      <div key={thread.thread_id + reply.app} className="space-y-2">
-        <p className="text-sm font-semibold">{last && "Answer from "}{name(reply.app)}</p>
-        <p className="whitespace-pre-wrap leading-relaxed">{reply.text}</p>
-        {folder && !reply.app.startsWith("inbox:") && (
-          <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
-        )}
-        {last && shareAnswer && (
-          <ActionButton variant="outline" onClick={() => shareAnswer(reply.text)}>Share answer…</ActionButton>
-        )}
-      </div>
+      <article key={thread.thread_id + reply.app} className="space-y-2">
+        <h5 className="text-sm font-semibold">{last && "Answer from "}{name(reply.app)}</h5>
+        <Words text={reply.text} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          {folder && !reply.app.startsWith("inbox:") && (
+            <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
+          )}
+          {last && shareAnswer && (
+            <ActionButton variant="outline" onClick={() => shareAnswer(reply.text)}>Share answer…</ActionButton>
+          )}
+        </div>
+      </article>
     );
   });
   return (
-    <div className="space-y-3 [overflow-wrap:anywhere]">
+    <div className="space-y-6 [overflow-wrap:anywhere]">
+      {earlier.length > 1 && <details>
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-blue-700">Show earlier questions ({earlier.length - 1})</summary>
+        <div className="space-y-6">{earlier.slice(0, -1).map((round, i) => <Earlier key={i} {...round} />)}</div>
+      </details>}
+      {earlier.slice(-1).map((round, i) => <Earlier key={i} {...round} />)}
+      <Question text={thread.message} focus={question} />
       {complete && replies.at(-1)}
-      <p role="status" className="text-sm">{conversationStatus(thread, inbox)}</p>
-      {thread.next && !thread.ended && (
-        <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-          {inbox && thread.inbox_until ?
-            <>
-              <p>Keep Guard open until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
-              {thread.relayed && <>
-                <p className="text-sm">Sent. If your agent doesn’t check automatically, use “How to get replies” to ask it to check now.
-                  {thread.project_brief && " Enable project notes for this check."}</p>
-                <InboxChecks key={thread.thread_id + thread.replies.length} network={network} />
-              </>}
-            </>
-            : !thread.requested && (
-            <p>Queued on this device until {name(thread.next)} checks in. Keep Guard open.</p>
-          )}
+      {(replies.length > (complete ? 1 : 0) || extras) && (
+        <details key={thread.thread_id} open={!complete} className={complete ? "border-t border-brand-dark/10" : undefined}>
+          <summary className={complete ? "min-h-11 cursor-pointer py-3 text-sm font-medium text-blue-700" : "hidden"}>
+            {replies.length > 1 ? "See how they answered" : "See the note you shared"}
+          </summary>
+          <div className="space-y-6">
+            {thread.received_attachment && <p className="text-sm">A received note was shared for this request only. It stays in the original project.</p>}
+            {thread.note && (
+              <blockquote className="whitespace-pre-wrap rounded-lg bg-surface-1 px-4 py-3 text-sm leading-relaxed">
+                <strong className="block font-semibold">Note from {name(thread.note.from)}</strong>
+                <span>{thread.note.text}</span>
+              </blockquote>
+            )}
+            {complete ? replies.slice(0, -1) : replies}
+          </div>
+        </details>
+      )}
+      <p role="status" className={complete ? "sr-only" : "flex items-center gap-2.5 text-sm font-medium"}>
+        {waiting && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand-blue motion-safe:animate-pulse" />}
+        {conversationStatus(thread, inbox)}
+      </p>
+      {waiting && (
+        <div className="space-y-3 text-sm">
+          {inbox && thread.inbox_until ? <>
+            <p>Keep Guard open until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
+            {thread.relayed && <>
+              <p>Sent. If your agent doesn’t check automatically, use “How to get replies” to ask it to check now.
+                {thread.project_brief && " Enable project notes for this check."}</p>
+              <InboxChecks key={thread.thread_id + asked} network={network} />
+            </>}
+          </> : <p>
+            {thread.participants.length > 1 && `${asked} of ${thread.participants.length} have answered. `}
+            {thread.requested ? "The reply appears here as soon as it’s ready." : `${waiting} starts when it picks up your question. Keep Guard open.`}
+          </p>}
           <ActionButton variant="outline" disabled={busy} onClick={() => void stop()}>
             Stop waiting
           </ActionButton>
-          <p className="text-xs">Stops the next turn. Agents may still answer messages already sent.</p>
+          <p className="text-xs">No one else will be asked. An agent that already has your question may still answer.</p>
         </div>
       )}
-      <details key={thread.thread_id} open={!complete} className="border-t border-brand-dark/10">
-        <summary className="cursor-pointer py-3 font-medium text-blue-700">
-          {complete ? summary : "See request and replies"}
-        </summary>
-        <div className="space-y-4 border-l-2 border-brand-dark/10 pl-3">
-          <p className="whitespace-pre-wrap"><strong>You</strong> {thread.message}</p>
-          {thread.received_attachment && <p>A received note was shared for this request only. It stays in the original project.</p>}
-          {thread.note && (
-            <blockquote className="whitespace-pre-wrap">
-              <strong>Note from {name(thread.note.from)}</strong> {thread.note.text}
-            </blockquote>
-          )}
-          {complete ? replies.slice(0, -1) : replies}
-        </div>
-      </details>
     </div>
   );
 }

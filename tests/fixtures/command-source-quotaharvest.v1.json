@@ -85,8 +85,7 @@
                   ],
                   "fail_secure_unknown_options": false,
                   "forbidden_flags": [
-                    "--help",
-                    "-h"
+                    "--help"
                   ],
                   "interspersed_flags": [],
                   "interspersed_options_with_values": [],
@@ -150,6 +149,34 @@
     }
   },
   "cases": [
+    {
+      "command": "quotaharvest discard -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.quotaharvest"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "discard-short-h",
+      "rule_id": "command.quotaharvest.discard"
+    },
+    {
+      "command": "quotaharvest discard -h",
+      "disabled_permissions": [
+        "command.quotaharvest.permission.discard"
+      ],
+      "enabled_extensions": [
+        "command.quotaharvest"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "discard-short-h-permission-off",
+      "rule_id": "command.quotaharvest.discard"
+    },
     {
       "command": "quotaharvest discard --to main",
       "disabled_permissions": [],

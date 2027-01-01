@@ -138,3 +138,56 @@ pub(crate) fn encode_output(output: &ContainedOutput) -> Value {
 #[cfg(test)]
 #[path = "contained_wrapper_plan_op_tests.rs"]
 mod tests;
+
+/// Status before any trailing echo, after the final filter has run.
+pub(crate) fn status(kind: &str, exit_code: i32, chain: Option<i32>) -> i32 {
+    match kind {
+        "pipe" => chain.unwrap_or(0),
+        "head" | "tail" => 0,
+        _ => exit_code,
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Report<'a> {
+    pub(crate) kind: &'a str,
+    pub(crate) exit_code: i32,
+    pub(crate) chain: Option<i32>,
+    pub(crate) status_label: Option<&'a str>,
+    pub(crate) status_from_core: bool,
+    pub(crate) success_label: Option<&'a str>,
+    pub(crate) failure_label: Option<&'a str>,
+}
+
+impl Report<'_> {
+    /// Return the last pipeline status and the line printed by a reached echo.
+    pub(crate) fn finish(&self) -> (i32, Option<String>) {
+        let ended = status(self.kind, self.exit_code, self.chain);
+        let line = if let Some(label) = self.status_label {
+            let printed = if self.status_from_core {
+                self.exit_code
+            } else {
+                ended
+            };
+            Some(format!("{label}{printed}\n"))
+        } else {
+            let arm = if ended == 0 {
+                self.success_label
+            } else {
+                self.failure_label
+            };
+            arm.map(|label| format!("{label}\n"))
+        };
+        (ended, line)
+    }
+}
+
+pub(crate) fn report(input: &Value) -> Option<Value> {
+    use serde::Deserialize;
+    let report = Report::deserialize(input).ok()?;
+    if !matches!(report.kind, "all" | "head" | "tail" | "pipe") {
+        return None;
+    }
+    let (ended, line) = report.finish();
+    Some(json!({"ended":ended, "line":line, "status":if line.is_some() {0} else {ended}}))
+}

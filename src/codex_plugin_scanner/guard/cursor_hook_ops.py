@@ -52,7 +52,7 @@ def cursor_native_hook_state(context: HarnessContext) -> dict[str, object]:
 
 def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
     """Hand a legacy frozen Cursor launch to the native bridge."""
-    from .hook_review.hook_fail_closed import CURSOR_FROZEN, CURSOR_LAUNCH, CURSOR_REPLIES
+    from .hook_review.hook_fail_closed import CURSOR_FROZEN, CURSOR_LAUNCH, CURSOR_PROTOCOL
     from .native_hook_availability import _same_field, projected_route
     from .native_runtime import _isolated_environment_with, persistent_executable, runtime_for_call
     from .strict_json_pairs import unique_json_object
@@ -86,13 +86,11 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
 
     # Previous runtimes omit the launch plan. Never execute commands supplied
     # by a resident that disagree with the packaged native protocol.
-    if not _same_field(plan.get("transport", CURSOR_LAUNCH), CURSOR_LAUNCH) or not _same_field(
-        plan.get("replies", CURSOR_REPLIES), CURSOR_REPLIES
-    ):
+    if any(not _same_field(plan.get(key, expected), expected) for key, expected in CURSOR_PROTOCOL.items()):
         return unavailable()
     # The v1 table also describes older clients. Require the managed
     # command even when borrowing an executable for a synchronous call.
-    feature, bridge, rejected = CURSOR_LAUNCH["frozen"][0]
+    feature, bridge, _ = CURSOR_LAUNCH["frozen"][0]
     native = None
     if getattr(sys, "frozen", False):
         with suppress(OSError, RuntimeError, ValueError, subprocess.SubprocessError):
@@ -106,12 +104,8 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
         # The loader sees the isolated environment. The bridge reads the
         # original variables as data when it stamps the hook.
         prefix = CURSOR_LAUNCH["prefix"]
-        try:
-            environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
-            environment.update((prefix + name, value) for name, value in os.environ.items())
-        except KeyError:
-            # A variable disappeared during capture. Keep the event-specific reply.
-            return unavailable()
+        environment = _isolated_environment_with(("HOL_GUARD_DESKTOP", "HOL_GUARD_DESKTOP_HOOK_PROXY"))
+        environment.update((prefix + name, value) for name, value in os.environ.items())
         environment[CURSOR_LAUNCH["cwd"]] = os.getcwd()
         remaining = deadline - time.monotonic()
         budget_ms = int((remaining - CURSOR_LAUNCH["grace_ms"] / 1000) * 1_000)
@@ -127,18 +121,21 @@ def run_frozen_cursor_hook(argv: Sequence[str]) -> int:
             timeout=remaining,
             check=False,
         )
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        response = json.loads(completed.stdout, object_pairs_hook=unique_json_object) if completed.stdout else None
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return unavailable()
-    if completed.returncode == rejected and not completed.stdout:
+    document = isinstance(response, dict)
+    route = projected_route(
+        CURSOR_PROTOCOL["completion"],
+        {
+            "status": completed.returncode,
+            "permission": response.get("permission") if isinstance(response, dict) else None,
+        },
+        {"$silent": not completed.stdout, "$document": document, "$empty": not response},
+    )
+    if route == "refuse":
         return completed.returncode
-    route = CURSOR_REPLIES.get(str(completed.returncode))
-    if route is None:
-        return unavailable()
-    try:
-        response = json.loads(completed.stdout, object_pairs_hook=unique_json_object)
-    except (ValueError, RecursionError):
-        return unavailable()
-    if not isinstance(response, dict) or projected_route(route, response, {"$empty": not response}) != "emit":
+    if route != "emit" or time.monotonic() >= deadline:
         return unavailable()
     sys.stdout.write(completed.stdout)
     return completed.returncode

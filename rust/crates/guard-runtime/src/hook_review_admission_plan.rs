@@ -102,6 +102,106 @@ impl Request {
     }
 }
 
+/// Return the ordered transports on the existing reply. Execution remains
+/// deferred until the host has crossed its final policy fence.
+pub(crate) fn final_routes(
+    host: &Value,
+    harness: &str,
+    response: &Value,
+    live: Option<&Value>,
+) -> Value {
+    let stage = match live {
+        Some(result) => Stage::Live {
+            completed: result["completed"].clone(),
+            action: result["action"].clone(),
+            handled: result
+                .get("review_admission_handled")
+                .cloned()
+                .unwrap_or(json!(false)),
+        },
+        None => Stage::Worker {
+            claim_saved_approval: host["claim"] == true,
+        },
+    };
+    let request = Request {
+        harness: harness.to_owned(),
+        approval_reuse_status: response["approval_reuse_status"].clone(),
+        bridge: false,
+        direct: host["direct"] == true,
+        legacy: host["legacy"] == true,
+        stage,
+    };
+    json!(request.routes())
+}
+
+/// Only an explicit unknown-method reply permits another write. The host
+/// retains the payload, relay launch and timestamp for the whole exchange.
+pub(crate) fn record_pause(
+    facts: &Value,
+    action: &Value,
+    selected: &Value,
+    call: &mut impl FnMut(Value) -> Result<Value, String>,
+) -> Result<(), String> {
+    let unavailable = "native_hook_review_pause_unavailable";
+    let request = Request {
+        harness: facts["harness"].as_str().ok_or(unavailable)?.to_owned(),
+        approval_reuse_status: selected["response"]["approval_reuse_status"].clone(),
+        bridge: selected["bridge"] == true,
+        direct: selected["direct"] == true,
+        legacy: selected["legacy"] == true,
+        stage: Stage::Pause {
+            action: action.as_str().ok_or(unavailable)?.to_owned(),
+            claim_saved_approval: facts["claim"].as_bool().ok_or(unavailable)?,
+            claimed: facts["claimed"].as_bool().ok_or(unavailable)?,
+        },
+    };
+    record_routes(
+        &request.approval_reuse_status,
+        &json!(request.routes()),
+        |route| call(json!({"op":"record","route":route,"action":action})),
+    )
+}
+
+fn next_write(status: &Value, first: bool, unknown: bool) -> &'static str {
+    if crate::native_admitted_call::accepted(Some(status)) && (first || unknown) {
+        "record"
+    } else {
+        "stop"
+    }
+}
+
+/// Advance only on a definitive unsupported-method acknowledgement. A
+/// missing, malformed or failed reply may already have committed a witness.
+pub(crate) fn record_routes(
+    status: &Value,
+    routes: &Value,
+    mut call: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<(), String> {
+    let invalid = "native_hook_edge_invalid_response";
+    let routes = routes.as_array().ok_or(invalid)?;
+    let mut previous = 0;
+    for route in routes {
+        let order = match route.as_str() {
+            Some("pause") => 1,
+            Some("direct") => 2,
+            Some("legacy") if previous != 0 => 3,
+            _ => return Err(invalid.into()),
+        };
+        if order <= previous {
+            return Err(invalid.into());
+        }
+        previous = order;
+    }
+    let mut unknown = false;
+    for (index, route) in routes.iter().enumerate() {
+        if next_write(status, index == 0, unknown) != "record" {
+            break;
+        }
+        unknown = call(route.as_str().ok_or(invalid)?)?["unknown"] == true;
+    }
+    Ok(())
+}
+
 /// Compile the native planner for a worker that cannot afford a separate
 /// resident call between final settlement and recording the witness.
 pub(super) fn delivery_plan() -> Value {
@@ -139,6 +239,21 @@ pub(super) fn delivery_plan() -> Value {
     }
 
     let accepted = ("status", json!(["accepted"]));
+    let advance = project_routes(
+        &[
+            accepted.clone(),
+            ("$first", json!([true])),
+            ("$unknown", json!([true])),
+        ],
+        &mut json!({}),
+        |edge| {
+            next_write(
+                &edge["status"],
+                edge["$first"] == true,
+                edge["$unknown"] == true,
+            )
+        },
+    );
     let claim = ("claim", json!([true]));
     let host = ("harness", json!(["codex"]));
     let mut pause = json!({});
@@ -226,7 +341,7 @@ pub(super) fn delivery_plan() -> Value {
     );
     json!({
         "live": live, "worker": worker, "pause": pause, "routes": routes,
-        "relay": relay, "witness": crate::native_admitted_call::witness_fields()
+        "advance": advance, "relay": relay, "witness": crate::native_admitted_call::witness_fields()
     })
 }
 

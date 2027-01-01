@@ -25,7 +25,7 @@ def _off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     """These cases cover the routes after the Windows command-list check,
     which asks about the issued call first; they run them the same way on
     every host."""
-    monkeypatch.setattr(sink.sys, "platform", "linux")
+    monkeypatch.setattr(sink.restricted_workspace_windows, "platform", "linux")
 
 
 def required_profile() -> dict[str, object]:

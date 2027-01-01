@@ -214,7 +214,7 @@ def test_wrapped_package_retry_uses_one_fresh_parent_review(tmp_path: Path, monk
 
 
 def test_receipt_steps_require_a_fresh_parent_answer() -> None:
-    from codex_plugin_scanner.guard.runtime.contained_test_request import check_receipt
+    from tests.restricted_native_clients import check_receipt
 
     receipt = {
         "decision": "deny",

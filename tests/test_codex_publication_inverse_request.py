@@ -52,21 +52,28 @@ def test_inverse_creation_rechecks_the_journal_before_signing(inverse, tmp_path)
 
 
 def test_inverse_capture_binds_the_decoded_config_before_reopening(inverse, tmp_path):  # noqa: F811
-    from codex_plugin_scanner.guard.codex_hook_authority_record import read_review_request_file
+    from codex_plugin_scanner.guard.codex_hook_authority_record import _review_request_call
+    from codex_plugin_scanner.guard.native_transition_files import transition_context
 
     context, config, manifest, _, plan = inverse
     before = participant_digests(context, config, manifest)
     path, digest = capture(context, config, plan, tmp_path)
 
     def finalize(decoded):
-        return read_review_request_file(
-            str(path),
-            digest,
-            kind="inverse_request",
-            guard_home=str(context.guard_home),
-            config_path=str(config),
-            deadline=time.monotonic() + 30,
-            capture=lambda: {"home": str(decoded.guard_home), **decoded._fields()},
+        return _review_request_call(
+            "codex-hook-inverse-capture-finalize-v1",
+            lambda: {
+                "op": "finalize_inverse_capture",
+                "path": str(path),
+                "expected_sha256": digest,
+                "kind": "inverse_request",
+                "guard_home": str(context.guard_home),
+                "config_path": str(config),
+                "now_monotonic": time.monotonic(),
+                "payload": {"home": str(decoded.guard_home), **decoded._fields()},
+                "review_context": transition_context(),
+            },
+            time.monotonic() + 30,
         )
 
     with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):

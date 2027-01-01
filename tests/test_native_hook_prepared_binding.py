@@ -137,8 +137,10 @@ def test_initial_observation_keeps_the_existing_refresh(
         ]
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    plan_refresh = Mock(return_value={"decision": "refresh", "generation": 2, "replacement_mode": "enforce"})
-    monkeypatch.setattr(review, "native_review_retry_decision", plan_refresh)
+    plan_refresh = Mock(
+        return_value={"decision": {"decision": "refresh", "generation": 2, "replacement_mode": "enforce"}}
+    )
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", plan_refresh)
     deadline = time.monotonic() + 2
 
     assert _review_prompt(worker, tmp_path, deadline)["policy_action"] == "allow"

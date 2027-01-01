@@ -263,8 +263,40 @@ impl Arguments {
     }
 }
 
+/// The CLI connects a private socket to stdin. After the exclusive claim
+/// request registration for a cold start or a workspace with its own policy.
+/// A live home publisher alone does not establish coverage of that overlay.
+fn ensure_publisher(home: &Path, workspace: &Path) -> Outcome<()> {
+    use crate::policy_store::policy_store_direct_lane::subdirectory::overlay_absent;
+    use nix::sys::socket::{recv, send, MsgFlags};
+    use std::os::fd::AsRawFd;
+
+    let fd = std::io::stdin().as_raw_fd();
+    let request = if overlay_absent(workspace) && crate::posix_hook_ack::publisher_live(home) {
+        b"L"
+    } else {
+        b"P"
+    };
+    let failure = || Failure::unauthorized_at("cli_publisher_unavailable");
+    if send(fd, request, MsgFlags::MSG_DONTWAIT) != Ok(1) {
+        return Err(failure());
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut reply = [0; 1];
+    loop {
+        match recv(fd, &mut reply, MsgFlags::MSG_DONTWAIT) {
+            Ok(1) if reply == *b"+" => return Ok(()),
+            Err(nix::errno::Errno::EAGAIN) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => return Err(failure()),
+        }
+    }
+}
+
 fn sink(
     arguments: &Arguments,
+    cli: bool,
     signals: &process::Signals,
     seen: &mut failure_record::Seen,
 ) -> Outcome<i32> {
@@ -285,6 +317,9 @@ fn sink(
         &arguments.request_sha256,
         &workspace,
     )?;
+    if cli {
+        ensure_publisher(&arguments.guard_home, &workspace)?;
+    }
     let authority = Authority {
         arguments,
         workspace: path_text(&workspace)?,

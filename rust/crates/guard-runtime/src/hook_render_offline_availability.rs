@@ -1,9 +1,26 @@
 //! Fixed replies for workers without a renderer.
+pub(super) const UNAVAILABLE_KINDS: [&str; 2] =
+    ["unavailable_event", "unavailable_event_failure_reason"];
+
 use serde_json::{json, Map, Value};
 
 use crate::hook_direct::{lifecycle::PASSTHROUGH_PERMISSION_HARNESSES, pi};
 use crate::hook_fail_closed_envelopes::{frozen, frozen_families};
 use crate::hook_payload_facts_op as facts;
+
+// Interpreter facts are collected before the resident can be trusted.
+// Freeze the complete search list with the installer for that bootstrap.
+fn interpreter_layout() -> Value {
+    let mut suffixes = Vec::new();
+    for lib in ["lib", "lib64"] {
+        for version in ["{major}", "{major}.{minor}"] {
+            for directory in ["site-packages", "dist-packages"] {
+                suffixes.push(format!("{lib}/python{version}/{directory}"));
+            }
+        }
+    }
+    json!({"sysconfig": ["purelib", "platlib"], "suffixes": suffixes})
+}
 
 pub(super) fn outage_reply(matches: bool, identified: bool, response: bool) -> &'static str {
     match (matches, identified, response) {
@@ -108,6 +125,22 @@ fn outage_protocol() -> Value {
 
 /// Older renderers omit the pending stamp. Recorded activity always wins.
 /// A missing event uses the worker's offline identity, never a wire override.
+pub(super) fn activity_route(post: bool, attempt: &Value, stamps: &Value) -> &'static str {
+    if attempt["$uncertain"] == true
+        || attempt["$submitted"] == true
+        || stamps["activity_recorded"] == true
+    {
+        "skip"
+    } else if stamps["post_tool_activity_pending"]
+        .as_bool()
+        .unwrap_or(post)
+    {
+        "record"
+    } else {
+        "skip"
+    }
+}
+
 fn outage_delivery() -> Value {
     use crate::resident_hook_handoff::project_routes;
     let mut activity = Map::new();
@@ -121,21 +154,7 @@ fn outage_delivery() -> Value {
                 ("post_tool_activity_pending", json!([!post])),
             ],
             &mut json!({"post": post}),
-            |facts| {
-                if facts["$uncertain"] == true
-                    || facts["$submitted"] == true
-                    || facts["activity_recorded"] == true
-                {
-                    "skip"
-                } else if facts["post_tool_activity_pending"]
-                    .as_bool()
-                    .unwrap_or(facts["post"] == true)
-                {
-                    "record"
-                } else {
-                    "skip"
-                }
-            },
+            |facts| activity_route(facts["post"] == true, facts, facts),
         );
         activity.insert(event.to_owned(), route);
     }
@@ -283,51 +302,9 @@ fn worker_fallback(permissions: &Value, structured: &Map<String, Value>) -> Resu
 
 /// The caller frames the request before dispatch. Use the same limits the
 /// resident enforces when computing its request digest.
-fn render_transport() -> Value {
-    use crate::hook_render_op::{CONTAINMENT_CLI_COMMAND, CONTAINMENT_CLI_FEATURE};
-    use guard_contracts::{
-        hook_render_max_bytes, HOOK_RENDER_FEATURE, HOOK_RENDER_REQUEST_SCHEMA,
-        HOOK_RENDER_RESULT_SCHEMA,
-    };
-
-    let limits: Map<String, Value> = [
-        "*",
-        "cli_hook_emit",
-        "cursor_shell_route",
-        "binding_recording_only",
-        "hermes_bridge",
-        "muse_bridge",
-        "saved_approval",
-        "package_review_settle",
-        "review_reuse",
-        "unavailable_event",
-        "unavailable_event_failure_reason",
-        "exact_command_block",
-    ]
-    .into_iter()
-    .map(|kind| (kind.to_owned(), json!(hook_render_max_bytes(kind))))
-    .collect();
-    json!({
-        "feature": HOOK_RENDER_FEATURE,
-        "request": HOOK_RENDER_REQUEST_SCHEMA,
-        "result": HOOK_RENDER_RESULT_SCHEMA,
-        "containment_feature": CONTAINMENT_CLI_FEATURE,
-        "containment_command": CONTAINMENT_CLI_COMMAND,
-        "site_review": [
-            crate::hook_direct::saved_decision::site_grant::BROWSER_REVIEW_CODE,
-            crate::policy_enforcement::BROWSER_REAPPROVAL_REASON,
-        ],
-        "limits": limits,
-        "timeout_ms": 5000,
-        "probe": {"kind": "cursor_shell_route", "op": "answer", "key": "probe_budget_ms", "timeout_ms": 9000},
-        "failure_timeout_ms": 250,
-        "failure_kinds": ["availability_response", "fail_closed_verdict", "fail_closed_review_verdict"],
-        "outcomes": ["document", "silent", "fallback"],
-        "policy_status": "structured_outage",
-        "unavailable": ["unavailable_event", "unavailable_event_failure_reason"],
-        "verdict": ["fail_closed_verdict", "fail_closed_review_verdict"],
-    })
-}
+#[path = "hook_render_transport_plan.rs"]
+mod transport_plan;
+use transport_plan::render_transport;
 
 use crate::hook_artifact_compose_transport as artifact;
 
@@ -441,6 +418,7 @@ pub(super) fn project() -> Result<Value, String> {
         "authority_repair": crate::transition_files::repair_transport(),
         "launch_approval_outage": crate::hook_launch_approval::outage(),
         "launch_settlement_fields": crate::hook_launch_approval::settlement_fields(),
+        "interpreter_layout": interpreter_layout(),
         "manifest_refusals": crate::codex_hook_manifest_refusal::transport(),
         "hook_observations": crate::policy_snapshot_publish::transitions::hook_observation_transport(),
         "event_fields": facts::CLI_EVENT_KEYS,
