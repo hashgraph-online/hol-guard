@@ -1,9 +1,41 @@
 use super::*;
 use crate::context_assistance_agents::{Credential, Input};
 
+fn offers_questions(home: &std::path::Path) -> bool {
+    #[cfg(feature = "agent_network_mls")]
+    return crate::context_assistance_engine::cluster_ask::offered(home);
+    #[cfg(not(feature = "agent_network_mls"))]
+    {
+        let _ = home;
+        false
+    }
+}
+
 impl Service {
     /// Observe existing connection metadata without waking the worker or extending its lease.
-    pub(crate) fn watch_agent_tools(&self, credential: Credential) -> Result<Value, String> {
+    /// An ended pairing still leaves the question tools a person turned on.
+    pub(crate) fn watch_agent_tools(
+        &self,
+        home: &std::path::Path,
+        credential: Credential,
+    ) -> Result<Value, String> {
+        let asks = {
+            let state = lock(&self.state)?;
+            state.permitted() && state.settings.effective.features.agent_context
+        } && offers_questions(home);
+        let tools = match self.paired_tools(credential) {
+            Err(code) if asks && code == "native_context_assistance_context_scope_denied" => {
+                json!([])
+            }
+            tools => tools?,
+        };
+        Ok(
+            json!({"schema":"guard-cigar-agent-data.v1","data_role":true,
+            "result":{"tools":tools,"asks":asks}}),
+        )
+    }
+
+    fn paired_tools(&self, credential: Credential) -> Result<Value, String> {
         let (actor, generation) = {
             let state = lock(&self.state)?;
             let actor = state
@@ -24,10 +56,7 @@ impl Service {
             return Err("native_context_assistance_context_stale".into());
         }
         let tools = tools.map_err(|error| format!("native_context_assistance_{}", error.code()))?;
-        Ok(
-            json!({"schema":"guard-cigar-agent-data.v1","data_role":true,
-            "result":{"tools":tools}}),
-        )
+        Ok(json!(tools))
     }
 
     pub(crate) fn agent(
@@ -48,11 +77,7 @@ impl Service {
             if matches!(input, Input::Discover {}) {
                 drop(state);
                 // Listed even while the worker starts; the call waits for it.
-                #[cfg(feature = "agent_network_mls")]
-                let asks =
-                    permitted && crate::context_assistance_engine::cluster_ask::offered(home);
-                #[cfg(not(feature = "agent_network_mls"))]
-                let asks = false;
+                let asks = permitted && offers_questions(home);
                 return Ok(
                     json!({"schema":"guard-cigar-agent-data.v1","data_role":true,
                     "result":{"available":ready,"asks":asks,"tools":if ready { vec!["get_context_status"] } else { Vec::<&str>::new() }}}),

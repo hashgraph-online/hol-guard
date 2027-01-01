@@ -36,7 +36,7 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         )
         .map_err(|_| "native_context_assistance_agent_request_invalid")?;
         let data = if let Input::Watch { credential } = input {
-            service.watch_agent_tools(credential)?
+            service.watch_agent_tools(home, credential)?
         } else {
             let generation = service.configuration_generation()?;
             let settings = crate::guard_config_load::context_assistance_config(home)

@@ -88,6 +88,15 @@ pub(super) fn persist(
         .map_err(|_| RuntimeError::TransportFailed)
 }
 
+pub(super) fn erase(home: &Path, key: &str) -> Result<(), RuntimeError> {
+    match std::fs::remove_file(EncryptedFileSecretStore::new(home).path_for(key)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(RuntimeError::StorageRepairRequired)
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn stored(home: &Path, key: &str) -> Result<Value, RuntimeError> {
     let mut store = EncryptedFileSecretStore::new(home);
     let Some(bytes) = crate::policy_store::read_private_file(

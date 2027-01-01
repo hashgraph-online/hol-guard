@@ -80,6 +80,31 @@ impl Engine {
         self.save_picked();
     }
 
+    /// Closes a project the person took back. The live folder closes even when
+    /// its record cannot be updated, and the request then says so.
+    pub(super) fn take_back(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        id: &str,
+    ) -> Result<Value, RuntimeError> {
+        let forgotten = self.forget_pick(id);
+        // Trying again after a failed write still clears the saved choice,
+        // though the project itself is already closed.
+        #[cfg(feature = "agent_network_mls")]
+        let retried = self.ask_withheld && !self.scopes.contains_key(id);
+        #[cfg(not(feature = "agent_network_mls"))]
+        let retried = false;
+        #[cfg(feature = "agent_network_mls")]
+        let forgotten = forgotten.and(self.forget_ask_for(id));
+        if !retried {
+            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+            scope.clear_contexts();
+            close_graph(runtime, &mut scope.graph)?;
+            self.scopes.remove(id);
+        }
+        forgotten.map(|_| json!({"revoked":true, "scope_id":id}))
+    }
+
     /// The person took the folder back; it is not restored again.
     pub(super) fn forget_pick(&mut self, id: &str) -> Result<(), RuntimeError> {
         let Some(workspace) = self.hand_picked(id) else {

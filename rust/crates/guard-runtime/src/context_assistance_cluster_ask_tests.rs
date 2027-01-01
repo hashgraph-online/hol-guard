@@ -134,3 +134,37 @@ fn an_unfinished_question_says_whether_to_wait() {
     assert_eq!(answers(&thread, "q")["status"], "stopped");
     assert_eq!(answers(&Value::Null, "q")["status"], "gone");
 }
+
+fn engine(home: &Path) -> Engine {
+    Engine::new(home.to_path_buf(), &Default::default(), None)
+}
+
+#[test]
+fn a_withdrawn_choice_that_cannot_be_erased_is_refused_until_it_is() {
+    let (_dir, home) = home();
+    save(&home, Some(&consent())).unwrap();
+    let path = crate::encrypted_secret_store::EncryptedFileSecretStore::new(&home).path_for(&key());
+    let kept = std::fs::read(&path).unwrap();
+    // A folder in its place can be neither overwritten nor deleted as a file.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let mut engine = engine(&home);
+    engine.ask_withheld = true;
+    assert!(engine.forget_ask_for("closed-project").is_err());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, kept).unwrap();
+    assert!(engine.ask_withheld);
+    assert_eq!(engine.consented().unwrap_err(), RuntimeError::ScopeDenied);
+    // Trying again clears it, though the project is no longer open.
+    engine.forget_ask_for("closed-project").unwrap();
+    assert!(!engine.ask_withheld);
+    assert_eq!(saved(&home).unwrap(), None);
+}
+
+#[test]
+fn closing_an_unrelated_project_leaves_the_choice_alone() {
+    let (_dir, home) = home();
+    save(&home, Some(&consent())).unwrap();
+    engine(&home).forget_ask_for("unknown").unwrap();
+    assert_eq!(saved(&home).unwrap(), Some(consent()));
+}

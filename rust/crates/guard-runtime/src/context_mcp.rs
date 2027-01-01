@@ -167,7 +167,13 @@ impl Session<'_> {
         }
         let (available, asks) = Self::discover(ask)?;
         let mut tools = if self.credential.is_some() {
-            self.ensure(ask).and_then(|()| self.current_tools(ask))?
+            let paired = self.ensure(ask).and_then(|()| self.current_tools(ask));
+            // An ended pairing must not take the question tools with it.
+            if asks {
+                paired.unwrap_or_default()
+            } else {
+                paired?
+            }
         } else if available && !self.started {
             // An app can list the check tool without starting a pairing.
             vec![catalog::STATUS_TOOL.to_owned()]
@@ -235,7 +241,15 @@ fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
     }
     // An existing context grant can outlive the Clusters setting.
     match ask(json!({"action": "watch", "credential": credential})) {
-        Ok(state) => json!({"tool_names": state["tools"]}),
+        Ok(mut state) => {
+            // The same names `tools` lists, or every check reports a change.
+            if state["asks"] == true && session.clusters_enabled() {
+                if let Some(names) = state["tools"].as_array_mut() {
+                    names.extend(catalog::ASK_TOOLS.map(Value::from));
+                }
+            }
+            json!({"tool_names": state["tools"]})
+        }
         Err(code) if code == "native_context_assistance_context_scope_denied" => {
             json!({"tool_names": []})
         }

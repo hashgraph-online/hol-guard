@@ -95,3 +95,22 @@ fn a_follow_up_id_is_optional() {
         .unwrap();
     assert_eq!(tool["input_schema"]["required"], json!(["text"]));
 }
+
+#[test]
+fn an_ended_pairing_keeps_the_question_tools() {
+    for asks in [true, false] {
+        let mut ask = |message: Value| match message["action"].as_str() {
+            Some("discover") => Ok(json!({"available":true,"asks":asks})),
+            _ => Err("native_context_assistance_context_scope_denied".to_owned()),
+        };
+        let mut paired = session(&|| true);
+        paired.credential = Some("a".repeat(64));
+        let reply = answer(&json!({"op":"tools"}), &mut paired, &mut ask);
+        let expected: &[&str] = if asks {
+            &["ask_cluster", "read_cluster_answer"]
+        } else {
+            &[]
+        };
+        assert_eq!(names(&reply), expected);
+    }
+}

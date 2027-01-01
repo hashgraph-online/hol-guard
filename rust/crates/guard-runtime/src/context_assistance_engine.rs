@@ -136,6 +136,9 @@ pub(crate) struct Engine {
     agents: crate::context_assistance_agents::Sessions,
     #[cfg(feature = "agent_network_mls")]
     threads: BTreeMap<String, thread::Conversation>,
+    /// Set when a withdrawn choice to let apps ask could not be erased.
+    #[cfg(feature = "agent_network_mls")]
+    ask_withheld: bool,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -209,6 +212,8 @@ impl Engine {
             agents: Default::default(),
             #[cfg(feature = "agent_network_mls")]
             threads: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            ask_withheld: false,
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -458,18 +463,7 @@ impl Engine {
                         .ok_or(RuntimeError::ContextStale)?;
                     policy_current(&self.home, retained, runtime)?;
                 }
-                // The live folder closes even when its record cannot be updated.
-                let forgotten = self.forget_pick(&scope_id);
-                #[cfg(feature = "agent_network_mls")]
-                let forgotten = forgotten.and(self.forget_ask_for(&scope_id));
-                let scope = self
-                    .scopes
-                    .get_mut(&scope_id)
-                    .ok_or(RuntimeError::ScopeDenied)?;
-                scope.clear_contexts();
-                close_graph(runtime, &mut scope.graph)?;
-                self.scopes.remove(&scope_id);
-                forgotten.map(|_| json!({"revoked":true, "scope_id":scope_id}))
+                self.take_back(runtime, &scope_id)
             }
             other => self.scoped(runtime, other),
         }?;

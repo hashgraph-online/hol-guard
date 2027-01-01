@@ -53,9 +53,15 @@ fn saved(home: &Path) -> Result<Option<Consent>, RuntimeError> {
         .map_err(|_| RuntimeError::StorageRepairRequired)
 }
 
+/// A withdrawn choice that can't be overwritten is deleted instead, so it
+/// never comes back.
 fn save(home: &Path, consent: Option<&Consent>) -> Result<(), RuntimeError> {
     draft::locked(home, || {
-        draft::persist(home, &key(), &json!(consent), 64 * 1024)
+        let written = draft::persist(home, &key(), &json!(consent), 64 * 1024);
+        if consent.is_some() {
+            return written;
+        }
+        written.or_else(|_| draft::erase(home, &key()))
     })
 }
 
@@ -215,6 +221,7 @@ impl Engine {
             } => self.allow_cluster_ask(runtime, network_id, device_ref, workspace, apps),
             Request::StopClusterAsk { network_id } => {
                 let state = withdraw(&self.home, &network_id)?;
+                self.ask_withheld &= !matches!(saved(&self.home), Ok(None));
                 self.end_app_question(runtime, &network_id);
                 Ok(state)
             }
@@ -259,6 +266,7 @@ impl Engine {
         }
         let before = saved(&self.home).ok().flatten();
         save(&self.home, Some(&consent))?;
+        self.ask_withheld = false;
         // A question under the earlier choice must not outlive it.
         if let Some(before) = before.filter(|before| *before != consent) {
             self.end_app_question(runtime, &before.network);
@@ -284,18 +292,32 @@ impl Engine {
     }
 
     /// Taking back a project an app answers from also ends this choice, so the
-    /// next worker never opens that project again on its own.
+    /// next worker never opens that project again on its own. Until the saved
+    /// choice is really gone, this worker refuses every app question.
     pub(crate) fn forget_ask_for(&mut self, scope_id: &str) -> Result<(), RuntimeError> {
-        let Some(scope) = self.scopes.get(scope_id) else {
-            return Ok(());
-        };
-        let covers = saved(&self.home)?.is_some_and(|consent| {
-            consent.workspace == scope.root.path() && consent.apps.contains(&scope.app)
+        let scope = self.scopes.get(scope_id);
+        // A choice that can't be read might cover this project.
+        let covers = scope.is_some_and(|scope| {
+            saved(&self.home).map_or(true, |consent| {
+                consent.is_some_and(|c| {
+                    c.workspace == scope.root.path() && c.apps.contains(&scope.app)
+                })
+            })
         });
-        if covers {
+        if covers || self.ask_withheld {
+            self.ask_withheld = true;
             save(&self.home, None)?;
+            self.ask_withheld = false;
         }
         Ok(())
+    }
+
+    /// The saved choice, unless the person took it back.
+    fn consented(&self) -> Result<Consent, RuntimeError> {
+        if self.ask_withheld {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        current(&self.home)?.ok_or(RuntimeError::ScopeDenied)
     }
 
     fn answering_scope(&self, consent: &Consent, app: &str) -> Option<String> {
@@ -317,7 +339,7 @@ impl Engine {
         text: String,
         continues: Option<String>,
     ) -> Result<Value, RuntimeError> {
-        let consent = current(&self.home)?.ok_or(RuntimeError::ScopeDenied)?;
+        let consent = self.consented()?;
         if !valid(&text) {
             return Err(RuntimeError::RequestInvalid);
         }
@@ -409,7 +431,7 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         question: &str,
     ) -> Result<Value, RuntimeError> {
-        let consent = current(&self.home)?.ok_or(RuntimeError::ScopeDenied)?;
+        let consent = self.consented()?;
         if !asked(&self.home)?.iter().any(|e| e.question == question) {
             return Ok(gone(question));
         }
