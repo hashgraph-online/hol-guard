@@ -86,7 +86,8 @@ export function NetworkQuickStart({ apps, existing, navigate, manage, onStart, o
       .then(({ revision, message, unconfirmed }) => {
         if (typeof message !== "string" || typeof revision !== "string") return;
         // A saved question that was never shown here must not be replaced unseen.
-        if (message && field.current?.value) return;
+        // While setup runs the box is gone, but its question still counts.
+        if (message && (run.current || field.current?.value)) return;
         if (unconfirmed !== true) saved.current = { revision, message };
         if (message) setText(message);
       }).catch(() => {});

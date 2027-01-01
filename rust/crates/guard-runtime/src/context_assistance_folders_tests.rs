@@ -247,9 +247,10 @@ fn windows_paths_are_shown_without_the_verbatim_prefix() {
 fn folders_name_the_starter_without_creating_it() {
     let (_dir, root) = root();
     let listing = browse(&json!({"path": root})).unwrap();
-    let starter = listing["starter"].as_str().unwrap();
-    assert_eq!(Path::new(starter).file_name().unwrap(), STARTER);
-    assert_eq!(super::starter().unwrap(), Path::new(starter));
+    // The home folder may already hold something that isn't offered.
+    let starter = super::starter();
+    assert_eq!(listing["starter"], json!(starter));
+    assert!(starter.is_none_or(|path| path.ends_with(STARTER)));
 }
 
 #[cfg(all(unix, feature = "agent_network_mls"))]

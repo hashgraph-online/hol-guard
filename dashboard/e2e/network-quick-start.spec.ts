@@ -12,7 +12,7 @@ type Reply = { app: string; text: string };
 const revision = (n: number) => String(n).repeat(64);
 
 /** A Guard with its notes on, two apps it can start and no Cluster yet. */
-async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; draft?: string; unconfirmed?: boolean; apps?: string[] } = {}) {
+async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolean; draft?: string; unconfirmed?: boolean; lateDraft?: Promise<void>; apps?: string[] } = {}) {
   await openNetwork(page);
   const ready = JSON.parse(readFileSync(new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8")).native_test.ready_observation;
   const preferences = { ...ready.preferences, features: { ...ready.preferences.features, agent_context: true, shared_agents: true },
@@ -49,8 +49,15 @@ async function firstRun(page: Page, options: { gated?: boolean; cluster?: boolea
     schema: "guard-context-folders.v1", path: "/home/example", home: "/home/example", parent: "/home", name: "example", starter,
     separator: "/", project: false, places: [], roots: [], entries: [], truncated: false,
   } }));
-  await page.route("**/v1/context-assistance/workspace-access", route => {
+  let late = options.lateDraft;
+  await page.route("**/v1/context-assistance/workspace-access", async route => {
     const { update } = route.request().postDataJSON().input;
+    if (late) {
+      const first = result(saved), wait = late;
+      late = undefined;
+      await wait;
+      return route.fulfill(first);
+    }
     if (update) saved = { ...saved, revision: revision(1), message: update.message };
     return route.fulfill(result(saved));
   });
@@ -208,6 +215,24 @@ test("an empty Cluster asks the same question and keeps an unfinished one", asyn
   await expect.poll(() => made.questions.length).toBe(1);
   expect(made.clusters).toBe(1);
   await expect(page.getByRole("heading", { name: "Getting your agents together" })).toHaveCount(0);
+});
+
+test("a saved question that arrives late does not replace the one being asked", async ({ page }) => {
+  let arrive!: () => void, send!: () => void;
+  const { hold, question, start } = await firstRun(page, { cluster: true, draft: "Plan a picnic", lateDraft: new Promise(resolve => { arrive = resolve; }) });
+  hold.send = new Promise(resolve => { send = resolve; });
+  hold.failSend = true;
+  await question.fill("Plan a hike");
+  await start.click();
+  await expect(page.getByRole("alert")).toContainText("A different question was saved here in another window");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Send your question");
+  const read = page.waitForResponse("**/v1/context-assistance/workspace-access");
+  arrive();
+  await (await read).finished();
+  send();
+  await expect(page.getByRole("alert")).toContainText("Your agents are busy right now");
+  await expect(question).toHaveValue("Plan a hike");
 });
 
 test("a question nobody finished can be asked again in one press", async ({ page }) => {
