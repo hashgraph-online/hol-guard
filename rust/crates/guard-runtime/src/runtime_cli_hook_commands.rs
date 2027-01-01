@@ -51,6 +51,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             io::stdout().lock(),
         ));
     }
+    if command == crate::codex_hook_authority_record::review_session::COMMAND && flag == "--stdio" {
+        return Some(crate::codex_hook_authority_record::review_session::run(
+            io::stdin().lock(),
+            io::stdout().lock(),
+        ));
+    }
     if command == crate::repair_driver::COMMAND && flag == "--stdio" {
         return Some(crate::repair_driver::run(
             io::stdin().lock(),

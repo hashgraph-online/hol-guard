@@ -82,6 +82,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_worker_route::FEATURE,
     crate::hook_worker_route::DISPATCH_FEATURE,
     crate::hook_launch_session::FEATURE,
+    crate::codex_hook_authority_record::review_session::FEATURE,
     crate::repair_driver::FEATURE,
     crate::repair_driver::RECEIPTS,
     crate::daemon_edge::live_session::FEATURE,
