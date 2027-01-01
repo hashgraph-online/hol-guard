@@ -17,6 +17,7 @@ from .store_review_event_wake_schema import (
     review_event_outbox_generation,
     review_event_wake_schema_statements,
 )
+from .store_structural_sql import schema_sql as _schema_sql
 
 # pyright: reportAny=false, reportUnusedCallResult=false
 
@@ -270,81 +271,13 @@ def _update_trigger() -> str:
 
 def review_event_outbox_schema_statements() -> tuple[str, ...]:
     return (
-        """
-        create table if not exists guard_review_outbox_events (
-          stream_sequence integer primary key autoincrement,
-          event_id text not null unique,
-          local_request_id text not null,
-          request_sequence integer not null,
-          event_type text not null,
-          event_schema_version integer not null,
-          payload_json text not null,
-          payload_hash text not null,
-          occurred_at text not null,
-          oauth_source text,
-          oauth_subject_hash text,
-          workspace_id text,
-          machine_id text,
-          machine_installation_id text,
-          binding_status text not null check(binding_status in ('ready', 'quarantined')),
-          quarantine_reason text,
-          acknowledged_at text,
-          attempt_count integer not null default 0,
-          next_attempt_at text,
-          last_error text,
-          unique(local_request_id, request_sequence)
-        )
-        """,
-        """
-        create table if not exists guard_review_outbox_cursors (
-          oauth_source text not null,
-          oauth_subject_hash text not null,
-          workspace_id text not null,
-          machine_id text not null,
-          machine_installation_id text not null,
-          acknowledged_stream_sequence integer not null default 0,
-          updated_at text not null,
-          primary key (
-            oauth_source, oauth_subject_hash, workspace_id,
-            machine_id, machine_installation_id
-          )
-        )
-        """,
-        """
-        create table if not exists guard_review_outbox_request_sequences (
-          local_request_id text primary key,
-          last_sequence integer not null check(last_sequence > 0),
-          updated_at text not null,
-          oauth_source text,
-          oauth_subject_hash text,
-          workspace_id text,
-          machine_id text,
-          machine_installation_id text
-        )
-        """,
-        """
-        create index if not exists idx_guard_review_outbox_ready
-        on guard_review_outbox_events (
-          oauth_source, oauth_subject_hash, workspace_id, machine_id,
-          machine_installation_id, binding_status, next_attempt_at, stream_sequence
-        )
-        """,
-        """
-        create index if not exists idx_guard_review_outbox_quarantine
-        on guard_review_outbox_events (binding_status, quarantine_reason, stream_sequence)
-        """,
-        """
-        create index if not exists idx_guard_review_outbox_empty_payload_digest
-        on guard_review_outbox_events (payload_hash) where payload_hash = ''
-        """,
-        """
-        create trigger if not exists guard_approval_oauth_source_immutable
-        before update of oauth_source on approval_requests
-        when old.oauth_source is not null and new.oauth_source is not old.oauth_source
-        begin
-          select raise(abort, 'approval OAuth source is immutable');
-        end
-        """,
+        _schema_sql("APPROVAL_OUTBOX_0"),
+        _schema_sql("APPROVAL_OUTBOX_1"),
+        _schema_sql("APPROVAL_OUTBOX_2"),
+        _schema_sql("APPROVAL_OUTBOX_3"),
+        _schema_sql("APPROVAL_OUTBOX_4"),
+        _schema_sql("APPROVAL_OUTBOX_5"),
+        _schema_sql("APPROVAL_OUTBOX_6"),
         *review_event_wake_schema_statements(),
     )
 

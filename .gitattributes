@@ -94,3 +94,5 @@
 /evaluation/gauntlet/**/assignments.json export-ignore
 /src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json text eol=lf
 /src/codex_plugin_scanner/guard/contracts/data/scanner/opencode-category.v1.json text eol=lf
+
+/src/codex_plugin_scanner/guard/contracts/data/runtime/sqlite-structural-statements.v1.json text eol=lf
