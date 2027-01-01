@@ -13,7 +13,7 @@ import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject } from "./context-assistance/recent-projects";
 import { useRecentFolder } from "./network-recent-folder";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectNames, reusableProjects, setupClusterTeam } from "./network-project-sessions";
+import { activeProjects, canEnableNotes, canExpand, confirmedProject, needsRoom, notesChange, projectLimitHelp, projectNames, projectReviewText, reusableProjects, setupClusterTeam, teamFolderLabel } from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
@@ -130,7 +130,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const reviewButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const reviewedFolder = useRef<string | undefined>(undefined);
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
-  const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
+  const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "limit" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
   const [reuse, setReuse] = useState<ContextWorkspaceScope[]>([]);
   const [filesAllowed, setFilesAllowed] = useState(false);
@@ -145,8 +145,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [extraSlot, setExtraSlot] = useState(false);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => { if (step === "idle") team?.onSaving?.(false); }, [step, team]);
+  useEffect(() => { if (step === "idle" || step === "limit") team?.onSaving?.(false); }, [step, team]);
   function cancel() {
+    request.current?.abort();
     requestedFolder.current = undefined;
     setPrior(undefined);
     setExtraSlot(false);
@@ -154,6 +155,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setProofError(null);
     restoreFocus.current = true;
     setReuse([]);
+    setHelp("");
     setRemember(false);
     setPath("");
     setStep("idle");
@@ -193,10 +195,11 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       }
     } catch {
       if (signal.aborted) return;
-      if (team && folder) {
+      if (folder) {
         if (folder !== path) setRemember(false);
         setPath(folder);
-        return setStep("unknown");
+        setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+        return setStep("limit");
       }
       setHelp("Couldn’t check project access. Check that CIGAR is running and try again.");
     }
@@ -295,7 +298,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (old) setRevokedId(old.scope_id);
       setStep(old ? "revoked" : "review");
     } catch {
-      if (!signal.aborted) setStep("unknown");
+      if (signal.aborted) return;
+      setHelp("Couldn’t check this folder. Check that CIGAR is running and try again.");
+      setStep("limit");
     }
   }
   async function save(proof?: ContextProof) {
@@ -346,8 +351,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       if ((step === "review" || step === "proof") && !receipt.current &&
           error instanceof ContextAssistanceApiError && error.code.endsWith("context_resource_limit")) {
-        cancel();
-        setHelp("No project slots available. Each app and Guard’s sender use separate slots, even for the same folder. In CIGAR, choose Custom limits and raise Active workspaces under More settings, or remove an unused project.");
+        setHelp("");
+        setStep("limit");
+        const message = await projectLimitHelp(signal, team ? team.apps.length - reuse.length : 1);
+        if (!signal.aborted) setHelp(message);
         return;
       }
       if (step === "proof" && !receipt.current && error instanceof ContextAssistanceApiError && error.code.includes("approval_gate")) {
@@ -358,7 +365,6 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     }
     setStep("unknown");
   }
-  const folderLabel = team?.apps.length === 2 ? "Choose one folder for both apps" : team?.apps.length === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
   let label = sending ? "Use folder for sending" : "Use project for " + name;
   if (team) label = reuse.length ? "Use this team" : "Set up separate memories";
   if (prior) {
@@ -394,22 +400,15 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <ActionButton disabled={refreshing} onClick={() => void save()}>Remove inactive entry</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
   </div>;
-  const detail = team ? name+" will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents." : sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
-    : name + " can use Guard’s safety facts for this folder.";
-  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "."
-    : " No project files are shared.";
-  let access = "";
-  if (notes.read) access = notes.propose
-    ? " It can read approved shared notes and suggest new notes for review."
-    : " It can read approved shared notes.";
+  const { detail, fileAccess, access } = projectReviewText(name, !!team, !!sending, files, notes);
   let setupLabel = "Set up a project for " + name;
   if (step === "checking") setupLabel = "Checking project access…";
   else if (existing) setupLabel = "Resume setup for " + name;
   else if (sending) setupLabel = "Choose a folder for sending";
   else if ((previousFolder || suggestedFolder || shortcut) && !help) setupLabel = "Choose a different folder for " + name;
-  if (step === "unknown") return <div>
-    <p role="alert">Couldn’t confirm project access. Check the project list before trying again.</p>
-    <ActionButton disabled={refreshing} onClick={() => void (team ? start(path) : save())}>Refresh projects</ActionButton>
+  if (step === "unknown" || step === "limit") return <div>
+    <p role="alert">{step === "limit" ? help || "Checking project limits…" : "Couldn’t confirm project access. Check the project list before trying again."}</p>
+    <ActionButton disabled={refreshing || (step === "limit" && !help)} onClick={() => void (team || step === "limit" ? start(path) : save())}>{step === "limit" ? "Review this folder again" : "Refresh projects"}</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
     <ActionButton variant="quiet" onClick={settings}>Open CIGAR settings in a new tab</ActionButton>
   </div>;
@@ -491,7 +490,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {team && (!shortcut || help) ? folderLabel : setupLabel}
+      {team && (!shortcut || help) ? teamFolderLabel(team.apps.length) : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(undefined)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}

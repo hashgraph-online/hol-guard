@@ -274,6 +274,16 @@ fn submit_context_through_resident(
         return unavailable();
     }
     match reply["dispatch_error"].as_str() {
+        // Release eligibility can change without invalidating the approved ciphertext.
+        Some("alpha_capability_unavailable") => {
+            return (
+                503,
+                json!({
+                    "error":"alpha_capability_unavailable",
+                    "version":option_env!("HOL_GUARD_PACKAGE_VERSION")
+                }),
+            );
+        }
         Some("network_context_rate_limited") => {
             return (429, json!({"error":"network_context_rate_limited"}));
         }

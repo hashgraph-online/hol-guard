@@ -251,9 +251,10 @@ fn approve_context_envelope_enabled(
     Ok(response)
 }
 
-fn delivery_error((status, _): (u16, Value)) -> &'static str {
+fn delivery_error((status, body): (u16, Value)) -> &'static str {
     match status {
         429 => "network_context_rate_limited",
+        409 if body["error"] == "alpha_capability_unavailable" => "alpha_capability_unavailable",
         _ => "network_context_delivery_pending",
     }
 }
@@ -356,7 +357,9 @@ fn dispatch_context_enabled(
             if matches!(entry.phase, Phase::Submitting | Phase::Retrying) {
                 return Err("network_context_delivery_pending");
             }
+            let target = audit_target(&entry.envelope)?;
             state.context_dispatches[index].phase = Phase::Stale;
+            super::super::delivery::audit_event(&mut state, "context_send", &target, "stale");
             save(home, &state)?;
         }
         return Err(code);
@@ -454,6 +457,7 @@ fn save_phase(
         }
     };
     let entry = &mut latest.context_dispatches[index];
+    let previous = entry.phase;
     if entry.phase != Phase::PeerVerified
         && (matches!(phase, Phase::PeerVerified | Phase::Acknowledged)
             || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired))
@@ -461,6 +465,21 @@ fn save_phase(
         entry.phase = phase;
     }
     let response = dispatch_status(entry);
+    // Keep the outcome with its original approval even if the browser closes
+    // before it reads the response. Rechecking a receipt is not a new event.
+    if previous != entry.phase {
+        let outcome = match entry.phase {
+            Phase::Accepted => Some("relayed"),
+            Phase::Acknowledged => Some("acknowledged"),
+            Phase::PeerVerified => Some("peer_verified"),
+            Phase::Expired => Some("expired"),
+            Phase::Approved | Phase::Submitting | Phase::Retrying | Phase::Stale => None,
+        };
+        if let Some(outcome) = outcome {
+            let target = audit_target(&entry.envelope)?;
+            super::super::delivery::audit_event(&mut latest, "context_send", &target, outcome);
+        }
+    }
     save(home, &latest)?;
     Ok(response)
 }
