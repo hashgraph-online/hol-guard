@@ -82,7 +82,6 @@ type LayoutProps = {
   swarmContent?: ReactNode;
   networkContent?: ReactNode;
   networkAvailable?: boolean;
-  /** Clusters is open but Guard has not said whether it is on, so the menu keeps the page's own name. */
   networkUnknown?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
@@ -379,7 +378,8 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null
             : null
         }
-        networkAvailable={props.networkAvailable || (props.networkUnknown && props.view === "clusters")}
+        networkAvailable={props.networkAvailable}
+        networkUnknown={props.networkUnknown && props.view === "clusters"}
       />
       <div
         className="guard-shell-content flex flex-col"

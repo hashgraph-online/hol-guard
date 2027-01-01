@@ -20,7 +20,10 @@ test("a signed-out window offers Reconnect, then Clusters loads without a reload
   await expect(page.getByRole("heading", { level: 1, name: "Clusters" })).toBeVisible();
   await expect(page.getByText("Your Clusters appear here once this window is connected to Guard.")).toBeVisible();
   await expect(page.getByText(/Reload to retry/)).toHaveCount(0);
-  await expect(page.locator('[data-navigation-item="clusters"]').first()).toBeVisible();
+  const menuItem = page.locator('[data-navigation-item="clusters"]').first();
+  await expect(menuItem).toBeVisible();
+  await menuItem.click();
+  await expect(page).toHaveURL(/\/clusters/);
   await expect(page.locator('[data-navigation-item="swarm"]')).toHaveCount(0);
 
   // Guard refuses a window that never had a session, so the card must say how to open a signed one.
@@ -30,4 +33,20 @@ test("a signed-out window offers Reconnect, then Clusters loads without a reload
   signedOut = false;
   await page.getByRole("button", { name: "Reconnect" }).click();
   await expect(page.getByRole("heading", { name: "Enable Agent Clusters in Settings" })).toBeVisible({ timeout: 10_000 });
+});
+
+test("a failed settings read on a connected window can be retried", async ({ page }) => {
+  await settingsFixture(page, true);
+  let failing = true;
+  await page.route("**/v1/settings", (route) => (failing
+    ? route.fulfill({ status: 500, json: { error: "unavailable" } })
+    : route.fallback()));
+
+  await page.goto(`/clusters?${DAEMON}`);
+  await expect(page.getByText("Guard couldn’t check whether Clusters is on.")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText(/once this window is connected/)).toHaveCount(0);
+
+  failing = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Enable Agent Clusters in Settings" })).toBeVisible();
 });

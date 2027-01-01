@@ -57,6 +57,8 @@ export type ShellNavigationProps = {
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
   networkAvailable?: boolean;
+  /** Clusters is open but Guard has not said whether it is on, so the menu keeps the page's own name and link. */
+  networkUnknown?: boolean;
   planName?: string | null;
   planCredits?: string | null;
 };
@@ -222,8 +224,11 @@ const nestedItems = SHELL_NAV_ITEMS
   .filter(item => item.view !== "swarm")
   .map(item => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
 
-export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
-  return networkAvailable ? nestedItems : standaloneItems;
+const unknownItems = SHELL_NAV_ITEMS.filter(item => item.view !== "swarm");
+
+export function visibleNavigationItems(networkAvailable = false, networkUnknown = false): readonly ShellNavigationItem[] {
+  if (networkAvailable) return nestedItems;
+  return networkUnknown ? unknownItems : standaloneItems;
 }
 
 export function mobilePrimaryNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
