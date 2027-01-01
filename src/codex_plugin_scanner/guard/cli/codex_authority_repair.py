@@ -31,8 +31,9 @@ from ..codex_publication_inverse_plan import (
 )
 from ..harness_context import HarnessContext
 from ..native_harness_client import canonical_harness as resolve_harness
-from ..native_hook_availability import offline_availability, projected_route
-from ..native_owned import codex_install_transaction
+from ..native_hook_availability import offline_availability
+from ..native_owned import CodexInstallOwner, codex_install_transaction
+from ..native_stdio import session
 from ..runtime_transition import TransitionError, assert_transition_mutation_allowed, inverse_recovery_budget
 from ..sqlite_tuning import sqlite_operation_deadline
 from ..store import GuardStore
@@ -65,7 +66,10 @@ def run_codex_authority_repair(
     request_arg = getattr(args, "authority_request", None)
     request_digest = getattr(args, "authority_request_sha256", None)
     request_path = Path(str(request_arg)).expanduser() if request_arg else None
-    inverse_requested = False
+    owner: CodexInstallOwner | None = None
+    plan: PreparedCodexHookRepair | PreparedCodexPublicationInverse | None = None
+    action = CODEX_AUTHORITY_REPAIR_ACTION
+    inspection = ExitStack()
 
     def requested_workspace() -> Path | None:
         explicit = getattr(args, "authority_verification_workspace", None)
@@ -79,184 +83,173 @@ def run_codex_authority_repair(
         except (OSError, ValueError) as error:
             raise TransitionError("authority_repair_verification_workspace_invalid") from error
 
-    def prepare() -> PreparedCodexHookRepair | PreparedCodexPublicationInverse:
-        with sqlite_operation_deadline(deadline), inverse_recovery_budget(deadline), hook_validation_deadline(deadline):
-            assert_transition_mutation_allowed(context.guard_home)
-            if hook_publication_pending(context.guard_home) != inverse_requested:
-                raise TransitionError("authority_repair_publication_pending")
-            if mode == "replay":
-                assert request_path is not None
-                timings.enter("request_verification")
-                loaded = load_codex_hook_repair_request(
-                    request_path,
-                    guard_home=context.guard_home,
-                    config_path=codex_paths(context).config,
-                    expected_sha256=str(request_digest),
-                    deadline_monotonic=deadline,
-                    inverse_context=context if inverse_requested else None,
+    def respond(step: dict[str, object]) -> dict[str, object]:
+        nonlocal deadline, action, owner, plan
+        op = step["op"]
+        if op == "target":
+            deadline = started + float(str(step["seconds"]))
+            return {"harness": resolve_harness(str(args.harness)), "surface": getattr(args, "surface", None)}
+        if time.monotonic() >= deadline:
+            raise TransitionError("authority_repair_deadline_exceeded")
+        if op == "pending":
+            return {"pending": hook_publication_pending(context.guard_home)}
+        inverse = step.get("inverse") is True
+        if op == "own":
+            if inverse:
+                action = PUBLICATION_INVERSE_ACTION
+                payload["repair"] = "codex-publication-inverse"
+            timings.enter("owner_wait")
+            scope.enter_context(sqlite_operation_deadline(deadline))
+            owner = scope.enter_context(
+                codex_install_transaction(
+                    context.guard_home,
+                    codex_paths(context).config,
+                    actor=action,
+                    deadline=min(deadline, time.monotonic() + int(str(step["seconds"]))),
                 )
-                selected_workspace = requested_workspace()
-                if selected_workspace is not None and loaded.verification_workspace != selected_workspace.resolve():
-                    raise TransitionError("authority_repair_request_context_invalid")
-                return loaded
+            )
+            return {}
+        if op == "inspect":
+            scope.enter_context(inspection)
+            inspection.enter_context(sqlite_operation_deadline(deadline))
+            inspection.enter_context(inverse_recovery_budget(deadline))
+            inspection.enter_context(hook_validation_deadline(deadline))
+            assert_transition_mutation_allowed(context.guard_home)
+            return {"pending": hook_publication_pending(context.guard_home)}
+        if op == "load":
+            assert request_path is not None
+            timings.enter("request_verification")
+            plan = load_codex_hook_repair_request(
+                request_path,
+                guard_home=context.guard_home,
+                config_path=codex_paths(context).config,
+                expected_sha256=str(request_digest),
+                deadline_monotonic=deadline,
+                inverse_context=context if inverse else None,
+            )
+            selected = requested_workspace()
+            inspection.close()
+            return {
+                "requested": str(selected.resolve()) if selected is not None else None,
+                "workspace": str(plan.verification_workspace),
+            }
+        if op == "prepare":
             timings.enter("plan_preparation")
-            return prepare_review(
+            plan = prepare_review(
                 context,
-                inverse=inverse_requested,
+                inverse=inverse,
                 workspace=(requested_workspace() or context.home_dir).resolve(),
                 deadline_monotonic=deadline,
             )
+            inspection.close()
+            return {}
+        if plan is None:
+            raise TransitionError("native_transition_invalid")
+        if op == "capture":
+            assert request_path is not None
+            timings.enter("request_capture")
+            payload["request_sha256"] = write_codex_hook_repair_request(request_path, plan, deadline_monotonic=deadline)
+            return {}
+        if op != "apply" or owner is None or inverse != isinstance(plan, PreparedCodexPublicationInverse):
+            raise TransitionError("native_transition_invalid")
+        payload["operation_id"] = plan.operation_id
+        subject = plan.subject()
+        timings.enter("authority")
+        authority = lifecycle_authority_home(
+            context.guard_home,
+            requirement=LifecycleGateRequirement(action, subject),
+        )
+        gate = public_config(authority)
+        if not gate.enabled:
+            raise ApprovalGateError("approval_gate_required", "Configure local approval before repairing authority.")
+        if time.monotonic() >= deadline:
+            raise TransitionError("authority_repair_deadline_exceeded")
+        timings.enter("factor_consumption")
+        factor = consume_desktop_lifecycle_env(
+            totp_enabled=gate.totp_enabled, use_cooldown=False, cooldown_seconds=gate.cooldown_seconds
+        )
+        if factor is None:
+            assert plan.native_runtime is not None
+            restoration = (
+                "Restore the reviewed Codex config, signed manifest and retained authority receipt.\n"
+                + "\n".join(str(change.path) for change in plan.changes)
+                if isinstance(plan, PreparedCodexPublicationInverse)
+                else f"Restore signed Codex authority at {plan.manifest_change.path}."
+            )
+            factor = prompt_for_approval_gate(
+                authority,
+                use_cooldown=False,
+                require_fresh_totp=gate.totp_enabled,
+                summary=(
+                    f"{restoration}\n"
+                    f"Verify protected hooks for {plan.verification_workspace}.\n"
+                    f"Native runtime SHA256: {plan.native_runtime.sha256}\nApproved plan: {subject}"
+                ),
+            )
+        if time.monotonic() >= deadline:
+            raise TransitionError("authority_repair_deadline_exceeded")
+        timings.enter("approval")
+        grant = require_high_risk(
+            authority,
+            purpose="protection_lifecycle",
+            approval_gate_input=factor,
+            action=action,
+            scope="local-protection",
+            subject=subject,
+            session_nonce=owner.operation_id,
+        )
+        if isinstance(plan, PreparedCodexPublicationInverse):
+            inverse_authorization = authorize_codex_publication_inverse(
+                plan,
+                authority_home=authority,
+                grant=grant,
+                deadline_monotonic=deadline,
+            )
+            timings.enter("publication")
+            inverse_pending = publish_codex_publication_inverse(inverse_authorization)
+            timings.enter("native_verification")
+            proof = verify_and_retire_codex_publication_inverse(inverse_pending, receipt_store=store)
+        else:
+            authorization = authorize_codex_hook_repair(
+                plan,
+                authority_home=authority,
+                grant=grant,
+                deadline_monotonic=deadline,
+            )
+            timings.enter("publication")
+            pending = publish_codex_hook_repair(authorization)
+            timings.enter("native_verification")
+            proof = verify_and_commit_codex_hook_repair(pending, receipt_store=store)
+        return {"sha256": proof.runtime_identity.sha256}
 
     try:
-        requested_deadline = getattr(args, "authority_deadline_epoch", None)
-        if requested_deadline is not None:
-            if (
-                isinstance(requested_deadline, bool)
-                or not isinstance(requested_deadline, (int, float))
-                or not math.isfinite(requested_deadline)
-                or not 0 < requested_deadline - epoch <= policy["seconds"]
-            ):
-                raise TransitionError("authority_repair_deadline_invalid")
-            deadline = started + requested_deadline - epoch
-        mode = projected_route(
-            policy["route"],
-            {},
-            {
-                "$restore": bool(getattr(args, "restore_authority", False)),
-                "$request": request_path is not None,
-                "$preview": bool(getattr(args, "dry_run", False)),
-                "$digest": bool(request_digest),
-            },
-        )
-        if mode not in ("capture", "preview", "direct", "replay"):
-            raise TransitionError(mode or "authority_repair_request_arguments_invalid")
-        target = projected_route(
-            policy["target"],
-            {
-                "harness": resolve_harness(str(args.harness)),
-                "surface": getattr(args, "surface", None),
-            },
-            {},
-        )
-        if target != "accept":
-            raise TransitionError(target or "authority_repair_codex_only")
-        inverse_requested = mode in ("capture", "replay") and hook_publication_pending(context.guard_home)
-        action = PUBLICATION_INVERSE_ACTION if inverse_requested else CODEX_AUTHORITY_REPAIR_ACTION
-        if inverse_requested:
-            payload["repair"] = "codex-publication-inverse"
-        if mode in ("capture", "preview"):
-            with ExitStack() as preview:
-                if inverse_requested:
-                    preview.enter_context(sqlite_operation_deadline(deadline))
-                    preview.enter_context(
-                        codex_install_transaction(
-                            context.guard_home,
-                            codex_paths(context).config,
-                            actor=action,
-                            deadline=min(deadline, time.monotonic() + policy["owner_seconds"]),
-                        )
-                    )
-                plan = prepare()
-                if mode == "capture":
-                    assert request_path is not None
-                    timings.enter("request_capture")
-                    payload["request_sha256"] = write_codex_hook_repair_request(
-                        request_path,
-                        plan,
-                        deadline_monotonic=deadline,
-                    )
-            payload.update(
-                status="prepared", verified=False, dry_run=True, operation_id=plan.operation_id, subject=plan.subject()
+        requested = getattr(args, "authority_deadline_epoch", None)
+        if isinstance(requested, float) and not math.isfinite(requested):
+            requested = "invalid"
+        with ExitStack() as scope:
+            result = session(
+                "repair-control",
+                deadline,
+                {
+                    "epoch": epoch,
+                    "deadline": requested,
+                    "$restore": bool(getattr(args, "restore_authority", False)),
+                    "$request": request_path is not None,
+                    "$preview": bool(getattr(args, "dry_run", False)),
+                    "$digest": bool(request_digest),
+                },
+                respond,
+                limit=65536,
             )
-            return 0, payload
-        config_path = codex_paths(context).config
-        timings.enter("owner_wait")
-        with (
-            sqlite_operation_deadline(deadline),
-            codex_install_transaction(
-                context.guard_home,
-                config_path,
-                actor=action,
-                deadline=min(deadline, time.monotonic() + policy["owner_seconds"]),
-            ) as owner,
-        ):
-            plan = prepare()
-            payload["operation_id"] = plan.operation_id
-            subject = plan.subject()
-            timings.enter("authority")
-            authority = lifecycle_authority_home(
-                context.guard_home,
-                requirement=LifecycleGateRequirement(action, subject),
-            )
-            gate = public_config(authority)
-            if not gate.enabled:
-                raise ApprovalGateError(
-                    "approval_gate_required", "Configure local approval before repairing authority."
-                )
-            if time.monotonic() >= deadline:
-                raise TransitionError("authority_repair_deadline_exceeded")
-            timings.enter("factor_consumption")
-            factor = consume_desktop_lifecycle_env(
-                totp_enabled=gate.totp_enabled, use_cooldown=False, cooldown_seconds=gate.cooldown_seconds
-            )
-            if factor is None:
-                assert plan.native_runtime is not None
-                restoration = (
-                    "Restore the reviewed Codex config, signed manifest and retained authority receipt.\n"
-                    + "\n".join(str(change.path) for change in plan.changes)
-                    if isinstance(plan, PreparedCodexPublicationInverse)
-                    else f"Restore signed Codex authority at {plan.manifest_change.path}."
-                )
-                factor = prompt_for_approval_gate(
-                    authority,
-                    use_cooldown=False,
-                    require_fresh_totp=gate.totp_enabled,
-                    summary=(
-                        f"{restoration}\n"
-                        f"Verify protected hooks for {plan.verification_workspace}.\n"
-                        f"Native runtime SHA256: {plan.native_runtime.sha256}\nApproved plan: {subject}"
-                    ),
-                )
-            if time.monotonic() >= deadline:
-                raise TransitionError("authority_repair_deadline_exceeded")
-            timings.enter("approval")
-            grant = require_high_risk(
-                authority,
-                purpose="protection_lifecycle",
-                approval_gate_input=factor,
-                action=action,
-                scope="local-protection",
-                subject=subject,
-                session_nonce=owner.operation_id,
-            )
-            if isinstance(plan, PreparedCodexPublicationInverse):
-                inverse_authorization = authorize_codex_publication_inverse(
-                    plan,
-                    authority_home=authority,
-                    grant=grant,
-                    deadline_monotonic=deadline,
-                )
-                timings.enter("publication")
-                inverse_pending = publish_codex_publication_inverse(inverse_authorization)
-                timings.enter("native_verification")
-                proof = verify_and_retire_codex_publication_inverse(inverse_pending, receipt_store=store)
-            else:
-                authorization = authorize_codex_hook_repair(
-                    plan,
-                    authority_home=authority,
-                    grant=grant,
-                    deadline_monotonic=deadline,
-                )
-                timings.enter("publication")
-                pending = publish_codex_hook_repair(authorization)
-                timings.enter("native_verification")
-                proof = verify_and_commit_codex_hook_repair(pending, receipt_store=store)
-            payload.update(
-                status="verified",
-                verified=True,
-                recovery_required=False,
-                native_runtime_sha256=proof.runtime_identity.sha256,
-            )
+            if result is None:
+                raise TransitionError("native_transition_invalid")
+            if "error" in result:
+                raise TransitionError(str(result["error"]))
+            if plan is None:
+                raise TransitionError("native_transition_invalid")
+            if result.get("dry_run"):
+                payload.update(operation_id=plan.operation_id, subject=plan.subject())
+            payload.update(result)
         return 0, payload
     except (ApprovalGateError, CodexHookIntegrityError, TransitionError, OSError, ValueError) as error:
         required = hook_publication_pending(context.guard_home)

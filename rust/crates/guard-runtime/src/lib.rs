@@ -1531,6 +1531,7 @@ mod release_manifest_verify_command;
 mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
+mod repair_control;
 mod repair_driver;
 mod request_context_op;
 mod request_context_shell;
