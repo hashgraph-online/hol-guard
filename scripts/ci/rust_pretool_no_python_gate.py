@@ -37,9 +37,18 @@ def function_node(path: Path, name: str, *, class_name: str | None = None) -> as
     return candidates[0]
 
 
-def function_calls(node: ast.AST) -> set[str]:
+def function_calls(node: ast.AST, *, local_only: bool = False) -> set[str]:
     calls: set[str] = set()
-    for child in ast.walk(node):
+    pending = [node]
+    while pending:
+        child = pending.pop()
+        if (
+            local_only
+            and child is not node
+            and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef))
+        ):
+            continue
+        pending.extend(ast.iter_child_nodes(child))
         if not isinstance(child, ast.Call):
             continue
         if isinstance(child.func, ast.Name):
@@ -437,9 +446,7 @@ def _worker_failures(root: Path) -> list[str]:
     for path, name, class_name, callee in review_chain:
         node = function_node(path, name, class_name=class_name)
         # A nested retry callback cannot establish that the initial review ran.
-        if name == "review_native_edge":
-            node.body = [statement for statement in node.body if not isinstance(statement, ast.FunctionDef)]
-        if callee not in function_calls(node):
+        if callee not in function_calls(node, local_only=name == "review_native_edge"):
             failures.append(f"{class_name or 'module'}.{name} does not invoke {callee}")
     native_edge_snapshot = function_node(
         native_hook, "_review_native_edge_with_snapshot", class_name="HookWorkerNativeMixin"

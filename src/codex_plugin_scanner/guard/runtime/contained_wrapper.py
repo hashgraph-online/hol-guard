@@ -75,13 +75,21 @@ class OutputFilter:
             and isinstance(reply["line"], (str, type(None)))
         ):
             return reply["ended"], reply["line"], reply["status"]
-        # The child already ran. Never report an authorization refusal or replay it.
-        print(f"Guard could not format the completed command report (exit {exit_code}).", file=sys.stderr)
-        if self.kind == "all":
-            return exit_code, None, exit_code
-        if self.kind == "pipe" and self.pipe_status:
-            return self.pipe_status[-1], None, self.pipe_status[-1]
-        return 125, None, 125
+        # Only render the already-approved plan. A failed formatter cannot
+        # undo the child, rerun the pipeline or turn completion into refusal.
+        print(f"Guard lost the native report reply after command exit {exit_code}.", file=sys.stderr)
+        if self.kind == "pipe":
+            ended = self.pipe_status[-1] if self.pipe_status else 0
+        elif self.kind in ("head", "tail"):
+            ended = 0
+        elif self.kind == "all":
+            ended = exit_code
+        else:
+            return 125, None, 125
+        if self.status_label is not None:
+            return ended, f"{self.status_label}{exit_code if self.status_from_core else ended}\n", 0
+        label = self.success_label if ended == 0 else self.failure_label
+        return (ended, None, ended) if label is None else (ended, f"{label}\n", 0)
 
     def ended(self, exit_code: int) -> int:
         return self._report(exit_code)[0]
