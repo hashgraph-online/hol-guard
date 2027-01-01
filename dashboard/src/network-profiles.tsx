@@ -26,7 +26,8 @@ export function useEnrollmentScope(profile?: GuardCloudUserProfile | null, works
   return revision;
 }
 
-export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: {
+export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired, picker }: {
+  picker?: boolean;
   inviteExpired?: boolean;
   cloudProfile?: GuardCloudUserProfile | null;
   onInviteSetup?: (pending: boolean) => void;
@@ -111,9 +112,10 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
     }
     const suggested = `${owner.name}’s ${app}`;
     const label = workNameProblem(suggested) ? app : suggested;
-    if (result.profiles.some(p => p.name.normalize("NFC") === label.normalize("NFC"))) {
+    const existing = result.profiles.find(p => p.name.normalize("NFC") === label.normalize("NFC"));
+    if (existing) {
       setProvider(undefined);
-      setNotice("That name is already in use. Choose Devices beside the profile you want to connect, or add another profile with a different name.");
+      setNotice(`A profile named “${label}” already exists. Choose ${existing.thisDevice ? "Devices" : "Use here"} if it belongs to your ${app} account. Otherwise choose Add another profile.`);
       return;
     }
     setEdit({ create: crypto.randomUUID() });
@@ -216,18 +218,25 @@ export function NetworkProfiles({ cloudProfile, onInviteSetup, inviteExpired }: 
   if (error instanceof NetworkAccessError) {
     retryLabel = error.reason === "service" ? "Check availability" : "Check alpha access";
   }
-  return <section aria-label="Device profiles" className="border-t border-brand-dark/10 pt-6 text-sm leading-6 text-brand-dark">
+  let description = "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply.";
+  if (picker && consent && provider) description = `Sign in to Guard Cloud to set up a separate inbox for ${provider}.`;
+  else if (picker) description = "Connect your account, then schedule inbox checks so your agent can reply while its app is closed.";
+  else if (inviteExpired) description = "Your private profile is separate from the expired invite.";
+  else if (onInviteSetup) description = "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request.";
+  const cloudTitle = provider ? `Connect ${provider}` : "In the cloud";
+  return <section aria-label="Device profiles" className={picker
+    ? "rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-brand-dark sm:p-5"
+    : "border-t border-brand-dark/10 pt-6 text-sm leading-6 text-brand-dark"}>
+    {picker && <h2 data-enrollment-title tabIndex={-1} className="mb-2 text-lg font-semibold">Choose your agents</h2>}
     <div className="flex flex-wrap items-center gap-3">
-      <HiMiniComputerDesktop aria-hidden="true" className="size-6" />
+      {!picker && <HiMiniComputerDesktop aria-hidden="true" className="size-6" />}
       <div className="min-w-0 flex-1 basis-48">
-        <h2 className="font-semibold">This device</h2>
-        <p className="text-slate-600">{inviteExpired ? "Your private profile is separate from the expired invite." : onInviteSetup
-          ? "Optional. Set up your work profile here. Your invite stays on this device and your work name stays out of the join request."
-          : "Your agent apps can stay closed while you set up this device and join a Cluster. An agent needs an active session and your permission to reply."}</p>
+        {picker ? <h3 className="font-semibold">{cloudTitle}</h3> : <h2 className="font-semibold">This device</h2>}
+        <p className="text-slate-600">{description}</p>
       </div>
       <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
       {!onInviteSetup && !devices && !edit && !provider && !pending && !error && !consent &&
-        (!page || current?.thisDevice) && (["Grok", "Muse"] as const).map(app => <ActionButton key={app} variant="outline" onClick={() => {
+        (!page || current?.thisDevice) && (["Grok", "Muse"] as const).map(app => <ActionButton key={app} variant={picker ? "primary" : "outline"} onClick={() => {
           setProvider(app);
           if (page) prepareCloud(page, app);
           else void run({ action: "list" }, app);

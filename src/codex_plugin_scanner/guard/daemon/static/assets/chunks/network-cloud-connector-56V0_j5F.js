@@ -224,7 +224,7 @@ function CloudConnector({
         !open && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
           open === false && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
             name,
-            " has no live chat connected for this project. You can still use a linked inbox to ask one agent at a time."
+            " has no live chat connected for this project. A linked inbox can still receive questions without an open chat."
           ] }),
           skip && open === false && snapshot?.status.state === "closed" && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: disabled || busy || !!proof, onClick: skip.run, children: skip.label })
         ] }),
