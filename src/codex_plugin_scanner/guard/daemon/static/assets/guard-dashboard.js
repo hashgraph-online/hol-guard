@@ -48369,24 +48369,16 @@ function SettingsSaveProofModal(props) {
   const [newPassword, setNewPassword] = reactExports.useState("");
   const [confirmPassword, setConfirmPassword] = reactExports.useState("");
   const [totpCode, setTotpCode] = reactExports.useState("");
-  useFocusTrap(props.open, dialogRef);
+  const startsWithCode = props.gate?.totp_enabled === true && props.mode !== "setup-gate";
+  useFocusTrap(props.open, dialogRef, startsWithCode ? totpRef : passwordRef);
   reactExports.useEffect(() => {
     if (!props.open) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setTotpCode("");
-      return;
     }
-    const timer = setTimeout(() => {
-      if (props.gate?.totp_enabled === true && (props.mode === "verify-save" || props.mode === "change-password" || props.mode === "maintenance")) {
-        totpRef.current?.focus();
-      } else {
-        passwordRef.current?.focus();
-      }
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [props.gate?.totp_enabled, props.open, props.mode]);
+  }, [props.open]);
   reactExports.useEffect(() => {
     if (props.open) {
       document.documentElement.dataset.guardModalOpen = String(

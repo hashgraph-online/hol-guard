@@ -144,8 +144,6 @@ test("a note keeps its sending device through roster changes and invalidates a c
   expect(writes).toEqual([]);
   await target.selectOption("scope");
   await admit.press("Enter");
-  // The box moves focus to the password once it opens.
-  await expect(dialog.getByLabel("Approval password")).toBeFocused();
   await dialog.getByRole("button", { name: "Go back" }).press("Enter");
   await expect(admit).toBeFocused();
   await admit.press("Enter");

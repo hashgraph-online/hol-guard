@@ -195,7 +195,9 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
 
-  useFocusTrap(props.open, dialogRef);
+  // Focus moves once, as the box opens. A later move could take it from a button being pressed.
+  const startsWithCode = props.gate?.totp_enabled === true && props.mode !== "setup-gate";
+  useFocusTrap(props.open, dialogRef, startsWithCode ? totpRef : passwordRef);
 
   useEffect(() => {
     if (!props.open) {
@@ -203,20 +205,8 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
       setNewPassword("");
       setConfirmPassword("");
       setTotpCode("");
-      return;
     }
-    const timer = setTimeout(() => {
-      if (
-        props.gate?.totp_enabled === true
-        && (props.mode === "verify-save" || props.mode === "change-password" || props.mode === "maintenance")
-      ) {
-        totpRef.current?.focus();
-      } else {
-        passwordRef.current?.focus();
-      }
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [props.gate?.totp_enabled, props.open, props.mode]);
+  }, [props.open]);
 
   useEffect(() => {
     if (props.open) {
