@@ -9,6 +9,8 @@ use std::sync::{atomic::AtomicBool, Arc};
 pub(super) struct Saved {
     #[serde(default)]
     epoch: Option<u64>,
+    #[serde(default)]
+    sent: i64,
     slot: String,
     until: i64,
     text: String,
@@ -68,17 +70,17 @@ impl Request {
             _ => return Err(unavailable()),
         };
         let result = compile(home, &slot, &text).ok_or_else(unavailable)?;
+        if !saving {
+            return Ok(result);
+        }
         // A new Save starts a fresh week. Derive its time from the signed
         // one-hour round deadline so replaying the same question cannot renew it.
         let sent = chrono::DateTime::parse_from_rfc3339(expiry)
             .map_err(|_| unavailable())?
             .timestamp()
             - 3600;
-        if sent > now {
-            return Err(unavailable());
-        }
-        let until = sent + 7 * 86400;
-        if saving && prior.is_none_or(|b| b.until < until) {
+        let until = sent.min(now) + 7 * 86400;
+        if prior.is_none_or(|b| b.sent < sent && b.until < until) {
             if prior.is_none() && saved.len() >= 8 && saved.iter().all(|b| b.until > until) {
                 return Err(unavailable());
             }
@@ -89,6 +91,7 @@ impl Request {
             }
             saved.push(Saved {
                 epoch: Some(epoch),
+                sent,
                 slot,
                 until,
                 text,

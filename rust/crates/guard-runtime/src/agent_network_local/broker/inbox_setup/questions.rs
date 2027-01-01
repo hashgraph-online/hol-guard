@@ -311,7 +311,8 @@ pub(super) fn process(
         };
     };
     let reply = if unavailable {
-        crate::agent_network_local::round_inbox::BRIEF_UNAVAILABLE.into()
+        "Guard could not open the requested project note. Share it again or ask without a note."
+            .into()
     } else if let Some((_, reply)) = answer {
         reply
     } else {
@@ -329,13 +330,18 @@ pub(super) fn process(
         Kind::Owner if !reply.trim().is_empty() && reply.len() <= 8192 => reply,
         _ => return Err(changed()),
     };
+    let document_id = if unavailable {
+        crate::agent_network_local::round_inbox::BRIEF_UNAVAILABLE_ID
+    } else {
+        "answer"
+    };
     let (200, mut packet) = mls_lifecycle::encrypt(
         home,
         &json!({
             "network_id": endpoint.network,
             "context_documents":{"package_id":format!("answer-{id}"), "disclosure_class":"answer-v1",
                 "recipient_key_id":endpoint.peer,"expires_at":expiry,
-                "documents":[{"id":"answer","text":text,"start_line":1}]}
+                "documents":[{"id":document_id,"text":text,"start_line":1}]}
         }),
     ) else {
         return Err((409, json!({"error":"inbox_answer_unavailable"})));

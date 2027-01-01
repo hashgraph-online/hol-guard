@@ -400,7 +400,8 @@ impl Engine {
                 route,
                 &pending.message,
             )? {
-                if round.plan.project_brief.is_some() && reply == round_inbox::BRIEF_UNAVAILABLE {
+                let round_inbox::Answer::Reply(reply) = reply else {
+                    round.plan.project_brief.ok_or(RuntimeError::ScopeDenied)?;
                     let inbox = t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?;
                     inbox.brief_unavailable = true;
                     match t.save_and_wake(&self.home, network, false, &mut self.agents) {
@@ -409,7 +410,7 @@ impl Engine {
                         Err(error) => return Err(error),
                     }
                     return Ok(());
-                }
+                };
                 t.replies.push(reply);
                 match t.save_and_wake(&self.home, network, false, &mut self.agents) {
                     Ok(()) => t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?.pending = None,

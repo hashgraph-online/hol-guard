@@ -3,8 +3,12 @@ use super::*;
 use guard_context_assistance::RuntimeError;
 
 const MAX_REPLY: usize = 8192;
-pub(crate) const BRIEF_UNAVAILABLE: &str =
-    "Guard could not open the requested project note. Share it again or ask without a note.";
+pub(super) const BRIEF_UNAVAILABLE_ID: &str = "brief-unavailable-v1";
+
+pub(crate) enum Answer {
+    Reply(String),
+    BriefUnavailable,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -142,7 +146,7 @@ pub(crate) fn answer(
     epoch: u64,
     route: &Route,
     message: &str,
-) -> Result<Option<String>, RuntimeError> {
+) -> Result<Option<Answer>, RuntimeError> {
     let state = core::load(home);
     let id = format!("answer-{message}");
     let Some(p) = state
@@ -175,9 +179,14 @@ pub(crate) fn answer(
     {
         return Err(RuntimeError::ScopeDenied);
     }
-    preview["documents"][0]["text"]
+    let doc = &preview["documents"][0];
+    let namespace = context_documents::workspace_source(network, &id);
+    if doc["id"] == context_documents::document_id(&namespace, BRIEF_UNAVAILABLE_ID) {
+        return Ok(Some(Answer::BriefUnavailable));
+    }
+    doc["text"]
         .as_str()
         .filter(|s| !s.trim().is_empty() && s.len() <= MAX_REPLY && !s.contains('\0'))
-        .map(|s| Some(s.to_owned()))
+        .map(|s| Some(Answer::Reply(s.to_owned())))
         .ok_or(RuntimeError::RequestInvalid)
 }
