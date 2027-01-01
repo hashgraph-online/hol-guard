@@ -398,3 +398,36 @@ fn unicode_test_filename_preserves_legacy_scoped_stand_in_values() {
         );
     }
 }
+
+#[test]
+fn unicode_aws_payload_matches_historical_case_insensitive_pattern() {
+    let facts = Facts {
+        parts: &["config.py"],
+        suffix: ".py",
+        python: &[],
+        shell: &[],
+        lexical_text_spans: None,
+        tsx_code_limit: None,
+    };
+    for (suffix, expected) in [
+        ('K', Some(1)),
+        ('İ', Some(1)),
+        ('ı', Some(1)),
+        ('ſ', Some(1)),
+        ('é', None),
+    ] {
+        // Repeated synthetic characters plus a non-ASCII scalar cannot be a real key.
+        let input = format!(
+            "aws_{}={}{}{}",
+            "secret_access_key",
+            '"',
+            "a".repeat(39),
+            suffix
+        );
+        assert_eq!(
+            scan(&format!("{input}\"\n"), &facts, 10_000),
+            Some(expected),
+            "{suffix}"
+        );
+    }
+}

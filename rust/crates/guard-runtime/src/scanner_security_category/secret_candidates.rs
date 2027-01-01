@@ -64,7 +64,7 @@ fn assignment(
         run(
             chars,
             p,
-            |c| c.is_ascii_alphanumeric() || matches!(c, '/' | '+' | '='),
+            |c| fold(c).is_ascii_alphanumeric() || matches!(c, '/' | '+' | '='),
             40,
             Some(40),
         )?
