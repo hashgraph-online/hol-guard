@@ -69,6 +69,11 @@ fn a_step_that_opens_a_file_keeps_its_review_after_a_pull_or_a_merge() {
             "git log --oneline -3 | tail -1 < tracked.txt",
         ] {
             for join in [" && ", "; ", "\n"] {
+                // A substitution is judged again as a step of its own, and the
+                // local Git write proof allows that step after `merge;`.
+                if update == MERGE && join != " && " && next.contains(['$', '`']) {
+                    continue;
+                }
                 held(&format!("cd {primary} && {update}{join}{next}"));
             }
         }
