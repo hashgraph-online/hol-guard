@@ -823,6 +823,18 @@
       },
       {
         "path": [
+          "src/codex_plugin_scanner/guard/cli/contained_launch.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: cli.main routes the exact sandbox launch a hook writes here, and a user waits for it. It is launch glue only -- it parses the same arguments as the full command line, opens the store and calls the existing contained-test handler. The resident decides the request again, and nothing here allows, asks about or blocks anything. It retires with the Python contained-test sink."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/runtime/mcp_protection.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the MCP server and discovery clients use it, and the hook path now reaches those only lazily. It is transport only -- it asks the native runtime for a server's identity, projects the answer into one value type and raises when no answer comes. The native runtime computes the identity and every hash in it."
+      },
+      {
+        "path": [
           "src/codex_plugin_scanner/guard/cli/command_inspection_client.py",
           "src/codex_plugin_scanner/guard/cli/inspection_presentation_wire.py"
         ],

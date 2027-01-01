@@ -23,6 +23,7 @@ from ..hook_review.hook_fail_closed import (
 )
 from ..hook_review.hook_worker import HookWorker
 from ..hook_review.hook_worker_unavailable import structured_outage_overlay
+from ..native_harness_client import canonical_harness as adapter_harness
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_harness,
@@ -44,7 +45,6 @@ from ..resident_evidence_client import ResidentEvidenceClient
 from ..resident_evidence_edge import PostToolEvidenceAttempt
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
-from .commands_support_runtime_resolution import _canonical_harness_name
 
 _DIAGNOSTIC_DRAIN_TIMEOUT_SECONDS = 0.25
 
@@ -374,9 +374,11 @@ def emit_hook_review(
     the answer in the resident gets only what the review left.
     """
 
-    canonical = _canonical_harness_name(harness)
+    # An unknown name keeps its own spelling.
+    with suppress(ValueError):
+        harness = adapter_harness(harness)
     stdout, stderr, exit_code = _bridge_hook_output(
-        canonical, response, event_name=event_name, guard_home=guard_home, deadline=_delivery_deadline(deadline)
+        harness, response, event_name=event_name, guard_home=guard_home, deadline=_delivery_deadline(deadline)
     )
     stream = output_stream or sys.stdout
     if stdout:
