@@ -4,6 +4,7 @@ import { ensureGuardOverlayRoot } from "./guard-overlay-root";
 import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
+import { InboxChecks } from "./network-profile-devices";
 import { requestContextWorkspace } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -50,6 +51,8 @@ export type Thread = {
   previous_inboxes?: { epoch: number; routes: { key_id: string; uaid: string; local_label: string }[] };
   inbox_names?: string[];
   inbox_until?: string;
+  project_brief?: "save" | "recall";
+  brief_unavailable?: boolean;
   relayed?: boolean;
   thread_id: string;
   folders?: string[];
@@ -107,22 +110,31 @@ export function Transcript({
       {complete && replies.at(-1)}
       <p role="status" className="text-sm">
         {!thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied")}
-        {thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied."}
+        {thread.next && thread.ended && (thread.brief_unavailable
+          ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it."
+          : "Conversation ended before " + name(thread.next) + " replied.")}
         {thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next)}
         {thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."}
       </p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
           {thread.inbox_names?.[thread.replies.length] && thread.inbox_until ?
-            <p>{thread.relayed ? "Sent to " : "Sending to "}<bdi>{thread.inbox_names[thread.replies.length]}</bdi>.
-              {" "}Keep Guard running. Waiting until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
+            <>
+              <p>{thread.relayed ? "Sent to " : "Sending to "}<bdi>{thread.inbox_names[thread.replies.length]}</bdi>.
+                {" "}Keep Guard running until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
+              {thread.relayed && <>
+                <p className="text-sm">Your agent can answer at its next inbox check.
+                  {thread.project_brief && " Enable project notes for this check."}</p>
+                <InboxChecks key={thread.thread_id + thread.replies.length} network={network} />
+              </>}
+            </>
             : !thread.requested && (
             <p>Queued on this device until {name(thread.next)} checks in. Keep Guard open.</p>
           )}
           <ActionButton variant="outline" disabled={busy} onClick={() => void stop()}>
             Stop waiting
           </ActionButton>
-          <p className="text-xs">Stops future pickups and replies. Work already started may continue.</p>
+          <p className="text-xs">Stops the next turn. Agents may still answer messages already sent.</p>
         </div>
       )}
       <details key={thread.thread_id} open={!complete} className="border-t border-brand-dark/10">
