@@ -199,6 +199,8 @@ impl Engine {
             action_context: None,
             #[cfg(feature = "agent_network_mls")]
             network_review: None,
+            #[cfg(feature = "agent_network_mls")]
+            peer_permissions: Default::default(),
             history: Default::default(),
             revoked: false,
             epoch: Default::default(),

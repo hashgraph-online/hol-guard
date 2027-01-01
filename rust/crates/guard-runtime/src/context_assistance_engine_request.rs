@@ -81,6 +81,7 @@ pub(crate) enum Request {
     },
     #[cfg(feature = "agent_network_mls")]
     ConnectClusterPeers {
+        request_id: String,
         scope_id: String,
         network_id: String,
         epoch: u64,

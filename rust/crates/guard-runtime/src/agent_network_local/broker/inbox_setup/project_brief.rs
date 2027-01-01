@@ -145,6 +145,10 @@ pub(super) fn set_peer_note(
     Ok(json!({"state":"saved","expires_at":expiry}))
 }
 
+pub(super) fn forget_peer(saved: &mut Vec<Saved>, slot: &str) {
+    saved.retain(|item| item.slot != slot);
+}
+
 pub(super) fn peer_note(
     home: &Path,
     saved: &[Saved],

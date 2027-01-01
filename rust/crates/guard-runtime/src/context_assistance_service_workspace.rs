@@ -200,6 +200,7 @@ impl Service {
                 .map(network_workspace_result),
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::ConnectClusterPeers {
+                request_id,
                 scope_id,
                 network_id,
                 epoch,
@@ -207,6 +208,7 @@ impl Service {
             } => engine
                 .connect_cluster_peers(
                     runtime,
+                    &request_id,
                     &scope_id,
                     &network_id,
                     epoch,

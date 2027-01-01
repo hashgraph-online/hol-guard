@@ -71,8 +71,11 @@ export type Thread = {
 };
 export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : localName(app, harnessDisplayName(app));
 export const usesChat = (app: string) => app === "grok-bot" || app === "muse-cloud";
-export const destination = (app: string) =>
-  name(app) + (app.startsWith("inbox:") ? " (inbox)" : usesChat(app) ? " (live chat)" : "");
+export function destination(app: string) {
+  if (app.startsWith("inbox:")) return name(app) + " (inbox)";
+  if (usesChat(app)) return name(app) + " (live chat)";
+  return name(app);
+}
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;

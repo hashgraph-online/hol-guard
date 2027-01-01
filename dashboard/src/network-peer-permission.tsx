@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof } from "./context-assistance/workspaces-api";
-import { fetchSettings, submitAgentNetworkHookEffect, type AgentNetworkContextApproval } from "./guard-api";
+import { ContextAssistanceApiError } from "./context-assistance/api";
+import { AgentNetworkContextApprovalStaleError, fetchSettings, submitAgentNetworkHookEffect, type AgentNetworkContextApproval } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { matchesNetwork } from "./network-note-draft";
 import { InboxChecks } from "./network-profile-devices";
@@ -13,12 +14,21 @@ type Permission = {
   expires_at: string;
 };
 
-export function PeerPermission({ network, epoch, scope, routes }: {
+// Keep a single attempt across view switches. Never retain the approval proof.
+type Attempt = { id: string; permission?: Permission; until: number; busy?: boolean };
+const attempts = new Map<string, Attempt>();
+function currentAttempt(key: string) {
+  for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
+  return attempts.get(key);
+}
+
+export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
+  pairKey: string;
   network: string; epoch?: number | null; scope?: string;
   routes: { key_id: string; uaid: string; local_label: string }[];
 }) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
-  const [pending, setPending] = useState<Permission>();
+  const [pending, setPending] = useState<Permission>(() => currentAttempt(pairKey)?.permission);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -33,10 +43,17 @@ export function PeerPermission({ network, epoch, scope, routes }: {
 
   async function connect(proof?: ContextProof) {
     if (busy || !scope || epoch == null) return;
+    let attempt = currentAttempt(pairKey);
+    if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
+    if (!attempt) {
+      attempt = { id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempts.set(pairKey, attempt);
+    }
+    attempt.busy = true;
     setBusy(true);
     setError("");
     setStatus("");
-    let permission = expired ? undefined : pending;
+    let permission = attempt.permission;
     try {
       if (!permission) {
         if (!proof) {
@@ -44,9 +61,8 @@ export function PeerPermission({ network, epoch, scope, routes }: {
           if (config?.enabled) { setGate(config); return; }
         }
         if (!active.current) return;
-        setGate(undefined);
         const result = await requestContextWorkspace("workspace-grant", {
-          action: "connect_cluster_peers", scope_id: scope, network_id: network, epoch, routes,
+          action: "connect_cluster_peers", request_id: attempt.id, scope_id: scope, network_id: network, epoch, routes,
         }, proof);
         const approvals = result.approvals;
         if (!Array.isArray(approvals) || approvals.length !== 2 ||
@@ -56,9 +72,13 @@ export function PeerPermission({ network, epoch, scope, routes }: {
           throw new Error();
         }
         permission = { approvals, expires_at: result.expires_at };
-        setPending(permission);
+        attempt.permission = permission;
+        attempt.until = Date.parse(permission.expires_at);
+        setGate(undefined);
+        if (!active.current) return;
       }
       if (!active.current) return;
+      setPending(permission);
       const results = await Promise.allSettled(permission.approvals.map(async ({ binding, status }) => {
         const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding });
         if (!result || typeof result !== "object" || !("dispatch" in result) ||
@@ -66,16 +86,26 @@ export function PeerPermission({ network, epoch, scope, routes }: {
             result.dispatch.state === "expired") throw new Error();
         return result.dispatch.state;
       }));
+      if (results.some(r => r.status === "rejected" && r.reason instanceof AgentNetworkContextApprovalStaleError)) {
+        attempts.delete(pairKey);
+        setPending(undefined);
+        setError("Permission changed. Check both inboxes before sending a new invitation.");
+        return;
+      }
       if (results.some(r => r.status === "rejected")) throw new Error();
       setStatus(results.every(r => r.status === "fulfilled" && r.value === "peer_verified")
         ? "Both invitations arrived. Confirm the other agent in each private chat."
         : "Permissions sent. Each agent needs to check its inbox.");
-    } catch {
+    } catch (failure) {
+      if (failure instanceof ContextAssistanceApiError) { setError(failure.message); return; }
       setError(permission ? "Guard couldn’t confirm both deliveries. Retry to check the same permissions."
         : "Guard couldn’t confirm permission. Check the project and both agents, then try again.");
-    } finally { setBusy(false); }
+    } finally { attempt.busy = false; setBusy(false); }
   }
 
+  let label = "Allow for one hour";
+  if (pending && !expired) label = error ? "Retry delivery" : "Check delivery";
+  if (busy) label = "Checking…";
   return <details className="rounded-xl border border-slate-200 px-3">
     <summary className="cursor-pointer py-3 font-medium">Let {names} ask each other</summary>
     <div className="space-y-2 pb-3">
@@ -88,11 +118,11 @@ export function PeerPermission({ network, epoch, scope, routes }: {
       {!scope && <p role="status">Choose a sending project above to allow direct questions.</p>}
       {scope && epoch == null && <p role="status">Waiting for Guard to verify both memberships.</p>}
       <ActionButton variant="outline" disabled={busy || !!gate || !scope || epoch == null} onClick={() => void connect()}>
-        {busy ? "Checking…" : pending && !expired ? error ? "Retry delivery" : "Check delivery" : "Allow for one hour"}
+        {label}
       </ActionButton>
     </div>
     {gate && <SettingsSaveProofModal open mode="verify-save" gate={gate}
       title="Allow direct questions" detail={detail} confirmLabel="Allow for one hour"
-      pending={busy} error={null} onCancel={() => setGate(undefined)} onConfirm={proof => void connect(proof)} />}
+      pending={busy} error={error || null} onCancel={() => { setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
   </details>;
 }

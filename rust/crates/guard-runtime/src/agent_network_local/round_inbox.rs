@@ -193,6 +193,7 @@ pub(crate) fn answer(
     epoch: u64,
     route: &Route,
     message: &str,
+    expected_class: &str,
 ) -> Result<Option<Answer>, RuntimeError> {
     let state = core::load(home);
     let id = format!("answer-{message}");
@@ -211,7 +212,7 @@ pub(crate) fn answer(
         || source.sender_key_id != route.key_id
         || source.relay_envelope_digest.is_none()
         || p.relay_receipt.as_ref().and_then(|r| r.received_epoch) != Some(epoch)
-        || p.package.disclosure_class != "answer-v1"
+        || p.package.disclosure_class != expected_class
         || !context::context_is_current(&p.package, chrono::Utc::now())
     {
         return Err(RuntimeError::ScopeDenied);

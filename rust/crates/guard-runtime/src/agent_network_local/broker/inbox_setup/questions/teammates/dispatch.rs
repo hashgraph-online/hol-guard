@@ -89,7 +89,7 @@ impl Dispatch<'_> {
             e.packet.clone()
         } else {
             let (class, package, doc) = if reply {
-                ("answer-v1", format!("answer-{request}"), "answer")
+                ("peer-answer-v1", format!("answer-{request}"), "answer")
             } else {
                 (
                     "peer-question-v1",
@@ -133,7 +133,13 @@ impl Dispatch<'_> {
             if old.is_none() {
                 let entries = &mut state.inbox_endpoint.as_mut().ok_or_else(changed)?.exchanges;
                 entries.retain(|e| e.packet.epoch == epoch && not_expired(&e.packet.expires_at));
-                if entries.len() >= 64 {
+                if entries
+                    .iter()
+                    .filter(|e| e.reply == reply && !e.finished)
+                    .count()
+                    >= 64
+                    || entries.len() >= 256
+                {
                     return Err((409, json!({"error":"peer_queue_full"})));
                 }
                 entries.push(Exchange {

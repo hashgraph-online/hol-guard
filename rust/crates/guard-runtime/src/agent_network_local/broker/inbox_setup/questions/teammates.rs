@@ -14,6 +14,8 @@ pub(super) struct Access {
     handle: String,
     expiry: String,
     allowed: bool,
+    #[serde(default)]
+    slot: String,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,6 +37,30 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     owner: &Owner,
     action: Step,
 ) -> Reply {
+    if let Step::SetTeammateAccess {
+        handle,
+        allow: false,
+    } = &action
+    {
+        owner.verify(home)?;
+        let _lock = read();
+        let mut state = core::load(home);
+        let endpoint = state
+            .inbox_endpoint
+            .as_mut()
+            .filter(|e| e.scope == profiles::scope(owner))
+            .ok_or_else(changed)?;
+        let entry = endpoint
+            .teammate_access
+            .iter_mut()
+            .find(|a| a.handle == *handle)
+            .ok_or_else(changed)?;
+        entry.allowed = false;
+        endpoint.exchanges.retain(|e| e.handle != *handle);
+        project_brief::forget_peer(&mut endpoint.peer_notes, &entry.slot);
+        core::save(home, &state).map_err(|_| changed())?;
+        return Ok(json!({"state":"stopped"}));
+    }
     unattended(home)?;
     let scope = profiles::scope(owner);
     let grant = {
@@ -154,11 +180,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 handle: handle.clone(),
                 expiry: expiry.clone(),
                 allowed: *allow,
+                slot,
             });
-            if !allow {
-                updated.exchanges.retain(|entry| entry.handle != *handle);
-                project_brief::set_peer_note(home, &mut updated.briefs, slot, epoch, expiry, "")?;
-            }
             let mut next = state;
             next.inbox_endpoint = Some(updated);
             core::save(home, &next).map_err(|_| changed())?;
@@ -194,7 +217,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 let mut updated = endpoint.clone();
                 let result = project_brief::set_peer_note(
                     home,
-                    &mut updated.briefs,
+                    &mut updated.peer_notes,
                     slot,
                     epoch,
                     expiry,
@@ -238,10 +261,10 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 request_id,
                 ..
             } if target == handle && peer.can_ask => {
-                let exchange = endpoint
+                let index = endpoint
                     .exchanges
                     .iter()
-                    .find(|e| {
+                    .position(|e| {
                         !e.reply
                             && e.handle == *handle
                             && e.request == *request_id
@@ -250,17 +273,14 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             && not_expired(&e.packet.expires_at)
                     })
                     .ok_or_else(changed)?;
+                let exchange = &endpoint.exchanges[index];
                 if exchange.finished {
                     return Ok(json!({"state":"finished"}));
                 }
                 if matches!(action, Step::FinishTeammateQuestion { .. }) {
                     let mut next = state;
                     let entries = &mut next.inbox_endpoint.as_mut().ok_or_else(changed)?.exchanges;
-                    entries
-                        .iter_mut()
-                        .find(|e| !e.reply && e.request == *request_id)
-                        .ok_or_else(changed)?
-                        .finished = true;
+                    entries[index].finished = true;
                     core::save(home, &next).map_err(|_| changed())?;
                     return Ok(json!({"state":"finished"}));
                 }
@@ -280,6 +300,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     group.current_epoch(),
                     &route,
                     &exchange.packet.message_id,
+                    "peer-answer-v1",
                 )
                 .map_err(|_| changed())?;
                 return match answer {
@@ -321,7 +342,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             return route.submit(&exchange.packet);
                         }
                     } else {
-                        let note = project_brief::peer_note(home, &endpoint.briefs, &slot, epoch)?;
+                        let note =
+                            project_brief::peer_note(home, &endpoint.peer_notes, &slot, epoch)?;
                         return Ok(json!({
                           "state":"peer_question", "question_id":id, "question":question,
                           "expires_at":expiry, "approved_note":note

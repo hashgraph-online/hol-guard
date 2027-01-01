@@ -21,6 +21,7 @@ impl Engine {
     pub(crate) fn connect_cluster_peers(
         &mut self,
         runtime: &mut VerifiedRuntime,
+        request_id: &str,
         scope_id: &str,
         network: &str,
         epoch: u64,
@@ -37,6 +38,25 @@ impl Engine {
         if scope.revoked || scope.app != "dashboard" {
             return Err(RuntimeError::ScopeDenied);
         }
+        if request_id.len() != 36 || !request_id.is_ascii() {
+            return Err(RuntimeError::RequestInvalid);
+        }
+        let key = hex::encode(Sha256::digest(
+            json!([network, epoch, routes, generation, request_id]).to_string(),
+        ));
+        let now = chrono::Utc::now();
+        scope.peer_permissions.retain(|_, v| {
+            v["expires_at"]
+                .as_str()
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .is_some_and(|t| t > now)
+        });
+        if let Some(saved) = scope.peer_permissions.get(&key) {
+            return Ok(saved.clone());
+        }
+        if scope.peer_permissions.len() >= 64 {
+            return Err(RuntimeError::Busy);
+        }
         let [a, b] = round_inbox::introductions(&self.home, network, epoch, routes, scope_id)?;
         let expires_at = a.expires_at.clone();
         let first =
@@ -46,7 +66,13 @@ impl Engine {
             .inspect_err(|_| {
                 let _ = round_inbox::cancel(&self.home, &first);
             })?;
-        Ok(json!({"approvals":[first,second],"expires_at":expires_at}))
+        let result = json!({"approvals":[first,second],"expires_at":expires_at});
+        self.scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .peer_permissions
+            .insert(key, result.clone());
+        Ok(result)
     }
 
     pub(crate) fn approve_network_context_send(

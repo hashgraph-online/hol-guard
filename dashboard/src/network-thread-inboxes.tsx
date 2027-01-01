@@ -35,6 +35,8 @@ export function useTeamInboxes(
   const plan = active && !stale && fresh && sending && epoch != null
     ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
   const selected = stale ? [] : routes;
+  const pair = [...selected].sort((a,b) => a.key_id.localeCompare(b.key_id));
+  const pairKey = JSON.stringify([scope, pair, sending?.scope_id]);
   const names = [...selected.map(r => destination("inbox:" + r.local_label)), ...localAgents.map(p => destination(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id
@@ -81,8 +83,8 @@ export function useTeamInboxes(
             </select>
           </label>}
         {!fresh && <p role="status">Use a fresh local session or deselect the open chat to continue.</p>}
-        {routes.length === 2 && <PeerPermission key={JSON.stringify([network, epoch, scope, routes, sending?.scope_id])}
-          network={network} epoch={epoch} scope={setup?.loaded ? sending?.scope_id : undefined} routes={routes} />}
+        {pair.length === 2 && <PeerPermission key={pairKey} pairKey={pairKey}
+          network={network} epoch={epoch} scope={setup?.loaded ? sending?.scope_id : undefined} routes={pair} />}
         <p>For a request sent from Guard, keep Guard running for up to an hour. Each agent sees earlier replies when it checks in.</p>
       </>}
     </div>

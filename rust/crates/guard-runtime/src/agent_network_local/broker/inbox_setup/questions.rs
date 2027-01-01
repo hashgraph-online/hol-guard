@@ -33,6 +33,8 @@ pub(crate) struct Endpoint {
     deferred: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     briefs: Vec<project_brief::Saved>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    peer_notes: Vec<project_brief::Saved>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -73,6 +75,7 @@ impl Endpoint {
             last_offered: None,
             deferred: None,
             briefs: vec![],
+            peer_notes: vec![],
             answered: vec![],
             pending: None,
             exchanges: vec![],
@@ -239,11 +242,10 @@ pub(super) fn process(
         let _lock = read();
         let mut state = core::load(home);
         // Expiry is local even when delivery is paused or the relay is offline.
-        if state
-            .inbox_endpoint
-            .as_mut()
-            .is_some_and(|e| project_brief::prune(&mut e.briefs, None))
-        {
+        if state.inbox_endpoint.as_mut().is_some_and(|e| {
+            project_brief::prune(&mut e.briefs, None)
+                | project_brief::prune(&mut e.peer_notes, None)
+        }) {
             core::save(home, &state).map_err(|_| changed())?;
         }
         permission?;
