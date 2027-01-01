@@ -119,7 +119,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(page.getByRole("button", { name: "Approve and send" })).toBeDisabled();
   await recipient.selectOption("peer-a");
   await expect(note).toHaveValue("Keep this private draft");
-  await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
+  await page.getByRole("combobox", { name: "Send", exact: true }).selectOption("plan");
   await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
     name: "oversized.md", mimeType: "text/markdown", buffer: Buffer.alloc(256 * 1024 + 1, "a"),
   });

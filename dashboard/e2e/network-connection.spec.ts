@@ -272,7 +272,7 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   await expect(note).toBeFocused();
   await expect(note).toHaveValue(/^Connection check [0-9]{8}$/);
   await note.fill("Edited check");
-  await expect(page.getByText(/This question needs a person/)).toBeVisible();
+  await expect(page.getByText("A person will need to review this question before replying.")).toBeVisible();
   await page.getByRole("checkbox", { name: /Ask for a reply/ }).uncheck();
   expect(calls).toEqual([]);
   const send = page.getByRole("button", { name: "Approve and send" });
