@@ -357,7 +357,9 @@ fn dispatch_context_enabled(
             if matches!(entry.phase, Phase::Submitting | Phase::Retrying) {
                 return Err("network_context_delivery_pending");
             }
+            let target = audit_target(&entry.envelope)?;
             state.context_dispatches[index].phase = Phase::Stale;
+            super::super::delivery::audit_event(&mut state, "context_send", &target, "stale");
             save(home, &state)?;
         }
         return Err(code);
@@ -455,6 +457,7 @@ fn save_phase(
         }
     };
     let entry = &mut latest.context_dispatches[index];
+    let previous = entry.phase;
     if entry.phase != Phase::PeerVerified
         && (matches!(phase, Phase::PeerVerified | Phase::Acknowledged)
             || !matches!(entry.phase, Phase::Acknowledged | Phase::Expired))
@@ -462,6 +465,19 @@ fn save_phase(
         entry.phase = phase;
     }
     let response = dispatch_status(entry);
+    // Keep the outcome with its original approval even if the browser closes
+    // before it reads the response. Rechecking a receipt is not a new event.
+    if previous != entry.phase {
+        let target = audit_target(&entry.envelope)?;
+        let outcome = match entry.phase {
+            Phase::Accepted => "relayed",
+            Phase::Acknowledged => "acknowledged",
+            Phase::PeerVerified => "peer_verified",
+            Phase::Expired => "expired",
+            _ => return Err("network_context_delivery_pending"),
+        };
+        super::super::delivery::audit_event(&mut latest, "context_send", &target, outcome);
+    }
     save(home, &latest)?;
     Ok(response)
 }
