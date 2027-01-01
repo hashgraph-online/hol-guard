@@ -4,6 +4,11 @@ import type { AgentNetworkAuditRecord } from "./guard-api";
 
 const decisionLabels = new Map([
   ["context_send:approved", "Approved for sending"],
+  ["context_send:relayed", "Encrypted message relayed"],
+  ["context_send:acknowledged", "Relay reported delivery"],
+  ["context_send:peer_verified", "Recipient confirmed delivery"],
+  ["context_send:expired", "Message expired"],
+  ["context_send:stale", "Not sent · Review the message again"],
   ["context_send:cancelled", "Cancelled before sending"],
   ["context_review:admitted", "Accepted into a project"],
   ["context_review:rejected", "Declined"],
