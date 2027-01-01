@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::{Journal, Sweep, STAGING_PREFIX};
+use crate::dropped;
 use crate::record::{is_call_id, is_digest};
 use crate::{unavailable, JournalError, Result};
 
@@ -24,13 +25,13 @@ fn remove_leftover(path: PathBuf, wait: Duration) {
     let spawned = std::thread::Builder::new()
         .name("undo-journal-leftover".to_owned())
         .spawn(move || {
-            let _ = fs::remove_dir_all(removed);
+            dropped::remove(&removed);
             let _ = done.send(());
         });
     if spawned.is_ok() {
         let _ = finished.recv_timeout(wait);
     } else {
-        let _ = fs::remove_dir_all(path);
+        dropped::remove(&path);
     }
 }
 
@@ -69,6 +70,15 @@ pub(super) fn mark_retired(path: &Path) -> Result<PathBuf> {
     Ok(retired)
 }
 
+/// [`retire_published_call`] for a call that holds many copies: once its new
+/// name is durable it is moved aside, and removed in the background.
+pub(super) fn retire_many(path: &Path) -> Result<bool> {
+    let retired = mark_retired(path)?;
+    Ok(path.parent().is_some_and(|session| {
+        sync_session(session).is_ok() && dropped::set_aside(&retired, session)
+    }))
+}
+
 /// Whether physical cleanup is complete. After the atomic rename failure
 /// to sync or remove is deferred cleanup, not a failed logical retirement.
 pub(super) fn retire_published_call(path: &Path) -> Result<bool> {
@@ -86,6 +96,18 @@ impl Journal {
         let mut unfinished = false;
         let mut leftovers = 0;
         let started = Instant::now();
+        let mut leave = |path: PathBuf| {
+            leftovers += 1;
+            let wait = if leftovers > MAX_LEFTOVERS {
+                Duration::MAX
+            } else {
+                wait.saturating_sub(started.elapsed())
+            };
+            remove_leftover(path, wait);
+        };
+        for path in self.abandoned() {
+            leave(path);
+        }
         for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {
             let entry = entry.map_err(unavailable("cannot read the journal"))?;
             let Some(digest) = entry.file_name().to_str().map(str::to_owned) else {
@@ -111,13 +133,7 @@ impl Journal {
                     unfinished |=
                         sync_session(&session).is_err() || fs::remove_dir_all(call.path()).is_err();
                 } else if name.strip_prefix(STAGING_PREFIX).is_some_and(is_call_id) {
-                    leftovers += 1;
-                    let wait = if leftovers > MAX_LEFTOVERS {
-                        Duration::MAX
-                    } else {
-                        wait.saturating_sub(started.elapsed())
-                    };
-                    remove_leftover(call.path(), wait);
+                    leave(call.path());
                 }
             }
             let _ = fs::remove_dir(session);

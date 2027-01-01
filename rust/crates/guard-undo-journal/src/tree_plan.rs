@@ -6,17 +6,21 @@
 //! or pipe, and nothing outside a scoped snapshot's named paths. Such a
 //! directory is "clean". Each clean directory whose parent is not clean is
 //! cloned once; every file under it names its place in that clone. Files
-//! directly in a directory that is not clean are kept one at a time, as
-//! before, and so is every file of a tree whose clone failed.
+//! directly in a directory that is not clean are cloned one at a time, and so
+//! is every file of a tree whose clone failed. Many of them share one tree.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::DirBuilder;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::PathBuf;
 
 use nix::fcntl::{openat, OFlag, AT_FDCWD};
 use nix::sys::stat::{fstat, Mode};
 
 use crate::at::{self, Kind};
 use crate::capture::Capture;
+use crate::dropped::REMOVED_AT_ONCE;
 use crate::record::{components, encode, Prior};
 use crate::sharing::{self, open_parent_cached, Cloned, Wanted, WantedTree};
 use crate::trees;
@@ -42,6 +46,64 @@ pub(crate) struct Plan {
     /// Directories with a regular file somewhere under them. Only these are
     /// cloned: a tree no kept file names would never be removed.
     holds_files: HashSet<Vec<u8>>,
+}
+
+/// Where the files outside every tree go. Many go together into one tree,
+/// which a settled run drops in one step. A few are as quick to remove one at
+/// a time.
+struct Loose {
+    together: Option<(String, PathBuf)>,
+    next: usize,
+}
+
+impl Loose {
+    fn new(capture: &mut Capture<'_>, files: usize) -> Self {
+        let together = (files > REMOVED_AT_ONCE)
+            .then(|| capture.writer.new_tree())
+            .filter(|(_, tree)| DirBuilder::new().mode(0o700).create(tree).is_ok());
+        Self { together, next: 0 }
+    }
+
+    /// The next file's blob name and the path to write it at.
+    fn place(&mut self, capture: &mut Capture<'_>) -> (String, PathBuf) {
+        let Some((name, tree)) = &self.together else {
+            return capture.writer.new_blob();
+        };
+        let number = self.next.to_string();
+        self.next += 1;
+        (
+            trees::file_in_tree(name, number.as_bytes()),
+            tree.join(number),
+        )
+    }
+
+    /// No kept file would name an unused tree, so it goes now.
+    fn finish(self) {
+        if let Some((_, tree)) = self.together {
+            let _ = std::fs::remove_dir(tree);
+        }
+    }
+}
+
+/// Clones `files`, in order. Empty when files cannot be cloned.
+fn clone_files(
+    capture: &mut Capture<'_>,
+    files: &[Vec<u8>],
+    loose: &mut Loose,
+    root: BorrowedFd<'_>,
+) -> Result<Vec<(Cloned, String)>> {
+    if !capture.clones() {
+        return Ok(Vec::new());
+    }
+    let (names, files): (Vec<String>, Vec<Wanted<'_>>) = files
+        .iter()
+        .map(|path| {
+            let (name, target) = loose.place(capture);
+            (name, Wanted { path, target })
+        })
+        .unzip();
+    let cloned = sharing::clone_files(root, &files, capture.deadline())?;
+    Ok(cloned.into_iter().zip(names).collect())
 }
 
 /// Each directory above `path`, the root (the empty path) included.
@@ -107,7 +169,9 @@ impl Plan {
             HashMap::new()
         };
         let mut gone = self.verify_trees(capture, &trees, root)?;
-        let mut cloned = self.clone_files(capture, &trees, root)?.into_iter();
+        let files = self.loose(&trees);
+        let mut loose = Loose::new(capture, files.len());
+        let mut cloned = clone_files(capture, &files, &mut loose, root)?.into_iter();
         let mut parent: Option<(Vec<u8>, OwnedFd)> = None;
         for (path, entry) in self.entries {
             let prior = match entry {
@@ -122,7 +186,8 @@ impl Plan {
                         Some((Cloned::Not, _)) | None => {
                             capture.check_time()?;
                             let dir = open_parent_cached(&mut parent, root, &path)?;
-                            capture.keep_file(dir, &path, mode)?
+                            let place = loose.place(capture);
+                            capture.keep_file(dir, &path, mode, place)?
                         }
                     },
                 },
@@ -134,34 +199,21 @@ impl Plan {
                 }
             }
         }
+        loose.finish();
         capture.check_time()?;
         Ok(gone)
     }
 
-    /// Clones every file outside `trees`, in walk order. Empty when files
-    /// cannot be cloned.
-    fn clone_files(
-        &self,
-        capture: &mut Capture<'_>,
-        trees: &HashMap<Vec<u8>, String>,
-        root: BorrowedFd<'_>,
-    ) -> Result<Vec<(Cloned, String)>> {
-        if !capture.clones() {
-            return Ok(Vec::new());
-        }
-        let mut names = Vec::new();
-        let mut files = Vec::new();
-        for (path, entry) in &self.entries {
-            if matches!(entry, Entry::File { .. })
-                && !ancestors(path).any(|dir| trees.contains_key(dir))
-            {
-                let (name, target) = capture.writer.new_blob();
-                names.push(name);
-                files.push(Wanted { path, target });
-            }
-        }
-        let cloned = sharing::clone_files(root, &files, capture.deadline())?;
-        Ok(cloned.into_iter().zip(names).collect())
+    /// Every file outside `trees`, in walk order.
+    fn loose(&self, trees: &HashMap<Vec<u8>, String>) -> Vec<Vec<u8>> {
+        self.entries
+            .iter()
+            .filter(|(path, entry)| {
+                matches!(entry, Entry::File { .. })
+                    && !ancestors(path).any(|dir| trees.contains_key(dir))
+            })
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     /// A clone is only a candidate backup until every planned descendant has

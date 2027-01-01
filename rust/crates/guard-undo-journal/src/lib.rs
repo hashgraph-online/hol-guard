@@ -34,6 +34,8 @@ mod at;
 #[cfg(unix)]
 pub mod capture;
 #[cfg(unix)]
+pub mod dropped;
+#[cfg(unix)]
 mod expiring;
 
 #[cfg(unix)]

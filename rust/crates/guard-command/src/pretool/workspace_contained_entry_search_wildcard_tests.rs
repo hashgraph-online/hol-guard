@@ -67,9 +67,14 @@ fn an_uncertain_wildcard_searches_the_whole_project() {
 
 #[test]
 fn a_wildcard_near_a_linked_credential_is_read_with_the_steps_beside_it() {
-    let ws = workspace("wildcard-linked", true)
-        .canonicalize()
-        .expect("workspace");
+    // Under the build tree, not the system temporary folder: the read screen
+    // refuses every path below `/private/var` for its own reason.
+    let ws = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!("guard-wildcard-linked-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&ws);
+    std::fs::create_dir_all(ws.join(".git")).expect("workspace");
+    let ws = ws.canonicalize().expect("workspace");
     for folder in ["tests/unit-a", "tests/unit-b", "src"] {
         std::fs::create_dir_all(ws.join(folder)).expect("folder");
         std::fs::write(ws.join(folder).join("case.txt"), "a case\n").expect("file");
