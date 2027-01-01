@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::daemon_edge::standalone::keep_dashboard;
 use crate::daemon_policy_authority::load_authenticated_daemon_identity;
 
 /// Default time a retirement attempt gives a process after a signal.
@@ -324,6 +325,24 @@ fn prepared_worker_request(
         worker.insert("launcher_env".to_owned(), json!(launcher_env));
     }
     worker
+}
+
+/// Name a kept copy of the dashboard in a detached worker's launch. A frozen
+/// caller removes its own when it exits, which can be before the daemon reads
+/// it. Called once the start is claimed, so a hook that starts nothing copies
+/// nothing.
+fn keep_dashboard_for_worker(caller: &host::Caller, worker: &mut Map<String, Value>) {
+    if !caller.frozen_runtime {
+        return;
+    }
+    let Some(launch) = worker.get_mut("launch").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let kept = records::text(launch, "dashboard_dir")
+        .and_then(|dir| keep_dashboard(&caller.guard_home, std::path::Path::new(dir)));
+    if let Some(kept) = kept.as_deref().and_then(std::path::Path::to_str) {
+        launch.insert("dashboard_dir".to_owned(), json!(kept));
+    }
 }
 
 /// `POST /v1/daemon/repair`, answered by the daemon edge: the edge is the

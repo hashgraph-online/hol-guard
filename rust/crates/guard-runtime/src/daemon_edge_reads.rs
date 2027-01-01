@@ -1187,6 +1187,13 @@ mod dashboard;
 pub(super) fn dashboard_build_id(static_dir: &Path) -> Option<String> {
     dashboard::build_id(static_dir)
 }
+
+/// Every file the daemon serves from `static_dir`, when it holds the page.
+pub(super) fn served_dashboard_files(
+    static_dir: &Path,
+) -> Option<std::collections::BTreeMap<String, Vec<u8>>> {
+    dashboard::served_files(static_dir)
+}
 #[path = "daemon_edge_browser.rs"]
 mod browser;
 #[path = "daemon_edge_discovery.rs"]
