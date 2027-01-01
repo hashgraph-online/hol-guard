@@ -6,8 +6,20 @@ use super::{
     CanonicalCommandV1, Instant,
 };
 
-/// Whether an explicit user allow answers every question this floor leaves
-/// open for the command.
+/// Whose allow answers the questions this floor leaves open.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::pretool) enum AllowNeeded {
+    /// Every Git read was proven helper-free, so covering the whole command
+    /// is enough, by permission or by Guard's own proof of a step.
+    Coverage,
+    /// A read's configuration was never read. Only a permission the user
+    /// turned on for that read answers this; Guard's proof that the command
+    /// reads says nothing about the helpers the repository configures.
+    OwnPermission,
+}
+
+/// The allow that answers every question this floor leaves open for the
+/// command, or `None` when no allow does.
 ///
 /// A command the floor judges in parts -- after a proven read prefix, or at a
 /// leading `cd` whose remainder runs in that directory, the original one or
@@ -22,29 +34,36 @@ pub(in crate::pretool) fn allow_answers(
     context: super::super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-) -> bool {
+) -> Option<AllowNeeded> {
     if let Some(split) = split(model, context, deadline, execution_environment) {
-        return split.parts.iter().all(|(part, cwd)| {
+        let parts = split.parts.iter().map(|(part, cwd)| {
             let part_context = super::super::PathContext {
                 cwd: cwd.as_deref().or(context.cwd),
                 ..context
             };
-            !requires_review(part, part_context, deadline, execution_environment)
-                || allow_answers(part, part_context, deadline, execution_environment)
+            if requires_review(part, part_context, deadline, execution_environment) {
+                allow_answers(part, part_context, deadline, execution_environment)
+            } else {
+                Some(AllowNeeded::Coverage)
+            }
         });
+        return parts
+            .collect::<Option<Vec<_>>>()
+            .map(|needed| needed.into_iter().max().unwrap_or(AllowNeeded::Coverage));
     }
-    match allowable_review(model, context, deadline, execution_environment) {
-        AllowableReview::None => false,
-        AllowableReview::EarlierSteps(steps) | AllowableReview::UnansweredProbe(steps) => {
-            super::super::git_read_after_allow::allow_settles_read_order(
-                model,
-                &steps,
-                context,
-                deadline,
-                execution_environment,
-            )
-        }
-    }
+    let (steps, needed) = match allowable_review(model, context, deadline, execution_environment) {
+        AllowableReview::None => return None,
+        AllowableReview::EarlierSteps(steps) => (steps, AllowNeeded::Coverage),
+        AllowableReview::UnansweredProbe(steps) => (steps, AllowNeeded::OwnPermission),
+    };
+    super::super::git_read_after_allow::allow_settles_read_order(
+        model,
+        &steps,
+        context,
+        deadline,
+        execution_environment,
+    )
+    .then_some(needed)
 }
 
 /// The parts the floor judges a command in, each with the directory it runs

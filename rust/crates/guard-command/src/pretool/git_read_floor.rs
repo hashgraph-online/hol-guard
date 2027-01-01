@@ -164,8 +164,8 @@ pub(super) use prefix::may_inspect;
 use prefix::{after_git_read_prefix, git_after_later_cd, proven_reads};
 #[path = "git_read_floor_split.rs"]
 mod split;
-pub(super) use split::allow_answers;
 use split::split;
+pub(super) use split::{allow_answers, AllowNeeded};
 
 /// `dir=/tmp/work` or `dir="$HOME/work"` on its own: a plain shell variable
 /// the command sets for its own later words.

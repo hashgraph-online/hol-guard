@@ -97,6 +97,26 @@ impl Fixture {
         fixture
     }
 
+    /// A repository whose configuration never finishes being read.
+    ///
+    /// An `include` that names a pipe nobody writes to keeps every `git
+    /// config` read waiting until the probe's time is up, as a loaded host
+    /// does.
+    fn with_a_configuration_that_never_answers() -> Self {
+        let fixture = Self::initialised();
+        let pipe = fixture.root.join("never-answers");
+        assert!(Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success());
+        let config = fixture.repo.join(".git").join("config");
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str(&format!("[include]\n\tpath = {}\n", pipe.display()));
+        fs::write(&config, text).unwrap();
+        fixture
+    }
+
     fn initialised() -> Self {
         let nonce = crate::unique_nanos::unique_nanos();
         let root =
@@ -298,4 +318,93 @@ fn a_configuration_read_past_the_bound_is_not_settled_by_an_explicit_allow() {
         allowed.reason
     );
     assert!(!allowed.explicitly_benign);
+}
+
+/// A read nobody allowed is held when its configuration was never read.
+///
+/// Guard's own proof that `git status` only reads covers the command without
+/// any permission the user turned on. That proof says nothing about the
+/// helpers the repository configures, so it is not the user's answer to the
+/// question the probe left open.
+fn assert_held_without_a_permission(fixture: &Fixture) {
+    for command in [
+        "git status --short",
+        "git status --short && git status",
+        "pwd && git status --short",
+    ] {
+        for (controls, whose) in [
+            (baseline(), "no permission"),
+            (
+                with_enabled_permissions(&["command.git.permission.log"]),
+                "another permission",
+            ),
+        ] {
+            let result = fixture.evaluate(&controls, command);
+            assert!(
+                matches!(
+                    result.minimum_action.as_str(),
+                    "review" | "require-reapproval"
+                ),
+                "{command} with {whose}: {} ({})",
+                result.minimum_action,
+                result.reason_code
+            );
+            assert!(!result.explicitly_benign, "{command} with {whose}");
+        }
+    }
+}
+
+#[test]
+fn an_unreadable_configuration_holds_a_read_nobody_allowed() {
+    assert_held_without_a_permission(&Fixture::new());
+}
+
+#[test]
+fn a_configuration_that_never_answers_holds_a_read_nobody_allowed() {
+    assert_held_without_a_permission(&Fixture::with_a_configuration_that_never_answers());
+}
+
+/// One allowed read does not answer for another the user left off.
+#[test]
+fn an_allowed_read_does_not_carry_one_nobody_allowed() {
+    let fixture = Fixture::new();
+    for command in [
+        "git log --oneline -5 && git status --short",
+        "git status --short && git log --oneline -5",
+    ] {
+        let result = fixture.evaluate(
+            &with_enabled_permissions(&["command.git.permission.log"]),
+            command,
+        );
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
+
+/// The user's own permission for the read still answers the open question,
+/// also beside a plumbing read that has no permission of its own.
+#[test]
+fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
+    let fixture = Fixture::new();
+    for (command, permission_ids) in [
+        ("git status --short", &["command.git.permission.status"][..]),
+        (
+            "pwd && git status --short",
+            &["command.git.permission.status"][..],
+        ),
+        (
+            "git status --short && git merge-base HEAD main",
+            &["command.git.permission.status"][..],
+        ),
+    ] {
+        let result = fixture.evaluate(&with_enabled_permissions(permission_ids), command);
+        assert_eq!(
+            result.minimum_action, "allow",
+            "{command}: {} ({})",
+            result.reason_code, result.reason
+        );
+    }
 }

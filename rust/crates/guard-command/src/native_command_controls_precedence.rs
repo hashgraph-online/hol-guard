@@ -2,7 +2,9 @@
 //! judgment of a command, and when uncertainty about an allowed rule still
 //! reviews.
 
-use guard_contracts::{NativeCommandObservationBatchV1, PreToolResultV1};
+use guard_contracts::{
+    NativeCommandObservationBatchV1, NativeCommandObservationsV1, PreToolResultV1,
+};
 
 use super::{rule_floor, CompiledNativeCommandControls};
 use crate::CanonicalCommandV1;
@@ -75,6 +77,61 @@ impl CompiledNativeCommandControls {
     ) -> bool {
         !self.blocked_extensions.contains(extension_id)
             && !self.blocked_permissions.contains(permission_id)
+    }
+
+    /// Whether the user said yes to the Git steps of `command`: a permission
+    /// they turned on, or an extension they allowed in full, covers at least
+    /// one, and none matches only permissions they left off. A plumbing read
+    /// such as `git merge-base` has no permission to turn on, so beside an
+    /// allowed step it does not hold the command back.
+    ///
+    /// [`Self::explicit_allow_covers_command`] also counts the steps Guard
+    /// proved benign from their text, so it holds with no permission enabled
+    /// at all. A caller about to let the user answer for a configuration
+    /// Guard never read asks here whether the user said anything.
+    pub(crate) fn user_permits_git_reads(
+        &self,
+        command: &CanonicalCommandV1,
+        observations: &NativeCommandObservationsV1,
+        deadline: Option<std::time::Instant>,
+        context: crate::pretool::PathContext<'_>,
+        environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    ) -> bool {
+        let Some((own, _)) = self.own_matches(
+            command,
+            &observations.observations,
+            &observations.permission_observations,
+            deadline,
+            context,
+            environment,
+        ) else {
+            return false;
+        };
+        let benign = crate::pretool::benign_command_segments(command, context)
+            .into_iter()
+            .collect();
+        let mut permitted = self.fully_allowed_extension_segments(command, &benign, context);
+        let mut matched = std::collections::BTreeSet::new();
+        for observation in &own {
+            let steps = observation.effective_segment_indexes.iter().copied();
+            if self
+                .rule_indices
+                .get(&observation.rule_id)
+                .is_some_and(|index| {
+                    self.explicitly_enabled_permissions
+                        .contains(&self.program.rules[*index].permission_id)
+                })
+            {
+                permitted.extend(steps);
+            } else {
+                matched.extend(steps);
+            }
+        }
+        let git = crate::pretool::git_steps(command);
+        git.iter().any(|index| permitted.contains(index))
+            && git
+                .iter()
+                .all(|index| permitted.contains(index) || !matched.contains(index))
     }
 
     /// Whether the user's authenticated Allow for every segment's extension

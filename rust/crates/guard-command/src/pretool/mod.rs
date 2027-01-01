@@ -509,7 +509,7 @@ pub(crate) use generic::{
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,
 };
-pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
+pub(crate) use git_read_after_allow::{git_reads_after_allowed_steps, git_steps};
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };

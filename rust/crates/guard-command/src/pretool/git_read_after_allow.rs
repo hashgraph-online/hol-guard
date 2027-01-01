@@ -381,6 +381,17 @@ fn globals_only_route_or_print(arguments: &[String]) -> bool {
     true
 }
 
+/// The steps of `model` that run Git, directly or as the child of an `xargs`
+/// stage the configuration probe reads as a Git command.
+pub(crate) fn git_steps(model: &CanonicalCommandV1) -> Vec<usize> {
+    (0..model.segments.len())
+        .filter(|&index| {
+            git_segment(&model.segments[index])
+                || super::fanout_reads::git_xargs_child(model, index).is_some()
+        })
+        .collect()
+}
+
 pub(super) fn git_segment(segment: &crate::CommandSegmentV1) -> bool {
     segment
         .executable
