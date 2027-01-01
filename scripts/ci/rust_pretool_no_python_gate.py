@@ -325,8 +325,20 @@ def _bridge_failures(root: Path) -> list[str]:
                 'result = edge_projection({"raw": facts}, nested, limit, forward)',
                 '"features": list(status.capabilities.features)',
                 'if step["op"] != "transmit":',
-                'encoded = encode_frame_payload(step["frame"], raw)',
+                '"payload_bytes": len(raw),',
+                'encoded = join_frame(step["frame"], raw)',
                 'if result.get("accepted") is True and isinstance(response_payload, dict):',
+            ),
+        )
+    )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_envelope.rs",
+            (
+                'input["payload_bytes"].as_u64().ok_or(INVALID)?',
+                "guard_contracts::MAX_NATIVE_REQUEST_BYTES",
+                ".checked_sub(header.len() + suffix.len())",
+                "if size > available as u64 {",
             ),
         )
     )
@@ -337,6 +349,7 @@ def _bridge_failures(root: Path) -> list[str]:
                 "let Ok(admitted) = admission::admit(facts) else {",
                 'let options = &admitted["options"];',
                 ".extend(options.as_object().ok_or(INVALID)?.clone());",
+                'frame["payload_bytes"] = host["payload_bytes"].clone();',
                 "let Ok(envelope) = envelope::build(&frame) else {",
                 "response::inspect(",
                 '"admitted":admitted',

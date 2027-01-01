@@ -12,7 +12,7 @@ from typing import Any
 from .native_approval_errors import resident_refusal_code
 from .native_hook_availability import offline_availability
 from .native_hook_edge_envelope import _encode_hook_envelope as _encode_hook_envelope
-from .native_hook_edge_envelope import edge_projection, encode_frame_payload
+from .native_hook_edge_envelope import edge_projection, encode_payload, join_frame
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .native_resident_client import (
     native_resident_client_failure_code,
@@ -98,17 +98,21 @@ def review_raw_hook_native(
         "structured_output_config": structured_output_config,
     }
     executable = status.identity.path
+    raw: bytes | None = None
     sent = tracked = False
     response_payload: Any = None
     refusal: str | None = None
 
     def perform(step: dict[str, Any]) -> dict[str, object] | None:
-        nonlocal sent, tracked, response_payload, refusal
+        nonlocal raw, sent, tracked, response_payload, refusal
         if sent or time.monotonic() >= deadline_monotonic:
             return None
         if step["op"] == "capture":
             from .native_caller import contained_sink_command_prefix
 
+            raw = encode_payload(payload)
+            if raw is None:
+                return None
             sink = None
             if step["sink"]:
                 with suppress(RuntimeError, OSError):
@@ -120,14 +124,13 @@ def review_raw_hook_native(
                 "ok": True,
                 "context": context if step["context"] else None,
                 "sink": sink,
+                "payload_bytes": len(raw),
                 "rules": local_cli_rules if step["rules"] else None,
                 "budget": _capture_deadline(deadline_monotonic)[1],
             }
         if step["op"] != "transmit":
             return None
-        raw = dict(payload)
-        raw.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-        encoded = encode_frame_payload(step["frame"], raw)
+        encoded = join_frame(step["frame"], raw)
         if encoded is None or time.monotonic() >= deadline_monotonic:
             return None
         tracked = step["track"] is True

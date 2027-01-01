@@ -40,10 +40,13 @@ def _encode_hook_envelope(
     **fields: object,
 ) -> bytes | None:
     """Keep the raw payload's key order and number spelling out of the planning RPC."""
-    raw = dict(payload)
-    context = raw.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
+    raw = encode_payload(payload)
+    if raw is None:
+        return None
+    context = payload.get(HOOK_EXECUTION_ENVIRONMENT_KEY)
     inputs = {
         **fields,
+        "payload_bytes": len(raw),
         "context": context if fields.get("execution_context_supported") else None,
         "cwd": str(cwd) if cwd is not None else None,
         "home_dir": str(home_dir),
@@ -55,17 +58,25 @@ def _encode_hook_envelope(
     request: dict[str, object] = {"envelope": inputs}
     try:
         plan = edge_projection(request, nested, deadline)
-        return encode_frame_payload(plan, raw)
+        return join_frame(plan, raw)
     except (TypeError, ValueError, RuntimeError, OSError):
         return None
 
 
-def encode_frame_payload(plan: dict[str, Any], raw: dict[str, object]) -> bytes | None:
+def encode_payload(payload: dict[str, object]) -> bytes | None:
+    raw = dict(payload)
+    raw.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
     try:
-        header, maximum = plan["header"], plan["limit"]
-        if not isinstance(header, str) or type(maximum) is not int:
-            return None
-        encoded = (header + json.dumps(raw, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "}").encode()
-        return encoded if len(encoded) <= min(_MAX_REQUEST_BYTES, maximum) else None
-    except (KeyError, TypeError, ValueError, RecursionError):
+        return json.dumps(raw, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+    except (TypeError, ValueError, RecursionError):
         return None
+
+
+def join_frame(plan: dict[str, Any], raw: bytes | None) -> bytes | None:
+    if raw is None or type(plan.get("bytes")) is not int or plan["bytes"] != len(raw):
+        return None
+    prefix, suffix = plan.get("prefix"), plan.get("suffix")
+    if not isinstance(prefix, str) or not isinstance(suffix, str):
+        return None
+    encoded = b"".join((prefix.encode(), raw, suffix.encode()))
+    return encoded if len(encoded) <= _MAX_REQUEST_BYTES else None
