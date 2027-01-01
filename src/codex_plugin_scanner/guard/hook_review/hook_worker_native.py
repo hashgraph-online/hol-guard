@@ -182,8 +182,6 @@ class HookWorkerNativeMixin:
                 deadline=deadline,
                 policy_snapshot=policy_snapshot,
                 recording_only=recording_only,
-                defer_accepted_recording=defer_accepted_recording,
-                claim_saved_approval=claim_saved_approval,
                 **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
             )
             reply: dict[str, object] = {

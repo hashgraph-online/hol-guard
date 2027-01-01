@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict
 from unittest.mock import Mock
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from codex_plugin_scanner.guard import native_execution
 from codex_plugin_scanner.guard import native_hook_direct as direct
 from codex_plugin_scanner.guard.resident_evidence_edge import PostToolEvidenceAttempt
-from tests.hook_transport_support import bind_driver
+from tests.hook_transport_support import bind_driver, dispatch_fixture
 from tests.native_hook_direct_fixtures import _EDGE, _LIFECYCLE_EDGE
 
 
@@ -61,7 +62,7 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
     )
     evidence = PostToolEvidenceAttempt()
     for generation in (1, 2):
-        assert direct.dispatch_native_review(
+        assert dispatch_fixture(
             worker,
             payload={"hook_event_name": "PostToolUse"},
             harness="codex",
@@ -193,6 +194,10 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
     assert "deadline_at_unix_micros" not in request
 
 
+class _AnswerOptions(TypedDict, total=False):
+    answer_seconds: float
+
+
 @pytest.mark.parametrize(
     ("left", "options", "sent"),
     [
@@ -205,7 +210,7 @@ def test_native_hook_direct_gates_deadline_field_on_resident_capability(monkeypa
     ],
 )
 def test_native_hook_direct_gives_the_resident_the_callers_share(
-    monkeypatch, tmp_path: Path, left: float | None, options: dict[str, float], sent: float
+    monkeypatch, tmp_path: Path, left: float | None, options: _AnswerOptions, sent: float
 ) -> None:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(direct.time, "monotonic", lambda: 100.0)
@@ -476,7 +481,7 @@ def test_direct_route_marks_only_daemon_owned_workers(monkeypatch, tmp_path: Pat
 
     monkeypatch.setattr(direct, "native_hook_direct", fake_direct)
     worker = Mock(daemon_origin=daemon_origin)
-    edge, direct_answer = direct.dispatch_native_review(
+    edge, direct_answer = dispatch_fixture(
         worker,
         payload={"hook_event_name": "PreToolUse"},
         harness="codex",

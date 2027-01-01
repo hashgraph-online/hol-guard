@@ -73,3 +73,33 @@ def inspect_edge(payload, *, worker_handoff=False, queue_delivery=False):
     admitted = {"event": fields.get("event_name"), "options": options}
     inspection = {"edge": payload, "admitted": admitted, "harness": fields.get("harness")}
     return payload if edge_projection({"inspect": inspection}, None, None).get("accepted") is True else None
+
+
+def dispatch_fixture(worker, *, claim_saved_approval, defer_accepted_recording, **kwargs):
+    """Exercise the Rust dispatch protocol independently of worker settlement."""
+    import time
+
+    from codex_plugin_scanner.guard.native_hook_direct import _DRIVER, dispatch_native_review
+    from codex_plugin_scanner.guard.native_stdio import driver_exchange
+    from codex_plugin_scanner.guard.resident_evidence_dispatch import writer_methods
+
+    evidence = kwargs.get("post_tool_evidence")
+    edge = None
+
+    def send(step, nested=None) -> dict[str, object]:
+        nonlocal edge
+        edge, _ = dispatch_native_review(worker, operation=step, nested=nested, **kwargs)
+        return {"ok": True, "answered": edge is not None, "uncertain": bool(evidence and evidence.uncertain)}
+
+    facts: dict[str, object] = {
+        "dispatch_only": True,
+        "state": 0,
+        "event": kwargs["event_name"],
+        "claim": claim_saved_approval,
+        "deferred": defer_accepted_recording,
+        "writer": callable(getattr(worker.activity_writer, writer_methods()["pre"], None)),
+        "uncertain": bool(evidence and evidence.uncertain),
+    }
+    result = driver_exchange(_DRIVER, time.monotonic() + 60, facts, send, nested_responder=send, propagate=True)
+    assert result is not None
+    return edge, result["direct"]

@@ -180,75 +180,42 @@ def dispatch_native_review(
     deadline: float | None,
     policy_snapshot: Mapping[str, object] | None,
     recording_only: bool,
-    defer_accepted_recording: bool,
-    claim_saved_approval: bool,
+    operation: Mapping[str, object],
+    nested: NestedExchange | None,
     post_tool_evidence: PostToolEvidenceAttempt | None = None,
-    nested: NestedExchange | None = None,
-    operation: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
-    """Forward the driver's next RPC without resubmitting an ambiguous call."""
-    from .native_stdio import driver_path, exchange
-    from .resident_evidence_dispatch import writer_methods
-
-    def uncertain() -> bool:
-        return post_tool_evidence is not None and post_tool_evidence.uncertain
-
-    edge = None
-
-    def send(request: Mapping[str, object], channel: NestedExchange | None = None) -> dict[str, object]:
-        nonlocal edge
-        if request["op"] == "direct":
-            edge = native_hook_direct(
-                harness=harness,
-                guard_home=guard_home,
-                payload=payload,
-                workspace=workspace,
-                home_dir=home_dir,
-                deadline=deadline,
-                nested=channel,
-                via_daemon=getattr(worker, "daemon_origin", False) is True,
-                post_tool_evidence=post_tool_evidence,
-            )
-        elif request["op"] == "edge" and isinstance(options := request.get("options"), dict):
-            edge = worker._review_raw_hook_native(
-                nested=channel,
-                payload=payload,
-                harness=harness,
-                event=event_name,
-                guard_home=guard_home,
-                home_dir=home_dir,
-                cwd=workspace,
-                source_route_harness=default_harness,
-                observe_mode=recording_only,
-                deadline=deadline,
-                policy_snapshot=policy_snapshot,
-                post_tool_evidence=post_tool_evidence,
-                **options,
-            )
-        else:
-            raise ValueError("invalid dispatch operation")
-        return {"ok": True, "answered": edge is not None, "uncertain": uncertain()}
-
-    if operation is not None:
-        send(operation, nested)
-        return edge, operation["op"] == "direct"
-    limit = deadline if deadline is not None else time.monotonic() + 60
-    path = driver_path(_DRIVER, limit, native_runtime_status(deadline_monotonic=limit))
-    if path is None:
-        return None, False
-    facts: dict[str, object] = {
-        "event": event_name,
-        "dispatch_only": True,
-        "state": 0,
-        "claim": claim_saved_approval,
-        "writer": callable(getattr(worker.activity_writer, writer_methods()["pre"], None)),
-        "uncertain": uncertain(),
-        "deferred": defer_accepted_recording,
-    }
-    result = exchange(path, limit, _DRIVER, facts, send, propagate_callback_errors=True, nested_responder=send)
-    if not isinstance(result, dict) or "direct" not in result:
-        return None, False
-    return edge, result["direct"] is True
+    """Forward one operation selected by the active Rust worker."""
+    if operation["op"] == "direct":
+        edge = native_hook_direct(
+            harness=harness,
+            guard_home=guard_home,
+            payload=payload,
+            workspace=workspace,
+            home_dir=home_dir,
+            deadline=deadline,
+            nested=nested,
+            via_daemon=getattr(worker, "daemon_origin", False) is True,
+            post_tool_evidence=post_tool_evidence,
+        )
+    elif operation["op"] == "edge" and isinstance(options := operation.get("options"), dict):
+        edge = worker._review_raw_hook_native(
+            nested=nested,
+            payload=payload,
+            harness=harness,
+            event=event_name,
+            guard_home=guard_home,
+            home_dir=home_dir,
+            cwd=workspace,
+            source_route_harness=default_harness,
+            observe_mode=recording_only,
+            deadline=deadline,
+            policy_snapshot=policy_snapshot,
+            post_tool_evidence=post_tool_evidence,
+            **options,
+        )
+    else:
+        raise ValueError("invalid dispatch operation")
+    return edge, operation["op"] == "direct"
 
 
 __all__ = [

@@ -443,12 +443,14 @@ def _worker_failures(root: Path) -> list[str]:
     )
     if "dispatch_native_review" not in function_calls(native_edge_snapshot):
         failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge")
+    if "exchange" not in function_calls(native_edge_snapshot):
+        failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke exchange")
     direct_path = root / "src/codex_plugin_scanner/guard/native_hook_direct.py"
     if not direct_path.is_file():
         failures.append("missing native review transport")
     else:
         calls = function_calls(function_node(direct_path, "dispatch_native_review"))
-        for required in ("exchange", "native_hook_direct", "_review_raw_hook_native"):
+        for required in ("native_hook_direct", "_review_raw_hook_native"):
             if required not in calls:
                 failures.append(f"dispatch_native_review does not invoke {required}")
     # The resident renders the harness response for the edge decision; the
