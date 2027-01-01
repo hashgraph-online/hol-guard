@@ -8896,14 +8896,15 @@
                       "-w"
                     ],
                     "leading_subcommands": [
-                      "exec",
-                      "a2ui-spectra"
+                      "exec"
                     ],
-                    "package": "replay",
+                    "package": "a2ui-spectra",
                     "required_flags": [
                       "--help"
                     ],
-                    "subcommands": []
+                    "subcommands": [
+                      "replay"
+                    ]
                   },
                   "op": "versioned-package-subcommand.v1"
                 },
@@ -8938,14 +8939,15 @@
                       "-w"
                     ],
                     "leading_subcommands": [
-                      "x",
-                      "a2ui-spectra"
+                      "x"
                     ],
-                    "package": "replay",
+                    "package": "a2ui-spectra",
                     "required_flags": [
                       "--help"
                     ],
-                    "subcommands": []
+                    "subcommands": [
+                      "replay"
+                    ]
                   },
                   "op": "versioned-package-subcommand.v1"
                 }
