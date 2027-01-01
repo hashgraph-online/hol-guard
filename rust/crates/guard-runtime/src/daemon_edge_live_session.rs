@@ -139,10 +139,17 @@ fn continue_call(
         } else {
             super::FRESH_REVIEW_BUDGET_MS
         };
+        // Direct calls already hold the store projection. Avoid spending the
+        // fresh review budget on another round trip for routing metadata.
+        // Only signed daemon observations can attest workspace readiness.
+        let pre_tool = routed
+            || (!signed
+                && codex_live_input::worker_event(&wire).as_deref()
+                    == Some(super::FRESH_REVIEW_EVENT));
         let answer = call(json!({
             "op":"worker","wire":wire,"review":review,"settled":settled,
-            "budget":budget,"event":routed.then_some(super::FRESH_REVIEW_EVENT),
-            "route":routed.then_some(crate::hook_worker_route::DEFAULT),
+            "budget":budget,"event":pre_tool.then_some(super::FRESH_REVIEW_EVENT),
+            "route":pre_tool.then_some(crate::hook_worker_route::DEFAULT),
             "observed":routed && payload["workspace_policy_observed"] == true
         }))?;
         if answer["decoded"] == true {
