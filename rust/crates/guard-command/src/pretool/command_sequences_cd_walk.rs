@@ -285,32 +285,9 @@ fn read_step(
 fn online_read(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some("kubectl" | "npm" | "pnpm" | "yq") => true,
-        Some("curl") => segment
-            .arguments
-            .iter()
-            .enumerate()
-            .filter(|(_, argument)| names_an_output_file(argument))
-            .all(|(index, _)| {
-                segment
-                    .arguments
-                    .get(index + 1)
-                    .is_some_and(|target| target == "/dev/null")
-            }),
+        Some("curl") => crate::pretool::curl_reads::output_targets::only_prints(&segment.arguments),
         _ => false,
     }
-}
-
-/// Whether a `curl` option saves the body or the headers: `-o`, `-O` or `-D`,
-/// alone or in a cluster, and every long spelling or abbreviation of them.
-fn names_an_output_file(argument: &str) -> bool {
-    if let Some(long) = argument.strip_prefix("--") {
-        return [
-            "o", "remote", "dump", "create", "etag", "cookie", "trace", "stderr", "hsts", "alt",
-        ]
-        .iter()
-        .any(|prefix| long.starts_with(prefix));
-    }
-    argument.starts_with('-') && argument.contains(['o', 'O', 'D', 'J', 'c'])
 }
 
 /// `mkdir -p /tmp/run` before the read that is saved there. A write proof

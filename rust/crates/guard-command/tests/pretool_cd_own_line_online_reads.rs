@@ -20,6 +20,8 @@ fn a_fetch_after_a_cd_on_its_own_line_is_the_fetch_behind_and() {
         format!("cd {primary}\ngit fetch origin 2>&1 | tail -3"),
         format!("cd {primary}\ngit fetch origin main\ngit log --oneline -3 origin/main"),
         format!("cd {primary} && git fetch origin main\ngit log --oneline -3 origin/main"),
+        format!("cd {primary}\ngit fetch origin main\ncat tracked.txt"),
+        format!("cd {primary}\ngit fetch origin main\ngh pr list"),
     ] {
         session.assert_allow(&command, REFRESH);
     }
@@ -39,6 +41,10 @@ fn an_unproven_step_around_the_fetch_keeps_the_review() {
         format!("cd {primary}\ngit fetch https://example.invalid/x.git main"),
         format!("cd {primary}\ngit fetch --upload-pack=./run origin main"),
         format!("cd {primary}\ngit fetch origin main\ngit push --force origin main"),
+        // A step that could change what a later proof read before the list ran.
+        format!("cd {primary}\ngh pr list\ngit fetch --all"),
+        format!("cd {primary}\ngit pull --ff-only origin main\ncat tracked.txt"),
+        format!("cd {primary}\ngit pull --ff-only origin main\ngit log | cat tracked.txt"),
         format!("cd {primary}\ngit fetch origin main\ngit reset --hard origin/main"),
         format!("cd {primary}\ngit fetch origin main\nsh ./build.sh"),
         format!("cd {primary}\ngit fetch origin main\nrm -rf .git"),
@@ -66,6 +72,7 @@ fn an_online_read_after_a_cd_on_its_own_line_is_allowed() {
     for read in [
         "curl -s https://api.example.com/status",
         "curl -sS -o /dev/null -w '%{http_code}' https://api.example.com/status",
+        "curl -s -o/dev/null -D - https://api.example.com/status",
         "npm view react version",
         "kubectl get pods",
     ] {
@@ -100,6 +107,9 @@ fn an_online_step_that_sends_saves_or_changes_keeps_its_review() {
         format!("curl -s --output tracked.txt {url}"),
         format!("curl -s --output=tracked.txt {url}"),
         format!("curl -sO {url}"),
+        format!("curl -s -O /dev/null {url}"),
+        format!("curl -s --libcurl tracked.txt {url}"),
+        format!("curl -s -o .tmp/status.json {url}"),
         format!("curl -s -D tracked.txt {url}"),
         format!("curl -s -c tracked.txt {url}"),
         format!("curl -s {url} > package.json"),

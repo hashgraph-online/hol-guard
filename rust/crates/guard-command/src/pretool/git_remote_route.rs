@@ -64,6 +64,11 @@ pub(super) fn leading_routes(arguments: &[String]) -> Vec<String> {
 /// step runs in that directory, as it does behind `&&`. The steps beside the
 /// Git ones must be plain readers, so no write is proven against a directory a
 /// looser list entered.
+///
+/// Each step is proven before the list runs, so no step may change what a later
+/// proof read: a `gh` step can add a remote, so none comes before a Git step,
+/// and a pull or merge can check out a link, so only Git steps, which read
+/// objects, and steps that open no file come after one.
 pub(in crate::pretool) fn entered_on_its_own_line(
     model: &CanonicalCommandV1,
     cd_index: usize,
@@ -73,10 +78,33 @@ pub(in crate::pretool) fn entered_on_its_own_line(
         || !model.segments[1..].iter().all(|segment| {
             super::super::segment_proof::cwd_read_executable(segment.executable.as_deref())
         })
+        || !later_proofs_hold(&model.segments[1..], context)
     {
         return None;
     }
     let cwd = super::super::segment_proof::sequenced_list_cwd_context(model, context)?;
     super::super::safe_reads::entered_directory::enterable_directory(&cwd)
         .then_some(super::super::worktree_add::WorktreeCwdProof { cd_index, cwd })
+}
+
+/// Whether no step changes what the proof of a later one read.
+fn later_proofs_hold(
+    segments: &[CommandSegmentV1],
+    context: super::super::PathContext<'_>,
+) -> bool {
+    let mut listed_service = false;
+    let mut rewrote = false;
+    segments.iter().all(|segment| {
+        let name = segment.executable.as_deref().unwrap_or_default();
+        if name == "git" {
+            let stripped = super::super::segment_proof::without_stderr_merge(segment);
+            rewrote |= super::parse(stripped.as_ref().unwrap_or(segment), context)
+                .is_some_and(|(_, operation)| operation.upstream.is_some());
+            return !listed_service;
+        }
+        listed_service |= name == "gh";
+        !rewrote
+            || matches!(name, "echo" | "printf" | "pwd")
+            || super::super::segment_proof::stdin_filter_segment(segment)
+    })
 }
