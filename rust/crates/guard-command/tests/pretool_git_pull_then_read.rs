@@ -35,6 +35,17 @@ fn a_step_that_opens_a_file_keeps_its_review_after_a_pull_or_a_merge() {
     let session = session("pull-then-open");
     let primary = session.primary.display();
     for update in [PULL, MERGE] {
+        // A local merge contacts no remote, and the local Git write proof
+        // (`git_local_writes`) has its own rules for what may follow it. This
+        // proof must not be the one that allows the read.
+        let held = |command: &str| {
+            if update == PULL {
+                session.assert_not_allow(command);
+            } else {
+                let result = session.evaluate(command);
+                assert_ne!(result.reason_code, REFRESH, "{command}");
+            }
+        };
         for next in [
             "cat tracked.txt",
             "head -5 tracked.txt",
@@ -57,19 +68,12 @@ fn a_step_that_opens_a_file_keeps_its_review_after_a_pull_or_a_merge() {
             "git log --oneline -3 | grep \"$(cat tracked.txt)\"",
             "git log --oneline -3 | tail -1 < tracked.txt",
         ] {
-            // A merge behind a `;` is a local Git write, which has a rule of
-            // its own (`git_local_writes`).
-            let joins: &[&str] = if update == PULL {
-                &[" && ", "; ", "\n"]
-            } else {
-                &[" && "]
-            };
-            for join in joins {
-                session.assert_not_allow(&format!("cd {primary} && {update}{join}{next}"));
+            for join in [" && ", "; ", "\n"] {
+                held(&format!("cd {primary} && {update}{join}{next}"));
             }
         }
-        session.assert_not_allow(&format!("cd {primary} && {update} | cat tracked.txt"));
-        session.assert_not_allow(&format!(
+        held(&format!("cd {primary} && {update} | cat tracked.txt"));
+        held(&format!(
             "git -C {primary} {} && cat {primary}/tracked.txt",
             &update[4..]
         ));
