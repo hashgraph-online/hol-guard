@@ -173,9 +173,8 @@ export function NetworkContextComposer({ ask, projectsLoading = false, unavailab
 
   async function deliver({ binding: approved, message_id }: Delivery, clearDraft: boolean) {
     const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding: approved });
-    if (result === "rate_limited") {
-      throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
-    }
+    if (result === "rate_limited") throw new DraftError("Too many requests. Wait a minute, then try again. Guard checks for a receipt before retrying the same message.");
+    if (result && "unavailableVersion" in result) throw new DraftError(`Online Clusters aren’t available for Guard ${result.unavailableVersion} right now. Your message is saved. Check or resume delivery later. You don’t need to send it again.`);
     if (!result?.dispatch || result.review?.decision !== "allow" ||
         typeof result.dispatch.state !== "string" || !Object.hasOwn(deliveryLabels, result.dispatch.state)) {
       throw new DraftError("Guard hasn’t confirmed this send yet. Resume delivery to check again.");

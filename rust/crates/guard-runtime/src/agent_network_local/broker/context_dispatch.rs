@@ -251,9 +251,10 @@ fn approve_context_envelope_enabled(
     Ok(response)
 }
 
-fn delivery_error((status, _): (u16, Value)) -> &'static str {
+fn delivery_error((status, body): (u16, Value)) -> &'static str {
     match status {
         429 => "network_context_rate_limited",
+        409 if body["error"] == "alpha_capability_unavailable" => "alpha_capability_unavailable",
         _ => "network_context_delivery_pending",
     }
 }

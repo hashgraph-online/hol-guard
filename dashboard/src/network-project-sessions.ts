@@ -1,6 +1,7 @@
 import { localName } from "./network-app-checks";
 import { harnessDisplayName } from "./approval-center-utils";
-import { ContextAssistanceApiError, waitForStatusRetry } from "./context-assistance/api";
+import { ContextAssistanceApiError, fetchContextAssistance, waitForStatusRetry } from "./context-assistance/api";
+import { fetchContextData } from "./context-assistance/history-api";
 import type { ContextAssistanceStatus } from "./context-assistance/types";
 import type { GuardSettings } from "./guard-types";
 import {
@@ -49,6 +50,28 @@ export function confirmedProject(
 }
 
 export const activeProjects = "Your apps are still connected. To add more, increase the project limit in CIGAR and reconnect your apps.";
+
+export function teamFolderLabel(count: number) {
+  return count === 2 ? "Choose one folder for both apps" : count === 4 ? "Choose one folder for all four" : "Choose one folder for all three";
+}
+
+// The same refusal covers active workspaces and retained data from earlier sessions.
+// Check only after refusal. An existing saved project can still open at the limit.
+export async function projectLimitHelp(signal: AbortSignal, needed: number) {
+  const data = await fetchContextData(signal).catch(() => null);
+  const saved = data?.saved_evidence;
+  if (saved?.status === "saved" && saved.slots === saved.max_slots && !saved.expired_slots) {
+    return "Storage for project notes is full. You can still use a connected project. To add a new one, try again after older notes expire. Changing the active project limit won’t free storage.";
+  }
+  if (data && !signal.aborted) {
+    const status = await fetchContextAssistance(signal).catch(() => null);
+    const limit = status?.effective_preferences.limits.max_active_workspaces;
+    if (limit && data.active_scopes + needed > limit && limit < 8) {
+      return `CIGAR has ${data.active_scopes} of ${limit} projects active. Each app needs its own project. In More settings, choose Custom limits and raise Active workspaces.`;
+    }
+  }
+  return "Guard couldn’t make room for this project. Check your active projects and saved data in CIGAR, then try again.";
+}
 
 export async function needsRoom(signal: AbortSignal, apps?: string[], folder?: string) {
   if (apps && !folder) return false;
