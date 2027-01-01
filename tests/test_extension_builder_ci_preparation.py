@@ -442,7 +442,11 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_structural_sql_contract",
         }
     )
-    assert all(lane.count("test_structural_sql_contract") == 1 for lane in files)
+    structural_sql_command = re.compile(
+        r"^[ \t]*& \$python -m pytest -q tests/test_structural_sql_contract\.py --tb=short[ \t]*$",
+        re.MULTILINE,
+    )
+    assert all(len(structural_sql_command.findall(step["run"])) == 1 for step in relays)
     assert all(lane.count("test_installed_settings_policy_view") == 1 for lane in files)
     assert all(lane.count("test_installed_runtime_identity_launch_groups") == 1 for lane in files)
     for step, kind in zip(relays, ("current", "previous"), strict=True):
