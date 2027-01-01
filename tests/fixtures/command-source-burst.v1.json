@@ -69,7 +69,7 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst changes nothing, but the override stays under review.",
               "example_command": "burst apply --force l0123456789abcdef0123",
               "family": null,
               "fixed_reason": null,
@@ -325,7 +325,9 @@
                           ],
                           "fail_secure_unknown_options": true,
                           "forbidden_flags": [
+                            "--check=1",
                             "--check=on",
+                            "--check=true",
                             "--check=yes",
                             "-0",
                             "-1",
@@ -429,106 +431,6 @@
                           "executables": [
                             "burst"
                           ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--check=t"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
                           "fail_secure_unknown_options": false,
                           "forbidden_flags": [
                             "--check=0",
@@ -548,7 +450,9 @@
                             "-a",
                             "-b",
                             "-c",
+                            "-check=1",
                             "-check=on",
+                            "-check=true",
                             "-check=yes",
                             "-d",
                             "-e",
@@ -620,106 +524,6 @@
                           ],
                           "required_flags": [
                             "-check"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-check=t"
                           ],
                           "required_flags_in_all_arguments": true,
                           "required_option_values": [],
@@ -1256,198 +1060,32 @@
                 "Burst patch apply"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst apply` with `--check` or a help flag next to a shell expansion, such as `burst apply --check $ARGS`. The expansion can add `--check=false` or `--`, and then burst writes the patch. Guard can't see if the expansion is quoted, so a quoted variable counts too.",
+              "description": "Identifies `burst apply` with a shell expansion, such as `burst apply --check $ARGS`, or with a value on a boolean flag, such as `--check=true`. An expansion can add `--check=false` or `--`, and then burst writes the patch. burst refuses a bad boolean value, but Guard sees only the last one, so only a bare `--check` is a preview. Guard can't see if an expansion is quoted, so a quoted variable counts too.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--check",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--check"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-check"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--help",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--h",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "apply"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "-3way=",
+                    "-check=",
+                    "-force=",
+                    "-json=",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "apply"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.apply",
@@ -1468,7 +1106,7 @@
                 "Burst patch safety override"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst still changes nothing.",
+              "description": "Identifies `burst apply` with `--force` or `--allow-path`. `--force` accepts the warnings of the patch review, such as changed scripts, lockfiles or agent instructions. `--allow-path` opens one protected path, such as a CI workflow, Git hook or `.env` file. With `--check` burst changes nothing, but the override stays under review.",
               "family": null,
               "matcher": {
                 "config": {},
@@ -1812,939 +1450,7 @@
               ],
               "rule_id": "command.burst.apply-override",
               "rule_version": "1.0.0",
-              "safe_variants": [
-                {
-                  "matcher": {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "--check=on",
-                            "--check=yes",
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-check=0",
-                            "-check=false",
-                            "-check=no",
-                            "-check=off",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--check"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--check=t"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [
-                            "--check=0",
-                            "--check=false",
-                            "--check=no",
-                            "--check=off",
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-check=on",
-                            "-check=yes",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-check"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-check=t"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  "title": "Patch check that changes nothing",
-                  "variant_id": "check"
-                },
-                {
-                  "matcher": {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--h",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--help",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-f",
-                            "-g",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help",
-                            "-e",
-                            "-l",
-                            "-p"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--3way",
-                              "-3way"
-                            ],
-                            [
-                              "--allow-path",
-                              "-allow-path"
-                            ],
-                            [
-                              "--check",
-                              "-check"
-                            ],
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--force",
-                              "-force"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--repo",
-                              "-repo"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  "title": "Command help",
-                  "variant_id": "help"
-                }
-              ],
+              "safe_variants": [],
               "safer_alternatives": [
                 "Run `burst apply LEASE --check` without the override and read each finding before you accept it.",
                 "Open single paths with `--allow-path` only after you read that part of the patch."
@@ -2757,165 +1463,70 @@
                 "Burst patch safety override"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst apply` with `--force` or `--allow-path` in any spelling next to a shell expansion, such as `burst apply --check --force $ARGS`. The expansion can turn the check off or the override on.",
+              "description": "Identifies `burst apply` with a `--force` value that comes from a shell expansion, such as `--force=$FORCE`. The value can turn the override on.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--force",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--force"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-force"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "--allow-path"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--allow-path",
-                            "--config",
-                            "--repo",
-                            "-allow-path",
-                            "-config",
-                            "-repo"
-                          ],
-                          "required_flags": [
-                            "-allow-path"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "apply"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "apply"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                "config": {
+                  "expansion_markers": [
+                    "-force\n",
+                    "-force$",
+                    "-force*",
+                    "-force=\n",
+                    "-force=$",
+                    "-force=*",
+                    "-force=1\n",
+                    "-force=1$",
+                    "-force=1*",
+                    "-force=1?",
+                    "-force=1[",
+                    "-force=1`",
+                    "-force=1{",
+                    "-force=?",
+                    "-force=[",
+                    "-force=`",
+                    "-force=t\n",
+                    "-force=t$",
+                    "-force=t*",
+                    "-force=t?",
+                    "-force=t[",
+                    "-force=t`",
+                    "-force=tr\n",
+                    "-force=tr$",
+                    "-force=tr*",
+                    "-force=tr?",
+                    "-force=tr[",
+                    "-force=tr`",
+                    "-force=tru\n",
+                    "-force=tru$",
+                    "-force=tru*",
+                    "-force=tru?",
+                    "-force=tru[",
+                    "-force=tru`",
+                    "-force=true\n",
+                    "-force=true$",
+                    "-force=true*",
+                    "-force=true?",
+                    "-force=true[",
+                    "-force=true`",
+                    "-force=true{",
+                    "-force=tru{",
+                    "-force=tr{",
+                    "-force=t{",
+                    "-force={",
+                    "-force?",
+                    "-force[",
+                    "-force`",
+                    "-force{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "apply"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.apply-override",
@@ -2927,7 +1538,7 @@
               "rule_version": "1.0.0",
               "safe_variants": [],
               "safer_alternatives": [
-                "Write out the lease, every flag and every path of the command."
+                "Write out the value, or leave `--force` out."
               ],
               "severity": "critical",
               "title": "Burst patch safety override with unresolved arguments"
@@ -4033,244 +2644,32 @@
                 "Burst cloud job"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst run` and `burst wave` with a help flag next to a shell expansion, such as `burst run $ARGS --help`. The expansion can add `--`, and then the help flag belongs to the remote command and a paid job starts.",
+              "description": "Identifies `burst run` and `burst wave` with a shell expansion, such as `burst run $ARGS --help`. The expansion can add `--`, and then the help flag belongs to the remote command and a paid job starts.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--attempts",
-                            "--config",
-                            "--env-file",
-                            "--help",
-                            "--include",
-                            "--jobs",
-                            "--max-log",
-                            "--max-report",
-                            "--name",
-                            "--parallel",
-                            "--patch",
-                            "--profile",
-                            "--repo",
-                            "--report",
-                            "--setup",
-                            "--shards",
-                            "--size",
-                            "--timeout",
-                            "--ttl",
-                            "-attempts",
-                            "-config",
-                            "-env-file",
-                            "-include",
-                            "-jobs",
-                            "-max-log",
-                            "-max-report",
-                            "-name",
-                            "-parallel",
-                            "-patch",
-                            "-profile",
-                            "-repo",
-                            "-report",
-                            "-setup",
-                            "-shards",
-                            "-size",
-                            "-timeout",
-                            "-ttl"
-                          ],
-                          "paths": [
-                            [
-                              "run"
-                            ],
-                            [
-                              "wave"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--attempts",
-                            "--config",
-                            "--env-file",
-                            "--h",
-                            "--include",
-                            "--jobs",
-                            "--max-log",
-                            "--max-report",
-                            "--name",
-                            "--parallel",
-                            "--patch",
-                            "--profile",
-                            "--repo",
-                            "--report",
-                            "--setup",
-                            "--shards",
-                            "--size",
-                            "--timeout",
-                            "--ttl",
-                            "-attempts",
-                            "-config",
-                            "-env-file",
-                            "-include",
-                            "-jobs",
-                            "-max-log",
-                            "-max-report",
-                            "-name",
-                            "-parallel",
-                            "-patch",
-                            "-profile",
-                            "-repo",
-                            "-report",
-                            "-setup",
-                            "-shards",
-                            "-size",
-                            "-timeout",
-                            "-ttl"
-                          ],
-                          "paths": [
-                            [
-                              "run"
-                            ],
-                            [
-                              "wave"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--attempts",
-                            "--config",
-                            "--env-file",
-                            "--include",
-                            "--jobs",
-                            "--max-log",
-                            "--max-report",
-                            "--name",
-                            "--parallel",
-                            "--patch",
-                            "--profile",
-                            "--repo",
-                            "--report",
-                            "--setup",
-                            "--shards",
-                            "--size",
-                            "--timeout",
-                            "--ttl",
-                            "-attempts",
-                            "-config",
-                            "-env-file",
-                            "-include",
-                            "-jobs",
-                            "-max-log",
-                            "-max-report",
-                            "-name",
-                            "-parallel",
-                            "-patch",
-                            "-profile",
-                            "-repo",
-                            "-report",
-                            "-setup",
-                            "-shards",
-                            "-size",
-                            "-timeout",
-                            "-ttl"
-                          ],
-                          "paths": [
-                            [
-                              "run"
-                            ],
-                            [
-                              "wave"
-                            ]
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      }
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "run"
                     ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "run"
-                        ],
-                        [
-                          "burst",
-                          "wave"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                    [
+                      "burst",
+                      "wave"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.run",
@@ -4957,165 +3356,28 @@
                 "Burst cloud session"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst up` with a help flag next to a shell expansion, such as `burst up --name $NAME -h`. The expansion can make the help flag the value of another flag, and then a paid session opens.",
+              "description": "Identifies `burst up` with a shell expansion, such as `burst up --name $NAME -h`. The expansion can make the help flag the value of another flag, and then a paid session opens.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--help",
-                            "--hook",
-                            "--include",
-                            "--name",
-                            "--profile",
-                            "--repo",
-                            "--size",
-                            "--ttl",
-                            "-config",
-                            "-hook",
-                            "-include",
-                            "-name",
-                            "-profile",
-                            "-repo",
-                            "-size",
-                            "-ttl"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "up"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--h",
-                            "--hook",
-                            "--include",
-                            "--name",
-                            "--profile",
-                            "--repo",
-                            "--size",
-                            "--ttl",
-                            "-config",
-                            "-hook",
-                            "-include",
-                            "-name",
-                            "-profile",
-                            "-repo",
-                            "-size",
-                            "-ttl"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "up"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--hook",
-                            "--include",
-                            "--name",
-                            "--profile",
-                            "--repo",
-                            "--size",
-                            "--ttl",
-                            "-config",
-                            "-hook",
-                            "-include",
-                            "-name",
-                            "-profile",
-                            "-repo",
-                            "-size",
-                            "-ttl"
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "up"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "up"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "up"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.up",
@@ -5193,7 +3455,9 @@
                           ],
                           "fail_secure_unknown_options": true,
                           "forbidden_flags": [
+                            "--dry-run=1",
                             "--dry-run=on",
+                            "--dry-run=true",
                             "--dry-run=yes",
                             "-0",
                             "-1",
@@ -5285,94 +3549,6 @@
                           "executables": [
                             "burst"
                           ],
-                          "fail_secure_unknown_options": true,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--dry-run",
-                              "-dry-run"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--quiet",
-                              "-quiet"
-                            ],
-                            [
-                              "--stateless",
-                              "-stateless"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "-config"
-                          ],
-                          "required_flags": [
-                            "--dry-run=t"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "reap"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
                           "fail_secure_unknown_options": false,
                           "forbidden_flags": [
                             "--dry-run=0",
@@ -5393,7 +3569,9 @@
                             "-b",
                             "-c",
                             "-d",
+                            "-dry-run=1",
                             "-dry-run=on",
+                            "-dry-run=true",
                             "-dry-run=yes",
                             "-e",
                             "-f",
@@ -5452,94 +3630,6 @@
                           ],
                           "required_flags": [
                             "-dry-run"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "reap"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [
-                            "-0",
-                            "-1",
-                            "-2",
-                            "-3",
-                            "-4",
-                            "-5",
-                            "-6",
-                            "-7",
-                            "-8",
-                            "-9",
-                            "-a",
-                            "-b",
-                            "-c",
-                            "-d",
-                            "-e",
-                            "-f",
-                            "-g",
-                            "-h",
-                            "-i",
-                            "-j",
-                            "-k",
-                            "-l",
-                            "-m",
-                            "-n",
-                            "-o",
-                            "-p",
-                            "-q",
-                            "-r",
-                            "-s",
-                            "-t",
-                            "-u",
-                            "-v",
-                            "-w",
-                            "-x",
-                            "-y",
-                            "-z"
-                          ],
-                          "interspersed_flags": [
-                            "--h",
-                            "--help"
-                          ],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [
-                            [
-                              "--config",
-                              "-config"
-                            ],
-                            [
-                              "--dry-run",
-                              "-dry-run"
-                            ],
-                            [
-                              "--json",
-                              "-json"
-                            ],
-                            [
-                              "--quiet",
-                              "-quiet"
-                            ],
-                            [
-                              "--stateless",
-                              "-stateless"
-                            ]
-                          ],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "-config"
-                          ],
-                          "required_flags": [
-                            "-dry-run=t"
                           ],
                           "required_flags_in_all_arguments": true,
                           "required_option_values": [],
@@ -6172,235 +4262,44 @@
                 "Burst sandbox lifecycle change"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap` with a help flag, or `burst reap` with `--dry-run`, next to a shell expansion, such as `burst reap --dry-run $ARGS`. The expansion can add `--dry-run=false` or `--`, and then burst deletes sandboxes.",
+              "description": "Identifies `burst down`, `burst cancel`, `burst collect` and `burst reap` with a shell expansion, such as `burst reap --dry-run $ARGS`, or with a value on a boolean flag, such as `--dry-run=true`. An expansion can add `--dry-run=false` or `--`, and then burst deletes sandboxes. burst refuses a bad boolean value, but Guard sees only the last one, so only a bare `--dry-run` is a preview.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--dry-run",
-                            "-config"
-                          ],
-                          "required_flags": [
-                            "--dry-run"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "reap"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "-config"
-                          ],
-                          "required_flags": [
-                            "-dry-run"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "reap"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--help",
-                            "--out",
-                            "--wave",
-                            "-config",
-                            "-out",
-                            "-wave"
-                          ],
-                          "paths": [
-                            [
-                              "cancel"
-                            ],
-                            [
-                              "collect"
-                            ],
-                            [
-                              "down"
-                            ],
-                            [
-                              "reap"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--h",
-                            "--out",
-                            "--wave",
-                            "-config",
-                            "-out",
-                            "-wave"
-                          ],
-                          "paths": [
-                            [
-                              "cancel"
-                            ],
-                            [
-                              "collect"
-                            ],
-                            [
-                              "down"
-                            ],
-                            [
-                              "reap"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--out",
-                            "--wave",
-                            "-config",
-                            "-out",
-                            "-wave"
-                          ],
-                          "paths": [
-                            [
-                              "cancel"
-                            ],
-                            [
-                              "collect"
-                            ],
-                            [
-                              "down"
-                            ],
-                            [
-                              "reap"
-                            ]
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      }
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "-dry-run=",
+                    "-json=",
+                    "-quiet=",
+                    "-stateless=",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "cancel"
                     ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "cancel"
-                        ],
-                        [
-                          "burst",
-                          "collect"
-                        ],
-                        [
-                          "burst",
-                          "down"
-                        ],
-                        [
-                          "burst",
-                          "reap"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                    [
+                      "burst",
+                      "collect"
+                    ],
+                    [
+                      "burst",
+                      "down"
+                    ],
+                    [
+                      "burst",
+                      "reap"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.lifecycle",
@@ -6823,116 +4722,28 @@
                 "Burst binary upgrade"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst upgrade` with a help flag next to a shell expansion, such as `burst upgrade $ARGS --help`. The expansion can hide the help flag from burst.",
+              "description": "Identifies `burst upgrade` with a shell expansion, such as `burst upgrade $ARGS --help`. The expansion can hide the help flag from burst.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--help"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "upgrade"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--h"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "upgrade"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "upgrade"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "upgrade"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "upgrade"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.upgrade",
@@ -7479,154 +5290,32 @@
                 "Burst local state change"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst init` and `burst prune` with a help flag next to a shell expansion, such as `burst prune $ARGS --help`. The expansion can hide the help flag from burst, and then it changes the local state.",
+              "description": "Identifies `burst init` and `burst prune` with a shell expansion, such as `burst prune $ARGS --help`. The expansion can hide the help flag from burst, and then it changes the local state.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--help",
-                            "--older",
-                            "--pool",
-                            "-config",
-                            "-older",
-                            "-pool"
-                          ],
-                          "paths": [
-                            [
-                              "init"
-                            ],
-                            [
-                              "prune"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--h",
-                            "--older",
-                            "--pool",
-                            "-config",
-                            "-older",
-                            "-pool"
-                          ],
-                          "paths": [
-                            [
-                              "init"
-                            ],
-                            [
-                              "prune"
-                            ]
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--config",
-                            "--older",
-                            "--pool",
-                            "-config",
-                            "-older",
-                            "-pool"
-                          ],
-                          "paths": [
-                            [
-                              "init"
-                            ],
-                            [
-                              "prune"
-                            ]
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": []
-                        },
-                        "op": "executable-path-set.v1"
-                      }
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "init"
                     ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "init"
-                        ],
-                        [
-                          "burst",
-                          "prune"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                    [
+                      "burst",
+                      "prune"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.local-state",
@@ -8141,135 +5830,28 @@
                 "Burst local viewer"
               ],
               "default_mode": "review",
-              "description": "Identifies `burst ui` with a help flag next to a shell expansion, such as `burst ui $ARGS --help`. The expansion can hide the help flag from burst, and then the viewer starts.",
+              "description": "Identifies `burst ui` with a shell expansion, such as `burst ui $ARGS --help`. The expansion can hide the help flag from burst, and then the viewer starts.",
               "family": null,
               "matcher": {
-                "config": {},
-                "matchers": [
-                  {
-                    "config": {},
-                    "matchers": [
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--addr",
-                            "--config",
-                            "--help",
-                            "--wave",
-                            "-addr",
-                            "-config",
-                            "-wave"
-                          ],
-                          "required_flags": [
-                            "--help"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "ui"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--addr",
-                            "--config",
-                            "--h",
-                            "--wave",
-                            "-addr",
-                            "-config",
-                            "-wave"
-                          ],
-                          "required_flags": [
-                            "--h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "ui"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      },
-                      {
-                        "config": {
-                          "allow_leading_options": false,
-                          "executables": [
-                            "burst"
-                          ],
-                          "fail_secure_unknown_options": false,
-                          "forbidden_flags": [],
-                          "interspersed_flags": [],
-                          "interspersed_options_with_values": [],
-                          "inverse_flag_pairs": [],
-                          "leading_options_with_values": [],
-                          "options_with_values": [
-                            "--addr",
-                            "--config",
-                            "--wave",
-                            "-addr",
-                            "-config",
-                            "-wave"
-                          ],
-                          "required_flags": [
-                            "-h"
-                          ],
-                          "required_flags_in_all_arguments": true,
-                          "required_option_values": [],
-                          "subcommands": [
-                            "ui"
-                          ]
-                        },
-                        "op": "executable.v1"
-                      }
-                    ],
-                    "op": "any.v1"
-                  },
-                  {
-                    "config": {
-                      "expansion_markers": [
-                        "\n",
-                        "$",
-                        "*",
-                        "?",
-                        "[",
-                        "`",
-                        "{"
-                      ],
-                      "launchers": [
-                        [
-                          "burst",
-                          "ui"
-                        ]
-                      ],
-                      "leading_options_with_values": []
-                    },
-                    "op": "tui-runner-expansion.v1"
-                  }
-                ],
-                "op": "all.v1"
+                "config": {
+                  "expansion_markers": [
+                    "\n",
+                    "$",
+                    "*",
+                    "?",
+                    "[",
+                    "`",
+                    "{"
+                  ],
+                  "launchers": [
+                    [
+                      "burst",
+                      "ui"
+                    ]
+                  ],
+                  "leading_options_with_values": []
+                },
+                "op": "tui-runner-expansion.v1"
               },
               "native_capability": null,
               "permission_id": "command.burst.permission.ui",
@@ -8999,9 +6581,11 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "apply-check-turned-on-later",
-      "rule_id": "command.burst.apply"
+      "rule_id": "command.burst.apply-unresolved"
     },
     {
       "command": "burst apply --check l0123456789abcdef0123 -check=false",
@@ -9099,7 +6683,20 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
       "id": "apply-check-true-spellings",
       "rule_id": "command.burst.apply"
     },
@@ -9128,33 +6725,7 @@
       "rule_id": "command.burst.apply"
     },
     {
-      "command": "burst apply l0123456789abcdef0123 --check=yes",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [
-        0
-      ],
-      "id": "apply-check-yes",
-      "rule_id": "command.burst.apply"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 --check=on",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [
-        0
-      ],
-      "id": "apply-check-on",
-      "rule_id": "command.burst.apply"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 -check=yes ; burst apply l0123456789abcdef0123 -check=on ; burst apply l0123456789abcdef0123 --check=maybe ; burst apply l0123456789abcdef0123 -check=maybe ; burst apply l0123456789abcdef0123 --check=2 ; burst apply l0123456789abcdef0123 -check=",
+      "command": "burst apply l0123456789abcdef0123 --check=yes ; burst apply l0123456789abcdef0123 --check=on ; burst apply l0123456789abcdef0123 -check=yes ; burst apply l0123456789abcdef0123 -check=on ; burst apply l0123456789abcdef0123 --check=maybe ; burst apply l0123456789abcdef0123 -check=maybe ; burst apply l0123456789abcdef0123 --check=2 ; burst apply l0123456789abcdef0123 -check=",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.burst"
@@ -9166,10 +6737,40 @@
         2,
         3,
         4,
-        5
+        5,
+        6,
+        7
       ],
       "id": "apply-check-malformed",
       "rule_id": "command.burst.apply"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -check=yes --check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-malformed-then-bare",
+      "rule_id": "command.burst.apply-unresolved"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 -check=yes --check",
+      "disabled_permissions": [
+        "command.burst.permission.apply"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "apply-check-malformed-then-bare-disabled-permission",
+      "rule_id": "command.burst.apply-unresolved"
     },
     {
       "command": "burst apply l0123456789abcdef0123 -check=false --check",
@@ -9178,9 +6779,11 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "apply-check-one-dash-off-then-on",
-      "rule_id": "command.burst.apply"
+      "rule_id": "command.burst.apply-unresolved"
     },
     {
       "command": "burst apply l0123456789abcdef0123 --check=false -check",
@@ -9189,9 +6792,11 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "apply-check-off-then-one-dash-on",
-      "rule_id": "command.burst.apply"
+      "rule_id": "command.burst.apply-unresolved"
     },
     {
       "command": "burst apply l0123456789abcdef0123 -check --check=F",
@@ -9252,17 +6857,6 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "apply-help-short",
-      "rule_id": "command.burst.apply"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 --force --help",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "apply-help-after-lease",
       "rule_id": "command.burst.apply"
     },
     {
@@ -9643,7 +7237,6 @@
       ],
       "expected_action": "review",
       "expected_effective_segments": [
-        0,
         1
       ],
       "id": "apply-unresolved-compound",
@@ -9824,36 +7417,19 @@
       "rule_id": "command.burst.apply-override"
     },
     {
-      "command": "burst apply l0123456789abcdef0123 --check --force",
+      "command": "burst apply l0123456789abcdef0123 --check --force ; burst apply --force --check l0123456789abcdef0123 ; burst apply l0123456789abcdef0123 --allow-path .env --check ; burst apply l0123456789abcdef0123 -check --force",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0,
+        1,
+        2,
+        3
+      ],
       "id": "override-check-force",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
-      "command": "burst apply --force --check l0123456789abcdef0123",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-force-check",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 --allow-path .env --check",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-allow-path-check",
       "rule_id": "command.burst.apply-override"
     },
     {
@@ -9909,36 +7485,23 @@
       "rule_id": "command.burst.apply-override"
     },
     {
-      "command": "burst apply --force --help",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-help",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
       "command": "burst apply l0123456789abcdef0123 --force -h ; burst apply l0123456789abcdef0123 --force -help ; burst apply l0123456789abcdef0123 --force --h ; burst apply l0123456789abcdef0123 --force --help ; burst apply l0123456789abcdef0123 --force -h=false ; burst apply l0123456789abcdef0123 --force -help=false ; burst apply l0123456789abcdef0123 --force --h=false ; burst apply l0123456789abcdef0123 --force --help=false",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-help-spellings",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 -check --force",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
+      "expected_effective_segments": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
       ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-force-check-one-dash",
+      "id": "override-help-spellings",
       "rule_id": "command.burst.apply-override"
     },
     {
@@ -9986,31 +7549,11 @@
       "enabled_extensions": [
         "command.burst"
       ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
       "id": "override-disabled-check",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 -force=false",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-force-one-dash-false",
-      "rule_id": "command.burst.apply-override"
-    },
-    {
-      "command": "burst apply l0123456789abcdef0123 -force=0",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "override-force-one-dash-zero",
       "rule_id": "command.burst.apply-override"
     },
     {
@@ -10163,7 +7706,7 @@
         0
       ],
       "id": "override-unresolved-check",
-      "rule_id": "command.burst.apply-override-unresolved"
+      "rule_id": "command.burst.apply-override"
     },
     {
       "command": "burst apply --check --force $ARGS",
@@ -10178,7 +7721,7 @@
         0
       ],
       "id": "override-unresolved-disabled-permission",
-      "rule_id": "command.burst.apply-override-unresolved"
+      "rule_id": "command.burst.apply-override"
     },
     {
       "command": "burst apply l0123456789abcdef0123 --force=$FORCE",
@@ -10194,6 +7737,21 @@
       "rule_id": "command.burst.apply-override-unresolved"
     },
     {
+      "command": "burst apply l0123456789abcdef0123 --force=$FORCE",
+      "disabled_permissions": [
+        "command.burst.permission.apply-override"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "override-unresolved-value-disabled-permission",
+      "rule_id": "command.burst.apply-override-unresolved"
+    },
+    {
       "command": "burst apply --check $ARGS",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -10202,6 +7760,30 @@
       "expected_action": "review",
       "expected_effective_segments": [],
       "id": "override-unresolved-no-override",
+      "rule_id": "command.burst.apply-override-unresolved"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force=false && burst apply --check \"$LEASE\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-unresolved-other-segment",
+      "rule_id": "command.burst.apply-override-unresolved"
+    },
+    {
+      "command": "burst apply l0123456789abcdef0123 --force=false && burst apply --check \"$LEASE\"",
+      "disabled_permissions": [
+        "command.burst.permission.apply-override"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "override-unresolved-other-segment-disabled-permission",
       "rule_id": "command.burst.apply-override-unresolved"
     },
     {
@@ -10533,28 +8115,6 @@
       "rule_id": "command.burst.run"
     },
     {
-      "command": "burst run -help=false -- make test",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "run-help-false-one-dash",
-      "rule_id": "command.burst.run"
-    },
-    {
-      "command": "burst run -h=false -- make test",
-      "disabled_permissions": [],
-      "enabled_extensions": [
-        "command.burst"
-      ],
-      "expected_action": "review",
-      "expected_effective_segments": [],
-      "id": "run-help-false-short",
-      "rule_id": "command.burst.run"
-    },
-    {
       "command": "burst run -- make --help=false",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -10691,8 +8251,34 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "run-unresolved-remote-argument",
+      "rule_id": "command.burst.run-unresolved"
+    },
+    {
+      "command": "burst run -- make && echo \"$X\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "run-unresolved-other-segment",
+      "rule_id": "command.burst.run-unresolved"
+    },
+    {
+      "command": "burst run --help && burst wave \"$X\" --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "run-unresolved-compound",
       "rule_id": "command.burst.run-unresolved"
     },
     {
@@ -10940,6 +8526,19 @@
       "rule_id": "command.burst.up-unresolved"
     },
     {
+      "command": "burst up --help && burst up --name \"$NAME\" -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "up-unresolved-compound",
+      "rule_id": "command.burst.up-unresolved"
+    },
+    {
       "command": "burst down l0123456789abcdef0123 ; burst down dev ; burst down --all ; burst cancel l0123456789abcdef0123 ; burst cancel --wave w0123456789abcdef0123 ; burst cancel --all",
       "disabled_permissions": [],
       "enabled_extensions": [
@@ -11141,7 +8740,20 @@
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
       "id": "reap-dry-run-true-spellings",
       "rule_id": "command.burst.lifecycle"
     },
@@ -11188,15 +8800,45 @@
       "rule_id": "command.burst.lifecycle"
     },
     {
+      "command": "burst reap --dry-run=on -dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-malformed-then-bare",
+      "rule_id": "command.burst.lifecycle-unresolved"
+    },
+    {
+      "command": "burst reap --dry-run=on -dry-run",
+      "disabled_permissions": [
+        "command.burst.permission.lifecycle"
+      ],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "reap-dry-run-malformed-then-bare-disabled-permission",
+      "rule_id": "command.burst.lifecycle-unresolved"
+    },
+    {
       "command": "burst reap -dry-run=false --dry-run",
       "disabled_permissions": [],
       "enabled_extensions": [
         "command.burst"
       ],
       "expected_action": "review",
-      "expected_effective_segments": [],
+      "expected_effective_segments": [
+        0
+      ],
       "id": "reap-dry-run-one-dash-off-then-on",
-      "rule_id": "command.burst.lifecycle"
+      "rule_id": "command.burst.lifecycle-unresolved"
     },
     {
       "command": "burst reap -dry-run --dry-run=F",
@@ -11387,6 +9029,19 @@
         0
       ],
       "id": "down-unresolved-help",
+      "rule_id": "command.burst.lifecycle-unresolved"
+    },
+    {
+      "command": "burst reap --dry-run && burst down \"$X\" --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "lifecycle-unresolved-compound",
       "rule_id": "command.burst.lifecycle-unresolved"
     },
     {
@@ -11654,6 +9309,19 @@
         0
       ],
       "id": "prune-unresolved-help-disabled-permission",
+      "rule_id": "command.burst.local-state-unresolved"
+    },
+    {
+      "command": "burst init --help && burst prune \"$X\" --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.burst"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "local-state-unresolved-compound",
       "rule_id": "command.burst.local-state-unresolved"
     },
     {
