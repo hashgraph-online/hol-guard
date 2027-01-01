@@ -23,7 +23,7 @@ _TARGETS = frozenset(
 
 
 def launcher_supports_mcp_surface_claims(
-    status: NativeRuntimeStatus, feature: str = "aibom-mcp-surface-trust-claims-v1"
+    status: NativeRuntimeStatus, feature: str = "aibom-mcp-surface-trust-claims-v1", *, allow_unstamped: bool = False
 ) -> bool:
     caps = status.capabilities
     return bool(
@@ -34,8 +34,10 @@ def launcher_supports_mcp_surface_claims(
         and type(caps.protocol_version) is int
         and caps.protocol_version == 1
         and (_REQUIRED_FEATURES | {feature}).issubset(caps.features)
-        and _BUILD.fullmatch(caps.build_sha)
-        and caps.build_sha != "0" * 40
+        and (
+            (_BUILD.fullmatch(caps.build_sha) and caps.build_sha != "0" * 40)
+            or (allow_unstamped and caps.build_sha == "unknown")
+        )
         and _VERSION.fullmatch(caps.runtime_version)
         and caps.target in _TARGETS
     )
@@ -45,10 +47,16 @@ def supports_mcp_surface_claims(
     status: NativeRuntimeStatus,
     serving: Mapping[str, object] | None,
     feature: str = "aibom-mcp-surface-trust-claims-v1",
+    *,
+    allow_unstamped: bool = False,
 ) -> bool:
     """Compare a verified launcher with a result from the authenticated health bridge."""
     caps = status.capabilities
-    if caps is None or serving is None or not launcher_supports_mcp_surface_claims(status, feature):
+    if (
+        caps is None
+        or serving is None
+        or not launcher_supports_mcp_surface_claims(status, feature, allow_unstamped=allow_unstamped)
+    ):
         return False
     framing = serving.get("protocol_version")
     return (

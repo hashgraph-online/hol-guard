@@ -334,7 +334,7 @@ def test_manifest_capability_distinguishes_compatibility_from_uncertainty(
 
 
 @pytest.mark.parametrize("failure", ["refusal", "malformed"])
-def test_manifest_failure_preserves_independent_evidence_without_baseline(tmp_path, monkeypatch, failure):
+def test_manifest_failure_preserves_independent_evidence_without_baseline(tmp_path, monkeypatch, failure, caplog):
     config = tmp_path / ".mcp.json"
     config.write_text("{}", encoding="utf-8")
     artifact = SimpleNamespace(artifact_type="mcp_server", config_path=str(config))
@@ -352,6 +352,7 @@ def test_manifest_failure_preserves_independent_evidence_without_baseline(tmp_pa
     report = _enrich(tmp_path, artifact)
     assert "trustResolution" not in report
     assert report["trustLayers"] == layers and report["localSecurity"] == security
+    assert "aibom_mcp_manifest_baseline_unavailable" in caplog.text
     assert [call.args[0] for call in authority.call_args_list] == [
         "aibom_mcp_manifest_trust_claims",
         "aibom_trust_claims",
@@ -375,7 +376,7 @@ def test_force_manifest_selection_is_bound_to_explicit_developer_binary(
 
     selected = tmp_path / "explicit-runtime"
     monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(selected))
-    features = {"resident-protocol-v2", "runner-authority-v1"}
+    features = {"resident-health-v1", "resident-protocol-v2", "runner-authority-v1"}
     if feature_present:
         features.add("aibom-mcp-manifest-trust-claims-v1")
     status = SimpleNamespace(
@@ -384,12 +385,35 @@ def test_force_manifest_selection_is_bound_to_explicit_developer_binary(
         compatible=True,
         manifest=None,
         identity=SimpleNamespace(path=selected if matches else tmp_path / "other-runtime"),
-        capabilities=SimpleNamespace(protocol_version=1, features=features, build_sha="unknown"),
+        capabilities=SimpleNamespace(
+            protocol_version=1,
+            features=features,
+            build_sha="unknown",
+            runtime_version="3.63.0",
+            target="x86_64-linux",
+        ),
     )
+    from codex_plugin_scanner.guard import native_resident_health as health_module
+
+    health = Mock(
+        return_value={
+            "status": "serving",
+            "protocol_version": 2,
+            "build_sha": "unknown",
+            "runtime_version": "3.63.0",
+            "target": "x86_64-linux",
+        }
+    )
+    monkeypatch.setattr(health_module, "native_resident_health", health)
     monkeypatch.setattr(native_runtime, "native_runtime_status", Mock(return_value=status))
     if matches:
         assert runtime._probe_manifest(tmp_path) is feature_present
     else:
+        with pytest.raises(trust.NativeRunnerAuthorityError):
+            runtime._probe_manifest(tmp_path)
+    assert health.call_count == int(matches and feature_present)
+    if matches and feature_present:
+        health.return_value = {"status": "serving", "protocol_version": 2, "build_sha": "wrong"}
         with pytest.raises(trust.NativeRunnerAuthorityError):
             runtime._probe_manifest(tmp_path)
 
@@ -400,9 +424,30 @@ def test_manifest_probe_failure_does_not_disable_subsequent_artifacts(tmp_path, 
 
     probe = Mock(side_effect=[trust.NativeRunnerAuthorityError("temporary"), True])
     monkeypatch.setattr(runtime, "_probe_manifest", probe)
+    now = [100.0]
+    monkeypatch.setattr(runtime.time, "monotonic", lambda: now[0])
     with bound_context_digest_home(tmp_path), runtime.mcp_surface_claims_scope(tmp_path):
-        with pytest.raises(trust.NativeRunnerAuthorityError):
-            runtime.mcp_manifest_claims_home()
+        for _ in range(10):
+            with pytest.raises(trust.NativeRunnerAuthorityError):
+                runtime.mcp_manifest_claims_home()
+        assert probe.call_count == 1
+        now[0] += runtime._MANIFEST_PROBE_BACKOFF_SECONDS
         assert runtime.mcp_manifest_claims_home() == tmp_path
         assert runtime.mcp_manifest_claims_home() == tmp_path
     assert probe.call_count == 2
+
+
+def test_manifest_probe_failures_have_scope_budget(tmp_path, monkeypatch):
+    from codex_plugin_scanner.guard import aibom_mcp_surface_runtime as runtime
+    from codex_plugin_scanner.guard.native_context import bound_context_digest_home
+
+    probe = Mock(side_effect=trust.NativeRunnerAuthorityError("temporary"))
+    monkeypatch.setattr(runtime, "_probe_manifest", probe)
+    now = [100.0]
+    monkeypatch.setattr(runtime.time, "monotonic", lambda: now[0])
+    with bound_context_digest_home(tmp_path), runtime.mcp_surface_claims_scope(tmp_path):
+        for _ in range(12):
+            with pytest.raises(trust.NativeRunnerAuthorityError):
+                runtime.mcp_manifest_claims_home()
+            now[0] += runtime._MANIFEST_PROBE_BACKOFF_SECONDS
+    assert probe.call_count == runtime._MAX_MANIFEST_PROBE_FAILURES

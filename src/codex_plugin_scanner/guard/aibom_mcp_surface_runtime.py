@@ -21,7 +21,12 @@ class _Selection:
     available: bool | None = None
     active: bool = True
     manifest_available: bool | None = None
+    manifest_probe_failures: int = 0
+    manifest_retry_at: float = 0.0
 
+
+_MAX_MANIFEST_PROBE_FAILURES = 3
+_MANIFEST_PROBE_BACKOFF_SECONDS = 2.0
 
 _SELECTION: ContextVar[_Selection | None] = ContextVar("aibom_mcp_surface_selection", default=None)
 
@@ -58,8 +63,21 @@ def mcp_manifest_claims_home() -> Path | None:
     if selection is None or not selection.active or _BOUND_GUARD_HOME.get() != selection.home:
         return None
     if selection.manifest_available is None:
-        # A failed passive probe must not disable the remaining artifacts.
-        selection.manifest_available = _probe_manifest(selection.home)
+        from .native_runner_authority import NativeRunnerAuthorityError
+
+        if (
+            selection.manifest_probe_failures >= _MAX_MANIFEST_PROBE_FAILURES
+            or time.monotonic() < selection.manifest_retry_at
+        ):
+            raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
+        try:
+            selection.manifest_available = _probe_manifest(selection.home)
+        except NativeRunnerAuthorityError:
+            # Bound consecutive failures without retrying each artifact or
+            # permanently disabling a resident that recovers shortly.
+            selection.manifest_probe_failures += 1
+            selection.manifest_retry_at = time.monotonic() + _MANIFEST_PROBE_BACKOFF_SECONDS
+            raise
     return selection.home if selection.manifest_available else None
 
 
@@ -92,18 +110,11 @@ def _probe_manifest(home: Path) -> bool:
                     explicit = True
             if feature not in status.capabilities.features:
                 return False
-            if (
-                explicit
-                and status.manifest is None
-                and status.capabilities.build_sha == "unknown"
-                and status.capabilities.protocol_version == 1
-                and {"resident-protocol-v2", "runner-authority-v1"}.issubset(status.capabilities.features)
-            ):
-                # A validated explicitly selected developer binary may have
-                # no build stamp. The bound claim operation itself still
-                # requires the feature and validates its request and result.
-                return True
-            if launcher_supports_mcp_surface_claims(status, feature):
+            # Only a positively selected unbundled developer binary can have
+            # the literal unknown build stamp. It must still pass both the
+            # launcher capability checks and authenticated resident health.
+            allow_unstamped = explicit and status.manifest is None
+            if launcher_supports_mcp_surface_claims(status, feature, allow_unstamped=allow_unstamped):
                 health = native_resident_health(guard_home=home, timeout_seconds=2.0)
                 if health is None:
                     # Health is diagnostic and never starts a cold resident.
@@ -127,7 +138,7 @@ def _probe_manifest(home: Path) -> bool:
                     }:
                         raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
                     health = native_resident_health(guard_home=home, timeout_seconds=2.0)
-                if supports_mcp_surface_claims(status, health, feature):
+                if supports_mcp_surface_claims(status, health, feature, allow_unstamped=allow_unstamped):
                     return True
         elif (
             not status.available

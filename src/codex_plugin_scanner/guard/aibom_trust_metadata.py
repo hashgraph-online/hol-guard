@@ -8,6 +8,7 @@ authority.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
@@ -60,6 +61,8 @@ from .native_aibom_attribution import (
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
+
+_LOGGER = logging.getLogger(__name__)
 
 _INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
 _MAX_INSTRUCTION_BYTES = 256 * 1024
@@ -211,7 +214,10 @@ def apply_local_trust_metadata(
             security=security,
         )
     except NativeRunnerAuthorityError:
-        if not isinstance(mcp_surface, McpManifestFacts) or not (cisco_layers or security is not None):
+        if not isinstance(mcp_surface, McpManifestFacts):
+            return enriched
+        _LOGGER.warning("aibom_mcp_manifest_baseline_unavailable")
+        if not (cisco_layers or security is not None):
             return enriched
         # Preserve independent evidence without retrying the manifest baseline.
         mcp_surface = None
