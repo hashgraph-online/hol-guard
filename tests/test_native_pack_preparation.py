@@ -301,6 +301,13 @@ def test_remote_identity_stability_and_fail_closed(delivery, monkeypatch, tmp_pa
     after = preparation.prepare(newer, [], growth_cache, engine=engine, now=1500, fetch=installed.fetch)
     assert before.metadata == after.metadata == first.metadata
     assert before.root_digest != after.root_digest and growth_set.read_bytes() == before_bytes
+    # The same packs prepared for the installed release must name that release,
+    # or the upgrade check refuses them on every later attempt.
+    upgraded = preparation.prepare(installed, [], growth_cache, engine=engine, now=1500)
+    assert upgraded.metadata == first.metadata
+    release = json.loads(growth_set.read_bytes())["release"]["sha256"]
+    assert release == hashlib.sha256(encoded(installed.manifest()["policy"]["root"])).hexdigest()
+    assert release != json.loads(before_bytes)["release"]["sha256"]
     for candidate, chosen_engine, now, message in (
         (verified, engine, 2500, "fresh"),
         (verified, "2" * 64, 1500, "different native engine"),

@@ -118,7 +118,7 @@ def test_a_pending_migration_backoff_keeps_refresh_from_blocking(tmp_path, monke
     server = SimpleNamespace(
         store=SimpleNamespace(guard_home=tmp_path),
         _installed_authority_pending=True,
-        _installed_authority_retry_at=0.0,
+        _installed_authority_retry=extension_control_host.MigrationRetry(),
         runtime=SimpleNamespace(current=lambda: sentinel),
     )
     monkeypatch.setattr(extension_control_host, "migrate_installed_authority", fail_migration)
@@ -126,7 +126,7 @@ def test_a_pending_migration_backoff_keeps_refresh_from_blocking(tmp_path, monke
     server._migrate_installed_authority = lambda: ExtensionControlHost._migrate_installed_authority(server)
 
     assert ExtensionControlHost.refresh(server) is sentinel  # pyright: ignore[reportArgumentType]
-    assert server._installed_authority_retry_at == 105.0
+    assert server._installed_authority_retry._retry_at == 105.0
     assert ExtensionControlHost.refresh(server) is sentinel  # pyright: ignore[reportArgumentType]
     assert attempts == 1
 
@@ -147,7 +147,7 @@ def test_a_failed_migration_starts_backoff_after_the_attempt(tmp_path, monkeypat
     server = SimpleNamespace(
         store=SimpleNamespace(guard_home=tmp_path),
         _installed_authority_pending=False,
-        _installed_authority_retry_at=0.0,
+        _installed_authority_retry=extension_control_host.MigrationRetry(),
     )
     monkeypatch.setattr(extension_control_host, "migrate_installed_authority", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(extension_control_host.time, "monotonic", lambda: 10.0)
@@ -155,7 +155,7 @@ def test_a_failed_migration_starts_backoff_after_the_attempt(tmp_path, monkeypat
     with pytest.raises(_InstalledAuthorityMigrationError):
         ExtensionControlHost._migrate_installed_authority(server)  # pyright: ignore[reportArgumentType]
 
-    assert server._installed_authority_retry_at == 15.0
+    assert server._installed_authority_retry._retry_at == 15.0
 
 
 def test_the_worker_host_waits_for_another_process_to_finish(tmp_path) -> None:
