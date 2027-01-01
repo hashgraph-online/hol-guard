@@ -38,7 +38,7 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] Rust routes direct live approvals from the ordered store payload using the worker’s event precedence. A direct approval reached the worker with the PreToolUse route and no workspace readiness assertion. It completed in 114 ms. The combined source run passed all 17 scenarios without a deadline change.
 - [x] The v28 worker selects lost process groups and sessions from raw process observations. Seven launcher scenarios passed on macOS, including a reused identifier, loss before the launcher named its child, a closed announcement pipe and recovery on the next launch. All 17 hook scenarios passed on the same build. Windows Job lifetime remains unverified.
 - [ ] Investigate the intermittent HTTP 409 on fresh policy revalidation. Both combined v19 runs passed 16 of 17 scenarios. The approved direct request failed during revalidation both times and passed in isolation between runs. All four Cursor scenarios also passed separately. The combined v21 and v22 source runs each passed all 17 scenarios. The v23 direct request returned 409 once, then passed alone and in the full 17-scenario rerun. On v27 the same direct request failed once in the combined run, passed alone in 251 ms of its 1.05-second worker budget and passed in the 17-scenario rerun. The cause remains unconfirmed.
-- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,310 lines in 40 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
+- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,302 lines in 40 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
 - [ ] Replace the remaining contained-run callbacks and validate package, wrapper and Windows behavior.
 - [ ] Verify installed behavior and recount direct and indirect Python hook paths before publishing the combined branch.
 
@@ -80,19 +80,21 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 
 - [x] The Rust dispatcher decides claim eligibility even when the daemon supplies the route. The Rust worker selects separate post-tool writes only after the host reports a missing combined writer. On macOS arm64, both writer paths preserved the original decision for a matching command and stored one unpaired observation without a decision when there was no matching start. Short invalid call identifiers produced no rows. The live daemon bridge also returned the expected post-tool response.
 
+- [x] The v31 worker identifies an unanswered event from the bounded payload and decides whether to submit post-tool activity. Replaying four calls twice against the source build stored three unpaired rows without a policy decision. The uncertain call produced no row. The expired call and the subsequent live call each produced one. The offline contract still handles an unreachable worker.
+
 ### Python removal
 
 - [ ] Finish the worker, launcher, evidence and control-plane migration together. The local inventory counts all tracked Guard Python paths containing `hook`, including adapters. Check indirect callers, stored launchers and wheel contents before merging the follow-up.
 
   | Guard paths containing `hook` | Python files | Lines |
   | --- | ---: | ---: |
-  | Worker, routes and server registry | 12 | 2,998 |
-  | Native adapters and projections | 8 | 2,135 |
+  | Worker, routes and server registry | 12 | 3,001 |
+  | Native adapters and projections | 8 | 2,125 |
   | Launch, repair and recovery under `codex_hook_*` | 9 | 1,685 |
-  | CLI | 4 | 910 |
+  | CLI | 4 | 909 |
   | Other entry points, containment and removal | 7 | 1,582 |
 
-  At `578f0a784b`, the 40 paths totalled 9,310 lines. Static imports reached them from 85 other Guard modules directly and 852 more indirectly. Those counts describe dependencies, not the amount of hook logic. Stored launchers still import `bounded_cli_hook_bridge` and `codex_hook_windows_job` even though neither has a static importer in Guard.
+  With worker delivery v31, the 40 paths total 9,302 lines. Static imports reached them from 85 other Guard modules directly and 852 more indirectly. Those counts describe dependencies, not the amount of hook logic. Stored launchers still import `bounded_cli_hook_bridge` and `codex_hook_windows_job` even though neither has a static importer in Guard.
 
 - [ ] Verify the combined native repair and inverse review on the final wheel. At `6d9bfbb380` on macOS arm64, the optimized wheel verified the installation owner under both selections. Direct repair, captured replay and inverse retirement passed with 3.63.0. With 3.62.0 forced throughout, direct repair and replay refused admission. Preserve the original deadlines and receipt checks.
 - [ ] Move deferred responses, approval handoff, and outage assembly from `hook_review/hook_worker_native.py`, `hook_review/hook_worker_unavailable.py`, and the hook CLI. The bundled Rust runtime can hold the review lease when the selected resident lacks that operation. The standalone renderer returns the final outage response for structured destinations. The CLI can use the verified bundled renderer for an older resident's settled answer, including passive events that produce no output.
@@ -119,7 +121,7 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] On macOS arm64 at `9730a23e17`, compare the packaged review and availability contracts with the installed Rust CLI. Both matched. With 3.63.0 and 3.62.0, inspection preserved a one-time approval and honored a block. A new grant invalidated the original sandbox plan. Both runtime selections refused launch after the grant was blocked or its state directory changed. The installed wheel matched all 1,281 Guard Python files and excluded 32 retired paths.
 - [x] At `780a172cd0` on macOS arm64, the installed Rust command builder reached the pinned CLI from a temporary directory with both 3.63.0 and 3.62.0 selected. Quoted paths, Windows separator conversion and frozen command arguments passed. This checks the command format only for Windows and frozen executables. All 1,280 installed Guard Python files matched the source and 33 retired paths were absent.
 - [x] At `f2421d7655` on macOS arm64, an expired lookup failed and the next call reached the installed CLI. With both runtime selections the resident used its own executable for local Vitest requests and the supplied command for another host. The local check originally expected the compatibility command. It now checks the selected binary and the native sink. Both wheel variants passed cleanup, and the installed publisher and manifest checks passed.
-- [ ] Verify the grant observation driver with the current and previous residents in the same installed wheel. Check that the wheel excludes `local_cli_hook.py`. Check resident query binding and package entitlement with both selections and confirm `native_hook_artifact_compose.py` is absent. The local tree still has 10,606 lines across 40 Python paths containing `hook`. This count excludes the workspace adapter and indirect callers.
+- [ ] Verify the grant observation driver with the current and previous residents in the same installed wheel. Check that the wheel excludes `local_cli_hook.py`. Check resident query binding and package entitlement with both selections and confirm `native_hook_artifact_compose.py` is absent. See the Python removal inventory above for the current source count.
 - [ ] Retire the Python grant transport with the contained launcher. Keep the grant recheck immediately before launch.
 - [x] At `d31039898e`, verify the shared Rust workspace command check with both runtime selections on macOS arm64. Both accepted the original plans and refused altered digests, wrong shells, added scratch roots, changed publish chains and grants with extra capabilities. No publish command ran.
 - [ ] Confirm every saved launcher has a replacement before deleting the compatibility imports and repeat the owner-loss check after retirement.

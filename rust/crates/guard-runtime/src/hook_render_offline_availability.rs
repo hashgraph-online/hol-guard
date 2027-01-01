@@ -125,6 +125,22 @@ fn outage_protocol() -> Value {
 
 /// Older renderers omit the pending stamp. Recorded activity always wins.
 /// A missing event uses the worker's offline identity, never a wire override.
+pub(super) fn activity_route(post: bool, attempt: &Value, stamps: &Value) -> &'static str {
+    if attempt["$uncertain"] == true
+        || attempt["$submitted"] == true
+        || stamps["activity_recorded"] == true
+    {
+        "skip"
+    } else if stamps["post_tool_activity_pending"]
+        .as_bool()
+        .unwrap_or(post)
+    {
+        "record"
+    } else {
+        "skip"
+    }
+}
+
 fn outage_delivery() -> Value {
     use crate::resident_hook_handoff::project_routes;
     let mut activity = Map::new();
@@ -138,21 +154,7 @@ fn outage_delivery() -> Value {
                 ("post_tool_activity_pending", json!([!post])),
             ],
             &mut json!({"post": post}),
-            |facts| {
-                if facts["$uncertain"] == true
-                    || facts["$submitted"] == true
-                    || facts["activity_recorded"] == true
-                {
-                    "skip"
-                } else if facts["post_tool_activity_pending"]
-                    .as_bool()
-                    .unwrap_or(facts["post"] == true)
-                {
-                    "record"
-                } else {
-                    "skip"
-                }
-            },
+            |facts| activity_route(facts["post"] == true, facts, facts),
         );
         activity.insert(event.to_owned(), route);
     }

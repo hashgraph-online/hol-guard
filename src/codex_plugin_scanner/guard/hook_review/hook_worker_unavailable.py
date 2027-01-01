@@ -123,14 +123,16 @@ def render_outage(
     standalone: Callable[[], dict[str, object] | None] | None = None,
     fallback: dict[str, object] | None = None,
     watch_renderer: Callable[[], dict[str, object] | None] | None = None,
-    overlay_renderer: Callable[[], dict[str, object]] | None = None,
-    expected_event: str,
+    expected_event: str | None,
+    attempt: PostToolEvidenceAttempt | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
     """Run the packaged read-only attempts. Never reuse another event's verdict or evidence."""
     from ..native_hook_edge_envelope import edge_projection
 
     facts: dict[str, object] = {"outage": expected_event}
+    if attempt is not None:
+        facts["outage_attempt"] = {"$uncertain": attempt.uncertain, "$submitted": attempt.activity_submitted}
     if fallback is not None:
         facts["fallback"] = fallback
         facts["workspace"] = str(workspace) if workspace is not None else None
@@ -147,8 +149,10 @@ def render_outage(
                     str(step["kind"]), str(step["harness"]), guard_home=guard_home, deadline=deadline, **params
                 )
                 return {"ok": True, "value": reply}
-            if step["op"] == "overlay" and overlay_renderer is not None:
-                return overlay_renderer()
+            if step["op"] == "overlay" and guard_home is not None and fallback is not None:
+                return structured_outage_probe(
+                    str(fallback["harness"]), str(step.get("event", expected_event)), guard_home, workspace, deadline
+                )
             renderer = {"resident": resident, "standalone": standalone, "watch": watch_renderer}.get(str(step["op"]))
             reply = renderer() if renderer else None
         except (OSError, RuntimeError, TypeError, ValueError):
@@ -161,12 +165,13 @@ def render_outage(
 def worker_outage(
     payload: dict[str, object],
     harness: str,
-    event: str,
+    event: str | None,
     guard_home: Path,
     deadline: float | None,
     workspace: Path | None,
     structured: bool,
     watch_continue: bool = False,
+    attempt: PostToolEvidenceAttempt | None = None,
     watch_renderer: Callable[[], dict[str, object] | None] | None = None,
     **fields: Any,
 ) -> dict[str, object]:
@@ -175,7 +180,7 @@ def worker_outage(
     fallback.update(harness=harness, include_structured_outage=structured)
 
     return render_outage(
-        overlay_renderer=lambda: structured_outage_probe(harness, event, guard_home, workspace, deadline),
+        attempt=attempt,
         watch_renderer=watch_renderer,
         expected_event=event,
         deadline=deadline,
@@ -216,21 +221,26 @@ def unavailable_event_response(
     note_unanswered("native_hook_event_unidentified", deadline)
     # All supported writers accept a separate activity handoff. Rendering must
     # be read-only so an unanswered call cannot cause a second evidence write.
-    worker_event = offline_event_name(payload, worker=True)
-    stamps = worker_outage(payload, harness, worker_event, guard_home, deadline, workspace, True)
+    attempt = post_tool_evidence or PostToolEvidenceAttempt()
+    result = worker_outage(payload, harness, None, guard_home, deadline, workspace, True, attempt=attempt)
+    document = result.get("document")
+    stamps = document if isinstance(document, dict) else {}
     event = stamps.get("event_name")
     response = stamps.get("response")
     probe = True
     if not isinstance(event, str) or not isinstance(response, dict):
         from .hook_fail_closed import offline_worker_delivery
 
-        event = worker_event
+        event = offline_event_name(payload, worker=True)
         response, probe = offline_worker_delivery(
             harness, event, expired=deadline is not None and monotonic() >= deadline
         )
-
-    attempt = post_tool_evidence or PostToolEvidenceAttempt()
-    if attempt.claim_outage_activity(event, stamps):
+        record = attempt.claim_outage_activity(event, {})
+    else:
+        record = result.get("record") is True
+        attempt.observe_edge(False, stamps.get("activity_recorded") is True)
+    if record:
+        attempt.activity_submitted = True
         worker._record_post_tool_activity(harness=harness, payload=payload, event=event)
     return deliver_outage(
         worker,

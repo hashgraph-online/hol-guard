@@ -57,7 +57,33 @@ pub(crate) fn worker_outage(
     facts: &Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
-    let expected = facts["outage"].as_str().ok_or(INVALID)?;
+    let Some(attempt) = facts.get("outage_attempt") else {
+        return render_worker_outage(facts, facts["outage"].as_str().ok_or(INVALID)?, call);
+    };
+    let payload = facts["fallback"]["payload"].as_object().ok_or(INVALID)?;
+    let identity = crate::hook_payload_facts_op::availability_response(payload);
+    let event = identity["event_name"].as_str().ok_or(INVALID)?;
+    let document = render_worker_outage(facts, event, |mut step| {
+        if step["op"] == "overlay" {
+            step["event"] = identity["worker_event_name"].clone();
+        }
+        call(step)
+    })?;
+    if document.get("response").is_none() {
+        return Ok(json!({}));
+    }
+    // Keep the write instruction outside the renderer's document. An
+    // uncertain or already submitted call cannot be handed off again.
+    let record =
+        offline::activity_route(POST_ACTIVITY.contains(&event), attempt, &document) == "record";
+    Ok(json!({"record": record, "document": document}))
+}
+
+fn render_worker_outage(
+    facts: &Value,
+    expected: &str,
+    mut call: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
     let permission = Map::from_iter([("event".into(), json!("copilotPermissionRequest"))]);
     let canonical = crate::hook_payload_facts_op::availability_response(&permission);
     let event = if expected == crate::hook_payload_facts_op::runtime_event(&permission) {
