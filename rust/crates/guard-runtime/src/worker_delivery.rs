@@ -14,18 +14,26 @@ mod cli;
 mod contained;
 #[path = "worker_direct.rs"]
 mod direct;
+#[path = "worker_workspace_directory.rs"]
+mod directory;
 #[path = "worker_dispatch.rs"]
 mod dispatch;
+#[path = "worker_early.rs"]
+mod early;
 #[path = "worker_envelope.rs"]
 mod envelope;
 #[path = "worker_raw.rs"]
 mod raw;
 #[path = "worker_reply.rs"]
 mod response;
+#[path = "worker_retry.rs"]
+mod retry;
+#[path = "worker_review_store.rs"]
+mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v10";
+pub(crate) const FEATURE: &str = "worker-delivery-v42";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -53,13 +61,14 @@ fn complete_response(answer: &mut Value, edge: &Value) -> Result<(), String> {
 impl<R: BufRead, W: Write> Session<R, W> {
     fn call(&mut self, request: Value) -> Result<Value, String> {
         let direct = request["op"] == "direct";
+        let answer_only = request["answer_only"] == true;
         let edge = request["op"] == "edge";
         let approval = request["op"] == "approval";
         emit(&mut self.output, json!({"request":request}), LIMIT)?;
         let mut reply = receive(&mut self.input, LIMIT)?;
         if direct {
             if let Some(inputs) = reply.get("direct") {
-                let decision = self.direct(inputs)?;
+                let decision = self.direct(inputs, answer_only)?;
                 emit(&mut self.output, json!({"selected":decision}), LIMIT)?;
                 reply = receive(&mut self.input, LIMIT)?;
             }
@@ -87,7 +96,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
     }
 
     fn select(&mut self, facts: &Value) -> Result<Value, String> {
-        crate::hook_review_pause_op::selection::select(facts, |request| self.call(request))
+        review_store::select(facts, |request| self.call(request))
     }
 
     fn receipt(&mut self) -> Result<(), String> {
@@ -116,9 +125,32 @@ impl<R: BufRead, W: Write> Session<R, W> {
             self.receipt()?;
         }
         if has("post") {
-            self.call(
-                json!({"op":"post","receipt_recorded":self.receipt_recorded||has("hold_receipt")}),
-            )?;
+            let receipt_recorded = self.receipt_recorded || has("hold_receipt");
+            let activity_recorded = edge["activity_recorded"] == true;
+            let discovered = edge["post_tool_discovery_recorded"] == true;
+            let writers = crate::hook_direct_evidence::worker_post(
+                flag("accepted")? && !receipt_recorded,
+                !activity_recorded,
+                discovered,
+            );
+            // A negotiated frame is sent even when both records already exist.
+            // Only an explicit missing writer permits a split. Never retry a write.
+            let reply = self.call(json!({
+                "op":"post","receipt_recorded":receipt_recorded,
+                "activity_recorded":activity_recorded,"discovery_recorded":discovered,
+                "write":!writers.is_empty()
+            }))?;
+            if reply["submitted"] == false {
+                for writer in writers.iter().skip(1) {
+                    match *writer {
+                        "receipt" => self.receipt()?,
+                        "activity" => {
+                            self.call(json!({"op":"post_activity","event":event}))?;
+                        }
+                        _ => return Err(INVALID.into()),
+                    }
+                }
+            }
         }
         let mut answer = edge["harness_response"].clone();
         let mut reviewed = false;
@@ -191,6 +223,14 @@ impl<R: BufRead, W: Write> Session<R, W> {
             self.call(json!({"op":"activity","response":answer,"recorded":recorded,"receipt_recorded":self.receipt_recorded}))?;
         }
         let mut result = json!({"response":answer,"reviewed":reviewed});
+        if reviewed && facts["admission"].is_object() {
+            result["routes"] = crate::hook_review_admission_plan::final_routes(
+                &facts["admission"],
+                edge["harness"].as_str().ok_or(INVALID)?,
+                &answer,
+                None,
+            );
+        }
         if has("stage_activity") {
             result["activity_recorded"] = json!(recorded);
         }
@@ -199,7 +239,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
 }
 
 pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), String> {
-    let facts = receive(&mut input, LIMIT)?;
+    let mut facts = receive(&mut input, LIMIT)?;
     let mut session = Session {
         input,
         output,
@@ -207,11 +247,20 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
     };
     let result = match facts.get("selection") {
         Some(request) => session.select(request)?,
+        None if facts.get("finalize_claim").is_some() => {
+            crate::hook_review_pause_op::handoff::finalize_claim(
+                &facts["finalize_claim"],
+                |request| session.call(request),
+            )?
+        }
+        None if facts.get("retry_review").is_some() => {
+            session.retry_review(&facts["retry_review"])?
+        }
         None if facts.get("quarantine").is_some() => {
             session.reconcile_launches(&facts["quarantine"])?
         }
         None if facts.get("outage").is_some() => {
-            crate::hook_render_op::unavailable_event::worker_outage(&facts, |request| {
+            crate::hook_render_op::unavailable_event::worker_outage(&mut facts, |request| {
                 session.call(request)
             })?
         }
@@ -219,10 +268,12 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
             &facts["check_direct"], &facts, &crate::hook_direct::request_plan()
         )}),
         None if facts.get("contained").is_some() => session.contained(&facts["contained"])?,
+        None if facts.get("library").is_some() => session.library(&facts["library"])?,
+        None if facts.get("cli_failure").is_some() => session.cli_failure(&facts["cli_failure"])?,
         None if facts.get("cli").is_some() => session.cli(&facts["cli"])?,
         None if facts.get("raw").is_some() => session.raw(&facts["raw"])?,
         None if facts.get("envelope").is_some() => envelope::build(&facts["envelope"])?,
-        None if facts.get("direct").is_some() => session.direct(&facts["direct"])?,
+        None if facts.get("direct").is_some() => session.direct(&facts["direct"], false)?,
         None if facts.get("inspect").is_some() => response::inspect(&facts["inspect"]),
         None if facts.get("event").is_some() => session.dispatch(&facts)?,
         None => session.settle(&facts)?,

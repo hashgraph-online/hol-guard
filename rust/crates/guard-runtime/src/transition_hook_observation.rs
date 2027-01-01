@@ -35,7 +35,11 @@ pub(crate) fn request_id(text: &str) -> bool {
 
 /// The `(operation_id, request_id)` a payload's probe names, if it is valid.
 fn probe(payload: &Value) -> Option<(&str, &str)> {
-    let fields: &Map<String, Value> = payload.get(PROBE_FIELD)?.as_object()?;
+    probe_fields(payload.get(PROBE_FIELD)?)
+}
+
+fn probe_fields(value: &Value) -> Option<(&str, &str)> {
+    let fields: &Map<String, Value> = value.as_object()?;
     if fields.len() != 3 {
         return None;
     }
@@ -44,6 +48,11 @@ fn probe(payload: &Value) -> Option<(&str, &str)> {
         (text("schema")?, text("operation_id")?, text("request_id")?);
     (schema == PROBE_SCHEMA && canonical_uuid(operation) && request_id(request))
         .then_some((operation, request))
+}
+
+/// The worker sees only the sideband. Bind it using the same parser as the resident.
+pub(crate) fn worker_probe_request_id(value: &Value) -> Option<&str> {
+    probe_fields(value).map(|(_, request)| request)
 }
 
 /// The request identity a valid transition probe asks the edge to echo.

@@ -266,6 +266,7 @@ impl Engine {
             #[cfg(feature = "agent_network_mls")]
             Request::StartClusterThread {
                 inboxes,
+                continues,
                 draft_revision,
                 network_id,
                 device_ref,
@@ -283,7 +284,7 @@ impl Engine {
                     network_id,
                     device_ref,
                     participants,
-                    (message, draft, inboxes),
+                    (message, draft, inboxes, continues),
                     attachment,
                 )
             }

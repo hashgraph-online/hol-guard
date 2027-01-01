@@ -82,5 +82,13 @@ pub(super) fn build(input: &Value) -> Result<Value, String> {
         write!(header, "{}:{value},", json!(key)).map_err(|_| INVALID)?;
     }
     header.push_str(r#""raw_payload":"#);
-    Ok(json!({"header":header, "limit":guard_contracts::MAX_NATIVE_REQUEST_BYTES}))
+    let suffix = "}";
+    let size = input["payload_bytes"].as_u64().ok_or(INVALID)?;
+    let available = guard_contracts::MAX_NATIVE_REQUEST_BYTES
+        .checked_sub(header.len() + suffix.len())
+        .ok_or(INVALID)?;
+    if size > available as u64 {
+        return Err(INVALID.into());
+    }
+    Ok(json!({"prefix":header,"suffix":suffix,"bytes":size}))
 }

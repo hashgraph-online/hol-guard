@@ -250,7 +250,7 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
     """Lend process-local handles to one native continuation. Never restart a lost exchange."""
     from ..codex_live_decision_revalidation import _unpack_native_input, codex_live_store_input
     from ..library_calls import LibraryCallError
-    from ..native_hook_review_binding import admit_accepted_call
+    from ..native_hook_review_binding import AdmissionWriter, admission_channels
     from ..native_stdio import session
     from ..project_identity import _process_directory
 
@@ -263,9 +263,10 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
     server: Any = None
     reviewed: dict[str, object] | None = None
     now: str | None = None
+    writer: AdmissionWriter | None = None
 
     def respond(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal server, reviewed, now
+        nonlocal server, reviewed, now, writer
         op = step["op"]
         if signed and op in ("bind", "effects") and time.monotonic() >= validation:
             raise LibraryCallError("invalid_arguments")
@@ -322,15 +323,15 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
                 )
             }
         if op == "witness" and reviewed is not None:
-            admit_accepted_call(
-                store,
-                harness="codex",
-                payload=reviewed,
-                response=step["response"],
-                relay_launch={"workspace": step["workspace"], "home_dir": str(server.home_dir)},
-                live_result=step["result"],
-            )
-            return {"value": True}
+            if writer is None:
+                writer = AdmissionWriter(
+                    store,
+                    "codex",
+                    reviewed,
+                    step["status"],
+                    {"workspace": step["workspace"], "home_dir": str(server.home_dir)},
+                )
+            return {"value": {"unknown": writer.record(step["route"], None)}}
         raise LibraryCallError("invalid_arguments")
 
     request: dict[str, object] = {"signed": signed, "guard_home": str(store.guard_home)}
@@ -338,7 +339,16 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
         request.update(message=args.get("message"), signature=args.get("signature"))
     else:
         request["args"] = {key: args.get(key) for key in ("request_id", "payload", "port", "daemon_pid", "home_dir")}
-    result = session("codex-live-session", deadline, request, respond, limit=8 * 1024 * 1024, probe=validation)
+    request["admission"] = {**admission_channels(store), "record": True}
+    result = session(
+        "codex-live-session",
+        deadline,
+        request,
+        respond,
+        limit=8 * 1024 * 1024,
+        probe=validation,
+        feature="codex-live-session-witness-v2",
+    )
     if not isinstance(result, dict):
         raise LibraryCallError("invalid_arguments")
     return result

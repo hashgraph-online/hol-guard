@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
+from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
 )
+from tests.hook_transport_support import inspect_edge
 from tests.test_native_hook_edge import _advertise, _edge_result
 
 
@@ -110,10 +111,10 @@ def test_the_envelope_can_request_pre_tool_activity_without_a_receipt(
 
 def test_completed_watch_handoff_needs_no_helper(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+    from tests.test_native_hook_legacy_handoff_deadline import settle_edge
 
     monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_kw: pytest.fail("unexpected helper"))
-    assert pre_tool_handoff({"recording_only_response": True}, recording=True, workspace=None) == "rendered"
+    assert settle_edge({"recording_only_response": True}, recording=True) == ([], "rendered")
 
 
 @pytest.mark.parametrize("with_queue", [False, True])
@@ -126,7 +127,7 @@ def test_worker_handoff_is_client_only_and_required_when_negotiated(
         features.append("native-hook-queue-delivery-v1")
         projected["worker_handoff"] = "approval"
         projected["queue_delivery"] = {"harness": "claude-code", "channel": "notice", "notice_reserve_ms": 1000}
-        assert _decode_edge(projected, worker_handoff=True) is None
+        assert inspect_edge(projected, worker_handoff=True) is None
     _advertise(tmp_path, monkeypatch, *features)
 
     def client(**kwargs: object) -> bytes:
@@ -153,14 +154,22 @@ def test_worker_handoff_is_client_only_and_required_when_negotiated(
         )
         == projected
     )
-    assert _decode_edge(projected) is None
-    assert _decode_edge(_edge_result(), worker_handoff=True) is None
-    assert _decode_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
+    assert inspect_edge(projected) is None
+    assert inspect_edge(_edge_result(), worker_handoff=True) is None
+    assert inspect_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
 
 
 def test_queue_delivery_binds_the_channel_without_a_second_process(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import queue_delivery
+    from codex_plugin_scanner.guard.native_hook_adapter import _CLIENT
+    from codex_plugin_scanner.guard.native_stdio import driver_exchange
+
+    def queue_delivery(harness, stamp, deadline):
+        request: dict[str, object] = {"delivery": {"harness": harness, "stamp": stamp, "expired": False}}
+        reply = driver_exchange(
+            _CLIENT, deadline if deadline is not None else time.monotonic() + 5, request, lambda _: None
+        )
+        return reply.get("channel") if reply else None
 
     stamp = {"harness": "codex", "channel": "live_wait", "notice_reserve_ms": 750}
     monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_a, **_kw: pytest.fail("unexpected helper"))
@@ -170,11 +179,27 @@ def test_queue_delivery_binds_the_channel_without_a_second_process(monkeypatch: 
     assert queue_delivery("codex", {**stamp, "channel": "notice"}, None) is None
     assert queue_delivery("pi", {**stamp, "harness": "pi"}, None) is None
     assert queue_delivery("codex", {**stamp, "notice_reserve_ms": 60001}, None) is None
-    assert queue_delivery("codex", {**stamp, "notice_reserve_ms": 60000}, None) == ("live_wait", 60.0)
-    assert queue_delivery("codex", stamp, None) == ("live_wait", 0.75)
-    assert queue_delivery("codex", None, None) == ("live_wait", 1.0)
-    assert queue_delivery(" Claude_Code ", None, None) == ("notice", 1.0)
-    assert queue_delivery("pi", None, None) == ("ordinary", 1.0)
+    assert queue_delivery("codex", {**stamp, "notice_reserve_ms": 60000}, None) == {
+        "harness": "codex",
+        "channel": "live_wait",
+        "notice_reserve_ms": 60000,
+    }
+    assert queue_delivery("codex", stamp, None) == {
+        "harness": "codex",
+        "channel": "live_wait",
+        "notice_reserve_ms": 750,
+    }
+    assert queue_delivery("codex", None, None) == {
+        "harness": "codex",
+        "channel": "live_wait",
+        "notice_reserve_ms": 1000,
+    }
+    assert queue_delivery(" Claude_Code ", None, None) == {
+        "harness": " Claude_Code ",
+        "channel": "notice",
+        "notice_reserve_ms": 1000,
+    }
+    assert queue_delivery("pi", None, None) == {"harness": "pi", "channel": "ordinary", "notice_reserve_ms": 1000}
 
 
 def test_current_resident_derives_policy_generation_and_receipt_activity(
@@ -304,19 +329,18 @@ def test_post_tool_review_only_trusts_a_resident_that_checks_its_own_answer(
 
 def test_expired_old_edge_handoff_preserves_only_stamped_watch_response(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard.mdm import runtime_request
-    from codex_plugin_scanner.guard.native_hook_edge_envelope import pre_tool_handoff
+    from tests.test_native_hook_legacy_handoff_deadline import settle_edge
 
     def unexpected(*args, **kwargs):
         pytest.fail("an expired edge must not be dispatched again")
 
     monkeypatch.setattr(runtime_request, "runtime_answer", unexpected)
-    deadline = time.monotonic() - 1
+    from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+
+    invalid = offline_availability()["pre_tool"]["outages"]["invalid"]["reason_code"]
     stamped = {"recording_only_response": True}
-    assert pre_tool_handoff(stamped, recording=True, workspace=None, deadline=deadline) == "rendered"
+    assert settle_edge(stamped, recording=True, expired=True) == ([], "rendered")
     for edge in ({}, {"recording_only_response": False}, {**stamped, "local_cli_rule_blocked": True}):
-        assert pre_tool_handoff(edge, recording=True, workspace=None, deadline=deadline) is None
-    assert pre_tool_handoff(stamped, recording=False, workspace=None, deadline=deadline) is None
-    assert (
-        pre_tool_handoff({"worker_handoff": "approval"}, recording=True, workspace=None, deadline=deadline)
-        == "approval"
-    )
+        assert settle_edge(edge, recording=True, expired=True) == ([], invalid)
+    assert settle_edge(stamped, expired=True) == ([], invalid)
+    assert settle_edge({"worker_handoff": "approval"}, recording=True, expired=True) == (["approval"], "approval")

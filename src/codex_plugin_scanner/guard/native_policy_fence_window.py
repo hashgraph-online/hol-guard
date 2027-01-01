@@ -7,12 +7,9 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from contextvars import copy_context
 from pathlib import Path
-from threading import Event, Lock, Thread
 from typing import cast, final
 
-from .mdm.runtime_request import runtime_answer
 from .native_execution import _resident_request
 from .native_guard_store import NativeGuardStoreUnavailable
 from .native_hook_availability import offline_availability, projected_route
@@ -20,9 +17,7 @@ from .native_hook_review_binding import native_hook_review_binding
 from .native_process_stop_scope import native_stdio_lease
 
 _TRANSPORT = offline_availability()["review_refresh"]["transport"]
-_PLANNER = _TRANSPORT["planner"]
 _TIMEOUT_SECONDS = _TRANSPORT["timeout_ms"] / 1000
-_REFRESH_PLAN_SLOT = Lock()
 
 POLICY_SOURCE_FENCE_ERROR = _TRANSPORT["busy"]
 POLICY_UPDATE_PENDING_REASON_CODE = _TRANSPORT["pending"]
@@ -71,62 +66,7 @@ def _fence_request(
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         reply = None
-    result = _bound_fence_result(reply, request_id)
-    decision = result.get("decision") if result is not None else None
-    kind = decision.get("decision") if isinstance(decision, dict) else None
-    required = _PLANNER["required"].get(kind) if isinstance(kind, str) else None
-    if result is not None and (required is None or (isinstance(decision, dict) and required in decision)):
-        return result
-    if (
-        deadline is not None
-        and action in _PLANNER["actions"]
-        and fields.get("failure_code") != POLICY_SOURCE_FENCE_ERROR
-    ):
-        # Limit this read-only planner to one short call. The hook still
-        # needs time to acquire a binding and render under its own deadline.
-        # An earlier resident may omit the mode. Only a Rust plan can supply it.
-        # Fence waits still use the resident, which registers the resulting attempt.
-        fallback = _standalone_refresh(request, deadline)
-        if fallback is not None and fallback.get("schema") == _TRANSPORT["result"]:
-            return _bound_fence_result(fallback, request_id)
-    return None
-
-
-def _standalone_refresh(request: Mapping[str, object], hook_deadline: float) -> dict[str, object] | None:
-    deadline = min(hook_deadline, time.monotonic() + _TIMEOUT_SECONDS)
-    if deadline <= time.monotonic() or not _REFRESH_PLAN_SLOT.acquire(blocking=False):
-        return None
-    finished = Event()
-    answer: dict[str, object] | None = None
-
-    def plan() -> None:
-        nonlocal answer
-        try:
-            answer = runtime_answer(
-                _PLANNER["feature"],
-                _PLANNER["command"],
-                lambda: {**request, "remaining_ms": _remaining_ms(hook_deadline, time.monotonic())},
-                deadline=deadline,
-                output_limit=_PLANNER["limit"],
-                allow_bundled_helper=True,
-            )
-        except (OSError, RuntimeError, TypeError, ValueError):
-            pass
-        finally:
-            _REFRESH_PLAN_SLOT.release()
-            finished.set()
-
-    # The launcher owns process cleanup, which can outlast the planner budget.
-    # Let it finish off the hook thread. A single slot prevents queued launches.
-    context = copy_context()
-    try:
-        Thread(target=context.run, args=(plan,), name="hol-guard-hook-refresh-plan", daemon=True).start()
-    except (OSError, RuntimeError):
-        _REFRESH_PLAN_SLOT.release()
-        return None
-    if not finished.wait(max(0.0, deadline - time.monotonic())) or time.monotonic() > deadline:
-        return None
-    return answer
+    return _bound_fence_result(reply, request_id)
 
 
 def _bound_fence_result(reply: Mapping[str, object] | None, request_id: str) -> dict[str, object] | None:
@@ -138,48 +78,6 @@ def _bound_fence_result(reply: Mapping[str, object] | None, request_id: str) -> 
     return None
 
 
-def _remaining_ms(deadline: float | None, now: float) -> int:
-    return max(0, int((deadline - now) * 1000)) if deadline is not None else 0
-
-
-def native_review_retry_decision(
-    *,
-    guard_home: Path,
-    request_id: str,
-    failure_code: str,
-    event_name: str,
-    elapsed_ms: int,
-    remaining_ms: int,
-    refreshed_once: bool,
-    publisher_enabled: bool,
-    snapshot_present: bool,
-    snapshot_enforcing: bool,
-    generation: object,
-    deadline: float | None,
-) -> dict[str, object] | None:
-    """Ask the resident whether a rejected review may retry or refresh."""
-
-    result = _fence_request(
-        guard_home,
-        action=_TRANSPORT["actions"].get(event_name, _TRANSPORT["default"]),
-        request_id=request_id,
-        deadline=deadline,
-        failure_code=failure_code,
-        event_name=event_name,
-        elapsed_ms=elapsed_ms,
-        remaining_ms=remaining_ms,
-        refreshed_once=refreshed_once,
-        publisher_enabled=publisher_enabled,
-        snapshot_present=snapshot_present,
-        snapshot_enforcing=snapshot_enforcing,
-        generation=generation if type(generation) is int else None,
-    )
-    if result is None:
-        return None
-    decision = result.get("decision")
-    return decision if isinstance(decision, dict) else {"decision": "unavailable"}
-
-
 @final
 class PolicySourceFenceWait:
     """Carry the resident's retry plan through the daemon review callback."""
@@ -188,7 +86,6 @@ class PolicySourceFenceWait:
         self._deadline = deadline
         self._guard_home = guard_home
         self._started: float | None = None
-        self._attempt_deadline = deadline
         self._exhausted = False
         self._request_id = f"policy-fence-wait-{uuid.uuid4().hex}"
 
@@ -211,44 +108,8 @@ class PolicySourceFenceWait:
             return 0
         return math.ceil((time.monotonic() - self._started) * 1000)
 
-    def pause(self, *, poll: Mapping[str, object] | None = None, plan_started: float | None = None) -> bool:
-        self.start()
-        now = time.monotonic() if plan_started is None else plan_started
-        remaining_ms = _remaining_ms(self._deadline, now)
-        if poll is None:
-            result = self._call("wait", elapsed_ms=self.elapsed_ms, remaining_ms=remaining_ms)
-            poll_result = result.get("poll") if result is not None else None
-            poll = poll_result if isinstance(poll_result, Mapping) else None
-        if isinstance(poll, Mapping):
-            plan = cast(dict[str, object], poll)
-            delay_ms = plan.get("sleep_ms")
-            retry_ms = plan.get("retry_by_ms")
-            attempt_ms = plan.get("attempt_budget_ms")
-            if (
-                type(delay_ms) is int
-                and type(retry_ms) is int
-                and type(attempt_ms) is int
-                and 0 < delay_ms <= retry_ms <= attempt_ms <= remaining_ms
-            ):
-                delay = delay_ms / 1000
-                retry_by = now + retry_ms / 1000
-                # Apply the relative plan from the time it was requested. A
-                # late reply or oversleep cannot extend the native budget.
-                if time.monotonic() + delay <= retry_by:
-                    time.sleep(delay)
-                    if time.monotonic() <= retry_by:
-                        self._attempt_deadline = now + attempt_ms / 1000
-                        return True
-        self._exhausted = True
-        return False
-
-    @property
-    def attempt_deadline(self) -> float | None:
-        return self._attempt_deadline
-
-    @property
-    def request_id(self) -> str:
-        return self._request_id
+    def plan(self, action: str, remaining_ms: int, **params: object) -> dict[str, object] | None:
+        return self._call(action, elapsed_ms=self.elapsed_ms, remaining_ms=remaining_ms, **params)
 
     def finish(self) -> None:
         if self._started is not None:

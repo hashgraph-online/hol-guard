@@ -19,6 +19,7 @@ import pytest
 from codex_plugin_scanner.guard import native_contained_wrapper_plan as plan_module
 from codex_plugin_scanner.guard.runtime import contained_test_hook as sink
 from codex_plugin_scanner.guard.runtime.contained_wrapper import anchored_sibling_root
+from tests.restricted_native_clients import workspace_receipt
 
 
 def sibling_home(tmp_path: Path) -> tuple[Path, Path, Path, str]:
@@ -69,7 +70,6 @@ def test_sink_runs_a_sibling_jest_entry_from_the_sibling_after_one_unavailable_a
     home, workspace, sibling, command = sibling_home(tmp_path)
     asks = resident_answering_after_one_miss(monkeypatch, sibling)
     runs: list[Path] = []
-    monkeypatch.setattr(sink, "receipt_matches", lambda receipt: receipt == {"profile": "workspace"})
     monkeypatch.setattr(
         sink, "run_workspace_contained", lambda payload, **kwargs: runs.append(kwargs["workspace"]) or 0
     )
@@ -79,7 +79,7 @@ def test_sink_runs_a_sibling_jest_entry_from_the_sibling_after_one_unavailable_a
             payload,
             workspace=workspace,
             timeout_seconds=20,
-            authorize=lambda _payload: {"profile": "workspace"},
+            authorize=lambda _payload: workspace_receipt(),
             home_dir=home,
         )
         == 0

@@ -6,19 +6,22 @@ from collections.abc import Mapping
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_fail_closed import kept_for_retry
-from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
 from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call
 from codex_plugin_scanner.guard.native_hook_review_pause import (
     NativeHookReviewPauseError,
     NativeHookReviewReuseCompletionError,
-    PausePlan,
-    PausePreview,
     PauseSelection,
-    native_hook_review_claimed_selection,
-    native_hook_review_pause_preview,
+    select_review_pause,
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+from tests.hook_transport_support import bind_scalar
+from tests.native_pause_support import (
+    PausePlan,
+    PausePreview,
+    native_hook_review_claimed_selection,
+    native_hook_review_pause_preview,
+)
 
 
 def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -41,14 +44,22 @@ def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) 
             calls.append("legacy")
 
     def deliver(action: str | None, *, claimed: bool = False, claim: bool = True) -> None:
+        from codex_plugin_scanner.guard.hook_review.hook_fail_closed import PAUSE_DELIVERY
+        from codex_plugin_scanner.guard.native_hook_availability import projected_route
+
+        plan = PAUSE_DELIVERY["admission"]
+        tree = plan["worker"] if action is None else plan["pause"].get(action)
+        family = projected_route(
+            tree, {"harness": "codex", "status": "accepted", "claim": claim, "claimed": claimed}, {}
+        )
+        routes = plan["routes"][family][5] if family in plan["routes"] else ()
         admit_accepted_call(
             Store(),
             harness="codex",
             payload={"tool_call_id": "call-1", "tool_name": "bash"},
             response={"approval_reuse_status": "accepted"},
             pause_action=action,
-            claimed=claimed,
-            claim_saved_approval=claim,
+            routes=tuple(routes),
         )
 
     deliver("reuse", claimed=True)
@@ -77,7 +88,11 @@ def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) 
         ({"action": "queue", "reuse": None, "response": None}, None),
     ],
 )
-def test_expired_retry_selection_is_read_only(reply: dict[str, object], selection: PauseSelection | None) -> None:
+def test_expired_retry_selection_is_read_only(
+    reply: dict[str, object], selection: PauseSelection | None, monkeypatch
+) -> None:
+    bind_scalar(monkeypatch, lambda *_a, **_k: pytest.fail("resident already selected"))
+
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert action == "reuse" and method == "settle_native_review_reuse"
@@ -91,17 +106,22 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
         return select_review_pause(
             Store(),
             harness="codex",
-            facts={
-                "is_command": True,
-                "tool_name": "Bash",
-                "launch_target": "git status",
-                "artifact_id": "codex:bash",
-                "connector_candidate": False,
-                "receipt_only": False,
-                "package_review_reason": None,
+            review_evidence={
+                "policy_binding_valid": True,
+                "binding": "bound-identity",
+                "token": "exact",
+                "once_only_reason": None,
+                "payload_facts": {
+                    "is_command": True,
+                    "tool_name": "Bash",
+                    "launch_target": "git status",
+                    "artifact_id": "codex:bash",
+                    "connector_candidate": False,
+                    "receipt_only": False,
+                    "package_review_reason": None,
+                },
             },
             workspace=None,
-            identity="bound-identity",
             deadline=time.monotonic() - 1,
             claim_saved_approval=True,
             claimed_saved_allow_hash=None,
@@ -111,7 +131,6 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
             verdict={},
             payload={},
             relay_launch=None,
-            settle=lambda *_a, **_k: pytest.fail("resident already selected"),
         )
 
     if selection is None:
@@ -125,7 +144,9 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
 
 
 @pytest.mark.parametrize("saved,receipt_only", [(True, False), (False, True)])
-def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) -> None:
+def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool, monkeypatch) -> None:
+    bind_scalar(monkeypatch, lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"))
+
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert args["spend"] is False and args["peek"] is True
@@ -135,17 +156,22 @@ def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) 
         select_review_pause(
             Store(),
             harness="codex",
-            facts={
-                "is_command": True,
-                "tool_name": "Bash",
-                "launch_target": "git status",
-                "artifact_id": "codex:bash",
-                "connector_candidate": False,
-                "receipt_only": receipt_only,
-                "package_review_reason": None,
+            review_evidence={
+                "policy_binding_valid": True,
+                "binding": "bound-identity",
+                "token": "exact",
+                "once_only_reason": None,
+                "payload_facts": {
+                    "is_command": True,
+                    "tool_name": "Bash",
+                    "launch_target": "git status",
+                    "artifact_id": "codex:bash",
+                    "connector_candidate": False,
+                    "receipt_only": receipt_only,
+                    "package_review_reason": None,
+                },
             },
             workspace=None,
-            identity="bound-identity",
             deadline=time.monotonic() + 5,
             claim_saved_approval=True,
             claimed_saved_allow_hash=None,
@@ -155,12 +181,11 @@ def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) 
             verdict={},
             payload={},
             relay_launch=None,
-            settle=lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"),
         )
 
 
 @pytest.mark.parametrize("older", [False, True])
-def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
+def test_non_spending_selection_keeps_approval_for_the_caller(older: bool, monkeypatch) -> None:
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert action == "reuse" and method == "settle_native_review_reuse"
@@ -176,20 +201,26 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         assert args["spend"] is False and args["peek"] is False
         fallback_calls.append(args)
 
+    bind_scalar(monkeypatch, legacy_settle)
     result = select_review_pause(
         Store(),
         harness="codex",
-        facts={
-            "is_command": True,
-            "tool_name": "Bash",
-            "launch_target": "git status",
-            "artifact_id": "codex:bash",
-            "connector_candidate": False,
-            "receipt_only": False,
-            "package_review_reason": None,
+        review_evidence={
+            "policy_binding_valid": True,
+            "binding": "bound-identity",
+            "token": "exact",
+            "once_only_reason": None,
+            "payload_facts": {
+                "is_command": True,
+                "tool_name": "Bash",
+                "launch_target": "git status",
+                "artifact_id": "codex:bash",
+                "connector_candidate": False,
+                "receipt_only": False,
+                "package_review_reason": None,
+            },
         },
         workspace=None,
-        identity="bound-identity",
         deadline=time.monotonic() + 5,
         claim_saved_approval=False,
         claimed_saved_allow_hash=None,
@@ -199,7 +230,6 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         verdict={},
         payload={},
         relay_launch=None,
-        settle=legacy_settle,
     )
     assert result == PauseSelection("queue")
     assert len(fallback_calls) == int(older)
@@ -355,9 +385,10 @@ def test_claimed_selection_requires_a_native_plan(reply: object, claim: bool) ->
     }
 
     class Store:
-        def settle_claimed_native_review(self, **args: object) -> object:
+        def submit_claimed_review(self, method: str, **args: object) -> object:
+            assert method == "select_claimed_native_review"
             assert args["claim_saved_approval"] is claim
-            assert args["spend_before_ms"] == (123 if claim else None)
+            assert args.get("spend_before_ms") == (123 if claim else None)
             assert args["pause_plan"] == inputs
             assert args["claimed_approval_request_id"] == "approval-1"
             return reply

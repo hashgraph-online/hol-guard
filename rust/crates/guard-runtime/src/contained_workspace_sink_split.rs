@@ -113,7 +113,7 @@ pub(super) fn run_on_host(
         &outside_search_path(&search_path, &roots),
         workspace,
         signals,
-        RUN_TIMEOUT_SECONDS,
+        signals.run_seconds,
     )
 }
 

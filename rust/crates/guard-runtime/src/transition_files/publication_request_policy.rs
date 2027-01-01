@@ -19,7 +19,11 @@ const EXPIRED: Fault = Fault::Transition("authority_repair_request_expired");
 
 // Only a captured request may restore config as well as authority. A preview
 // writes the artifact and an apply must verify it before requesting proof.
-fn repair_route(facts: &Value) -> &'static str {
+pub(crate) const REPAIR_SECONDS: u32 = 60;
+pub(crate) const OWNER_SECONDS: u32 = 5;
+pub(crate) const SURFACES: [Option<&str>; 3] = [None, Some("auto"), Some("hooks")];
+
+pub(crate) fn repair_route(facts: &Value) -> &'static str {
     if facts["$restore"] != true {
         return "authority_repair_restore_flag_required";
     }
@@ -44,8 +48,8 @@ pub(crate) fn repair_transport() -> Value {
         repair_route,
     );
     json!({
-        "seconds": 60,
-        "owner_seconds": 5,
+        "seconds": REPAIR_SECONDS,
+        "owner_seconds": OWNER_SECONDS,
         "publication": {
             "snapshot_bytes": super::inspect::MAX_SNAPSHOT,
             "encoded_bytes": super::inspect::MAX_ENCODED_SNAPSHOT,
@@ -54,7 +58,7 @@ pub(crate) fn repair_transport() -> Value {
             "commit": {"retired": true}
         },
         "route": route,
-        "target": ["harness", ["codex"], ["surface", [null, "auto", "hooks"],
+        "target": ["harness", ["codex"], ["surface", SURFACES,
             "accept", "authority_repair_hooks_only"], "authority_repair_codex_only"],
     })
 }

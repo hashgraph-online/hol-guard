@@ -22,15 +22,14 @@ from ..hook_review.hook_fail_closed import (
     offline_document_delivery,
 )
 from ..hook_review.hook_worker import HookWorker
-from ..hook_review.hook_worker_unavailable import structured_outage_overlay
+from ..hook_review.hook_worker_unavailable import structured_outage_probe
 from ..native_harness_client import canonical_harness as adapter_harness
 from ..native_hook_availability import (
     availability_harness_response,
     canonical_harness,
     canonical_hook_event_name,
-    projected_value,
 )
-from ..native_hook_direct import DIRECT_ANSWER_SECONDS, direct_response, native_hook_direct
+from ..native_hook_direct import DIRECT_ANSWER_SECONDS, native_hook_direct
 from ..native_hook_render import (
     native_cli_hook_emit,
     native_render_cli,
@@ -198,8 +197,7 @@ def try_native_hook_authority(
 
     worker: HookWorker | None = None
     evidence = PostToolEvidenceAttempt()
-    direct: dict[str, object] | None = None
-    rendered: dict[str, object] | None = None
+    rendered: object = None
     direct_uncertain = False
     asked: float | None = None
     started = time.monotonic()
@@ -214,7 +212,7 @@ def try_native_hook_authority(
         asked = time.monotonic()
 
     def ask(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
-        nonlocal direct, rendered, asked, deadline
+        nonlocal rendered, asked, deadline
         if step["delay"]:
             time.sleep(step["delay"])
             if budget is not None:
@@ -234,14 +232,14 @@ def try_native_hook_authority(
             nested=nested,
         )
         now = time.monotonic()
-        rendered = direct_response(direct)
         row = direct or {}
+        rendered = row.get("harness_response")
         return {
             "ok": True,
             "elapsed": now - started,
             "asked": None if asked is None else now - asked,
             "uncertain": direct_uncertain,
-            "rendered": rendered is not None,
+            "rendered": isinstance(rendered, dict),
             "outcome": row.get("outcome"),
             "reason": row.get("reason"),
             "route": row.get("worker_route"),
@@ -268,7 +266,7 @@ def try_native_hook_authority(
             )
             if not isinstance(decision, dict):
                 raise RuntimeError("native_hook_worker_unavailable")
-        if decision.get("render") is True and rendered is not None and direct is not None:
+        if decision.get("render") is True and isinstance(rendered, dict):
             return rendered
         if deadline is not None:
             deadline += decision.get("restore", 0.0)
@@ -300,32 +298,43 @@ def try_native_hook_authority(
             params = {"event_name": event_name}
             if workspace is not None:
                 params["workspace"] = str(workspace)
+            from ..native_hook_edge_envelope import edge_projection
+
+            def hook_binding_is_current() -> bool:
+                return deadline is None or time.monotonic() < deadline
+
+            def render(step: dict[str, Any]) -> dict[str, object]:
+                if step["op"] == "overlay":
+                    return structured_outage_probe(
+                        harness=harness,
+                        event=event_name,
+                        guard_home=guard_home,
+                        workspace=workspace,
+                        deadline=deadline,
+                    )
+                answer = native_render_cli(step["op"], harness, params, guard_home=guard_home, deadline=deadline)
+                return {
+                    "ok": True,
+                    "current": hook_binding_is_current(),
+                    "missing": answer is None,
+                    "document": answer[1] if answer and answer[0] == "document" else None,
+                }
+
+            key = canonical_harness(harness)
             with suppress(OSError, RuntimeError, TypeError, ValueError):
-                outage = native_render_cli(
-                    _CLI_WORKER["failure_render"], harness, params, guard_home=guard_home, deadline=deadline
-                )
-                if (
-                    outage
-                    and outage[0] == "document"
-                    and isinstance(outage[1], dict)
-                    and (deadline is None or time.monotonic() < deadline)
-                ):
-                    return outage[1]
-            legacy = _CLI_WORKER["legacy"].get(event_name, {}).get(canonical_harness(harness))
+                request = {
+                    "harness": key,
+                    "event": event_name,
+                    "guard_home": str(guard_home),
+                    "workspace": params.get("workspace"),
+                }
+                result = edge_projection({"cli_failure": request}, None, deadline, render)
+                if result and hook_binding_is_current():
+                    return result
+            # A stopped driver cannot establish that the destination is clear.
+            legacy = _CLI_WORKER["legacy"].get(event_name, {}).get(key)
             if legacy is not None:
-                overlay = structured_outage_overlay(
-                    harness=harness,
-                    event_name=event_name,
-                    guard_home=guard_home,
-                    workspace=workspace,
-                    deadline=deadline,
-                )
-                index = projected_value(
-                    _CLI_WORKER["legacy_route"],
-                    {},
-                    {"$restricted": bool(overlay), "$current": deadline is None or time.monotonic() < deadline},
-                )
-                return deepcopy(legacy[index])
+                return deepcopy(legacy[1])
         return _unavailable_cli_response(
             harness,
             event_name,
@@ -436,42 +445,26 @@ def route_native_hook(
                 deadline=deadline,
                 event_name=event_name,
             )
-        if not isinstance(response, dict):
-            event_name = event_name or canonical_hook_event_name(
-                payload, guard_home=context.guard_home, deadline=deadline
-            )
-            response = _unavailable_cli_response(
-                args.harness,
-                event_name,
-                _CLI_WORKER["unavailable"],
-                guard_home=context.guard_home,
-                deadline=deadline,
-            )
-        event_name = event_name or canonical_hook_event_name(payload, guard_home=context.guard_home, deadline=deadline)
-        return emit_hook_review(
-            args.harness,
-            response,
-            event_name=event_name,
-            guard_home=context.guard_home,
-            output_stream=output_stream,
-            deadline=deadline,
-        )
     except Exception as error:
         event_name = event_name or canonical_hook_event_name(payload, guard_home=context.guard_home, deadline=deadline)
         _record_native_hook_exception(context.guard_home, harness=args.harness, event_name=event_name)
         _log_worker_exception(error, harness=args.harness)
+        failure = _CLI_WORKER["exception"]
+        response = None
+    else:
+        event_name = event_name or canonical_hook_event_name(payload, guard_home=context.guard_home, deadline=deadline)
+        failure = _CLI_WORKER["unavailable"]
+    if not isinstance(response, dict):
         response = _unavailable_cli_response(
-            args.harness,
-            event_name,
-            _CLI_WORKER["exception"],
-            guard_home=context.guard_home,
-            deadline=deadline,
+            args.harness, event_name, failure, guard_home=context.guard_home, deadline=deadline
         )
-        return emit_hook_review(
-            args.harness,
-            response,
-            event_name=event_name,
-            guard_home=context.guard_home,
-            output_stream=output_stream,
-            deadline=deadline,
-        )
+    # A stream can fail after writing part of a document. Never append a
+    # second verdict to the same invocation.
+    return emit_hook_review(
+        args.harness,
+        response,
+        event_name=event_name,
+        guard_home=context.guard_home,
+        output_stream=output_stream,
+        deadline=deadline,
+    )

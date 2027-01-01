@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
+import { FollowUp, sameTeam } from "./network-follow-up";
 import { useTeamInboxes } from "./network-thread-inboxes";
 import { ReopenTeam, TeamFolder } from "./network-reopen-team";
 import { DeliveryReview, ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
@@ -46,7 +47,10 @@ export default function OverviewConversation({
   const composer = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || !hasApps);
-  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended);
+  const again = connection && !linked ? sameTeam(thread, projects, defaults) : undefined;
+  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended,
+    again && "What would you like to know next?");
+  const [choosing, setChoosing] = useState<string>();
   const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
@@ -92,7 +96,8 @@ export default function OverviewConversation({
     (!attachment || (!!source && (!received(attachment) || canForward)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
-  const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
+  const quick = !paused && thread && choosing !== thread.thread_id && !choices.length && !attachment && !writing && !brief && !loadingNote ? again : undefined;
+  const followUp = thread && !quick && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
     !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
     previous && previous.length > 0 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {
@@ -295,13 +300,11 @@ export default function OverviewConversation({
       {error && (
         <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
-      {hasApps && failed && (
-        <p role="alert">
-          Couldn’t check project access. <button onClick={retry}>Try again</button>
-        </p>
-      )}
+      {hasApps && failed && <p role="alert">Couldn’t check project access. <button onClick={retry}>Try again</button></p>}
       {hasApps && readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
-      {!paused && composing && (!thread?.next || thread.ended) && (
+      {quick && thread && <FollowUp key={thread.thread_id} team={quick} full={occupied + quick.length > 8} onSent={setThread}
+        refresh={() => refresh(v => v + 1)} choose={() => setChoosing(thread.thread_id)} {...{ thread, network, device, draft, busy, setBusy }} />}
+      {!quick && !paused && composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
           {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
@@ -371,15 +374,8 @@ export default function OverviewConversation({
                   Save to Codex’s memory for <bdi className="break-all">{localProject.workspace}</bdi>. Chats
                   with access to this project can read it. The other agents receive it only when you send.
                 </p>
-                <ActionButton
-                  disabled={
-                    !brief.trim() ||
-                    !fitsSharedNote("codex", brief.trim())
-                  }
-                  onClick={() => void attach(localProject, { draft: brief.trim() })}
-                >
-                  Save and preview
-                </ActionButton>
+                <ActionButton disabled={!brief.trim() || !fitsSharedNote("codex", brief.trim())}
+                  onClick={() => void attach(localProject, { draft: brief.trim() })}>Save and preview</ActionButton>
                 <ActionButton
                   variant="quiet"
                   onClick={() => {

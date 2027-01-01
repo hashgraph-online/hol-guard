@@ -2,7 +2,31 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+import hashlib
+import json
+from importlib.resources import files
+from typing import TypedDict, cast
+
+
+class _ScoreContract(TypedDict):
+    versions: dict[str, str]
+    dimensions: list[tuple[str, int]]
+    evidence: dict[str, str]
+    reason_order: list[str]
+    reason_caps: list[str]
+    reason_tail: list[str]
+
+
+def _contract() -> _ScoreContract:
+    resource = files("codex_plugin_scanner").joinpath("guard/contracts/data/scanner/public-score-contract.v1.json")
+    with resource.open("rb") as stream:
+        raw = stream.read(8193).replace(b"\r\n", b"\n")
+    if hashlib.sha256(raw).hexdigest() != "08437a8b8258679005f234e82ad67e3abddca0a74bdfebb0efdb5c5f19c19122":
+        raise ValueError("Public score contract digest mismatch.")
+    return cast(_ScoreContract, json.loads(raw))
+
+
+SCORE_CONTRACT = _contract()
 
 
 class DecisionFacts(TypedDict):
@@ -54,34 +78,25 @@ def project_decision(
     else:
         gate, tier = "pass", "reviewed"
 
-    reasons: list[str] = []
-    if critical:
-        reasons.append("critical_finding")
-    if not policy_pass:
-        reasons.append("policy_failed")
-    if high:
-        reasons.append("high_finding")
-    if facts["incomplete_integrations"]:
-        reasons.append("incomplete_integration")
-    elif facts["analyzer_gaps"]:
-        reasons.append("analyzer_coverage_incomplete")
-    if not facts["checks_complete"]:
-        reasons.append("check_coverage_incomplete")
-    if not has_identity:
-        reasons.append("source_identity_missing")
-    elif not facts["incomplete_integrations"]:
-        reasons.append("source_identity_asserted")
-    if not facts["verify_pass"]:
-        reasons.append("runtime_not_observed" if release else "verification_failed")
-    if runtime_verified:
-        reasons.append("behavior_evidence_verified")
-    if freshness == "stale":
-        reasons.append("evidence_stale")
-    elif freshness == "unknown":
-        reasons.append("evidence_freshness_unknown")
+    conditions = (
+        critical,
+        not policy_pass,
+        high,
+        facts["incomplete_integrations"],
+        not facts["incomplete_integrations"] and facts["analyzer_gaps"],
+        not facts["checks_complete"],
+        not has_identity,
+        has_identity and not facts["incomplete_integrations"],
+        not facts["verify_pass"] and release,
+        not facts["verify_pass"] and not release,
+        runtime_verified,
+        freshness == "stale",
+        freshness == "unknown",
+    )
+    reasons = [reason for reason, enabled in zip(SCORE_CONTRACT["reason_order"], conditions, strict=True) if enabled]
     reasons.extend(score_reasons)
     if facts["repository_policy"]:
-        reasons.append("repository_policy_applied")
+        reasons.append(SCORE_CONTRACT["reason_tail"][0])
     if not reasons:
-        reasons.append("static_checks_complete")
+        reasons.append(SCORE_CONTRACT["reason_tail"][1])
     return {"safetyGate": gate, "confidence": confidence, "freshness": freshness, "tier": tier, "reasonCodes": reasons}

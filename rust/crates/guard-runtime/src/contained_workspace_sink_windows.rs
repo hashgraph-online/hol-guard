@@ -49,14 +49,18 @@ const NOT_AUTHORIZED_AGAIN: &str = "Guard could not re-authorize this workspace 
 mod process {
     use super::{AtomicBool, Ordering};
 
-    #[derive(Default)]
     pub(super) struct Signals {
         launched: AtomicBool,
+        /// How long the list may run.
+        pub(super) run_seconds: u64,
     }
 
     impl Signals {
         pub(super) fn install() -> Self {
-            Self::default()
+            Self {
+                launched: AtomicBool::new(false),
+                run_seconds: super::RUN_TIMEOUT_SECONDS,
+            }
         }
 
         pub(super) fn launching(&self) {
@@ -76,9 +80,14 @@ mod process {
 
 fn sink(
     arguments: &Arguments,
+    cli: bool,
     signals: &process::Signals,
     seen: &mut failure_record::Seen,
 ) -> Outcome<i32> {
+    if cli {
+        // Only the macOS and Linux CLI attaches the channel that flag names.
+        return Err(Failure::unauthorized_at("cli_publisher_unavailable"));
+    }
     let workspace = std::fs::canonicalize(&arguments.workspace)
         .ok()
         .filter(|path| path.is_dir())
@@ -143,7 +152,7 @@ fn boxed(
         "home": path_text(&arguments.home)?,
         "guard_home": path_text(&arguments.guard_home)?,
         "harness": arguments.harness,
-        "timeout_seconds": RUN_TIMEOUT_SECONDS,
+        "timeout_seconds": signals.run_seconds,
         "search_path": crate::windows_box::search_path(),
         "boxed": whole,
     });

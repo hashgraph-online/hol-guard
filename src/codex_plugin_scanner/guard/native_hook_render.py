@@ -11,9 +11,8 @@ returns ``None``; nothing is ever rendered in Python.
 from __future__ import annotations
 
 import json
-import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
@@ -48,7 +47,6 @@ _DAEMON_REPLY_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _EXACT_COMMAND_BLOCK_MAX_REQUEST_BYTES = 6 * 1024 * 1024 - 64 * 1024
 _CLI_HOOK_EMIT_MAX_REQUEST_BYTES = _TRANSPORT["limits"]["cli_hook_emit"]
 _CURSOR_ROUTE_MAX_REQUEST_BYTES = _TRANSPORT["limits"]["cursor_shell_route"]
-_LOGGER = logging.getLogger(__name__)
 availability_harness_response = _native_hook_availability.availability_harness_response
 canonical_hook_event_name = _native_hook_availability.canonical_hook_event_name
 native_render_fail_closed_response = _native_hook_availability.native_render_fail_closed_response
@@ -86,14 +84,6 @@ def _render_payload(
     return _payload(response, wire, home)
 
 
-def _render(
-    request: dict[str, object], guard_home: Path | None, deadline: float | None = None
-) -> dict[str, object] | None:
-    payload = _render_payload(request, guard_home, deadline)
-    rendered = payload.get("response") if payload is not None else None
-    return dict(rendered) if isinstance(rendered, dict) else None
-
-
 def native_hook_availability(
     payload: Mapping[str, object], *, guard_home: Path | None = None, deadline: float | None = None
 ) -> dict[str, object] | None:
@@ -109,52 +99,15 @@ def native_hook_availability(
 
 
 def native_unavailable_event_response(
-    payload: Mapping[str, object],
+    kind: str,
     harness: str,
     *,
-    guard_home: Path | None = None,
+    guard_home: Path,
     deadline: float | None = None,
-    record_post_tool_activity: bool = False,
-    record_pre_tool_activity: bool = False,
-    include_structured_outage: bool = False,
-    workspace: Path | None = None,
-    reason_code: str | None = None,
-    reason: str | None = None,
-    prompt_reason: str | None = None,
-    failure_code: str | None = None,
-    watch_continue: bool = False,
+    **params: object,
 ) -> dict[str, object] | None:
-    """Ask Rust for the canonical event and its outage response.
-
-    The resident owns event aliases, permission passthrough and post-tool
-    evidence admission. Python only decodes this transport envelope.
-    """
-
-    params = _native_hook_availability.outage_request(
-        payload,
-        record_post_tool_activity or record_pre_tool_activity,
-        watch_continue,
-        reason_code=reason_code,
-        reason=reason,
-        prompt_reason=prompt_reason,
-        failure_code=failure_code,
-    )
-    params["record_post_tool_activity"] = record_post_tool_activity
-    if record_pre_tool_activity:
-        params["record_pre_tool_activity"] = True
-    if include_structured_outage:
-        params["include_structured_outage"] = True
-        if workspace is not None and workspace.is_absolute():
-            params["workspace"] = str(workspace)
-    # A foreign pre-upgrade resident rejects the new kind before recording.
-    # The installed standalone renderer can then apply the same failure code.
-    rendered = native_render_cli(
-        _TRANSPORT["unavailable"][int(failure_code is not None)],
-        harness,
-        params,
-        guard_home=guard_home,
-        deadline=deadline,
-    )
+    """Forward the resident frame selected by the native outage driver."""
+    rendered = native_render_cli(kind, harness, params, guard_home=guard_home, deadline=deadline)
     # The Rust reply route distinguishes a missing stamp from a malformed one.
     # Keep event identity even when the renderer omitted the response.
     return rendered[1] if rendered is not None and rendered[0] == "document" else None
@@ -298,93 +251,6 @@ def native_cli_hook_emit(
     return rendered[1] if rendered is not None else None
 
 
-def native_cursor_shell_route(
-    payload: Mapping[str, object],
-    *,
-    home_dir: Path,
-    guard_home: Path,
-    workspace: Path | None,
-    binding: Callable[[], Mapping[str, object] | None],
-    deadline: float | None,
-) -> dict[str, object] | None:
-    """Pass the hook and any requested workspace or launcher facts to Rust."""
-    from .native_caller import contained_sink_command_prefix
-    from .native_hook_edge import _capture_deadline
-
-    params: dict[str, object] = {
-        "op": "answer",
-        "payload": dict(payload),
-        "workspace": str(workspace) if workspace is not None else None,
-        "home_dir": str(home_dir),
-        "guard_home": str(guard_home),
-        "native_sink": True,
-    }
-
-    def query(until: float | None) -> dict[str, object] | None:
-        try:
-            rendered = native_render_cli("cursor_shell_route", "cursor", params, guard_home=guard_home, deadline=until)
-        except Exception:
-            _LOGGER.warning("Cursor shell route unavailable", exc_info=True)
-            return None
-        return rendered[1] if rendered is not None else None
-
-    document = query(deadline)
-    if document is None:
-        return None
-    value = document.get("value")
-    needed = document.get("needs")
-    try:
-        if needed == "probe_binding":
-            snapshot = binding()
-            if snapshot is not None:
-                deadline, budget = _capture_deadline(deadline)
-                params["snapshot"] = {
-                    key: snapshot.get(key) for key in ("generation", "policy_digest", "runtime_identity")
-                }
-                params["harness_postures"] = snapshot.get("harness_postures")
-                params["probe_budget_ms"] = budget
-        if (needed == "sink_command" or "snapshot" in params) and (deadline is None or time.monotonic() < deadline):
-            params["sink_command"] = list(contained_sink_command_prefix(deadline=deadline))
-            answered = query(deadline)
-            if answered is not None and isinstance(answered.get("value"), dict):
-                value = answered["value"]
-    except Exception:
-        _LOGGER.warning("Cursor shell route inputs unavailable", exc_info=True)
-    return dict(value) if isinstance(value, dict) else None
-
-
-def native_render_recording_only_pre_tool(
-    harness: str, *, reason_code: str, reason: str, guard_home: Path | None = None, deadline: float | None = None
-) -> dict[str, object] | None:
-    """Render a Watch-posture PreToolUse that continues instead of pausing."""
-
-    return _render(
-        {"kind": "recording_only_pre_tool", "harness": harness, "reason_code": reason_code, "reason": reason},
-        guard_home,
-        deadline,
-    )
-
-
-def native_render_fail_closed_verdict(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    approval_url: str | None = None,
-    guard_home: Path | None = None,
-    deadline: float | None = None,
-) -> dict[str, object] | None:
-    """Render the fixed deny for a verdict whose native response was missed."""
-
-    params: dict[str, object] = {"verdict": dict(verdict)}
-    if approval_url:
-        params["approval_url"] = approval_url
-    kind = _TRANSPORT["verdict"][int(bool(approval_url))]
-    rendered = native_render_cli(kind, harness, params, guard_home=guard_home, deadline=deadline)
-    if rendered is None or rendered[0] != "document":
-        return None
-    return rendered[1]
-
-
 __all__ = [
     "HOOK_RENDER_FEATURE",
     "NativeExactCommandBlockResult",
@@ -395,6 +261,4 @@ __all__ = [
     "native_posture_granted",
     "native_render_cli",
     "native_render_fail_closed_response",
-    "native_render_fail_closed_verdict",
-    "native_render_recording_only_pre_tool",
 ]

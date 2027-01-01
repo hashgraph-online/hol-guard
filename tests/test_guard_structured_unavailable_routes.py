@@ -112,6 +112,9 @@ def test_unavailable_event_renders_read_only_and_hands_off_activity_once(
 
     monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", render)
     bind_standalone(monkeypatch, lambda *_a, **_k: native)
+    monkeypatch.setattr(
+        hook_worker_unavailable, "native_render_cli", lambda *a, **k: ("document", {}, "absent_config_checked")
+    )
     payload: dict[str, object] = {"hook_event_name": "post_toolcall"}
     result = hook_worker_unavailable.unavailable_event_response(
         Mock(spec=hook_worker.HookWorker, wraps=StubWorker()),
@@ -196,6 +199,9 @@ def test_earlier_resident_uses_packaged_activity_without_replacing_its_response(
         pytest.fail("a settled resident answer must not trigger another render")
 
     bind_standalone(monkeypatch, bundled)
+    monkeypatch.setattr(
+        hook_worker_unavailable, "native_render_cli", lambda *a, **k: ("document", {}, "absent_config_checked")
+    )
     payload: dict[str, object] = {"event": event}
     response = hook_worker_unavailable.unavailable_event_response(
         Mock(spec=hook_worker.HookWorker, wraps=Worker()),

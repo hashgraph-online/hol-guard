@@ -40,6 +40,20 @@ const UNAVAILABLE: [&str; 4] = [
 
 const DIRECT_ANSWER_MS: u64 = 2500;
 
+/// The scheduling channel carries only the projected receipt. A missing or
+/// unavailable decision cannot stand in for a fresh allow.
+pub(crate) fn callback_route(reply: &Value) -> Result<&'static str, String> {
+    let receipt = reply["receipt"].as_object().ok_or(REFUSED)?;
+    if receipt
+        .get("reason_code")
+        .and_then(Value::as_str)
+        .is_some_and(|code| UNAVAILABLE.contains(&code))
+    {
+        return Ok("other");
+    }
+    Ok(guard_command::contained_expectation::route(receipt))
+}
+
 fn retry_outage(within: bool, unavailable: bool) -> bool {
     within && unavailable
 }
@@ -65,10 +79,27 @@ pub(crate) fn receipt_retry(
     retry_outage(elapsed <= RETRY_WITHIN, unavailable)
 }
 
+fn callback_window() -> Duration {
+    RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0]
+}
+
+pub(crate) fn callback_retry(facts: &Value) -> bool {
+    let Some(elapsed) = facts["elapsed"].as_f64() else {
+        return false;
+    };
+    let unavailable = facts["reason_code"]
+        .as_str()
+        .is_some_and(|code| UNAVAILABLE.contains(&code));
+    retry_outage(
+        (0.0..=callback_window().as_secs_f64()).contains(&elapsed),
+        unavailable,
+    )
+}
+
 // The callback waits longer for the direct lane than the native sink.
 // Project the explicit-outage rule for hosts without a live verifier.
 fn callback_schedule() -> Value {
-    let within = RETRY_WITHIN + Duration::from_millis(DIRECT_ANSWER_MS) - RETRIES[0];
+    let within = callback_window();
     let route = |in_time| {
         let yes = retry_outage(in_time, true);
         let no = retry_outage(in_time, false);
@@ -191,7 +222,7 @@ pub(crate) fn claim(
     sha256: &str,
     launch_directory: &Path,
 ) -> Option<(Map<String, Value>, Option<Vec<String>>)> {
-    if !names_a_snapshot(path, sha256) || !launch_directory.is_dir() {
+    if !valid_request_path(path, sha256) || !launch_directory.is_dir() {
         return None;
     }
     crate::codex_hook_bridge::contain::windows::with_snapshot(path, true, |raw| {
@@ -215,9 +246,9 @@ pub(crate) fn other_sink(named: &Value) -> Option<Vec<String>> {
 }
 
 /// Whether the command names a snapshot as its writer does.
-fn names_a_snapshot(path: &Path, sha256: &str) -> bool {
-    sha256.len() == 64
-        && sha256
+pub(crate) fn valid_request_path(path: &Path, digest: &str) -> bool {
+    digest.len() == 64
+        && digest
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
         && path.is_absolute()
@@ -231,7 +262,7 @@ fn names_a_snapshot(path: &Path, sha256: &str) -> bool {
 
 fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
     let input = Input::deserialize(input).ok()?;
-    if !names_a_snapshot(&input.path, &input.sha256) {
+    if !valid_request_path(&input.path, &input.sha256) {
         return None;
     }
     if let Some(cwd) = launch_directory {

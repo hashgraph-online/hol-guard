@@ -8,18 +8,18 @@ import json
 import logging
 import tempfile
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from codex_plugin_scanner.guard.cli import commands_hook, commands_hook_native_authority
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import render_pre_tool_review
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_evidence_parts
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+from codex_plugin_scanner.guard.native_resident_decision import resident_document
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
+from tests.hook_transport_support import inspect_edge
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
 from tests.native_review_evidence_support import with_review_evidence
 from tests.python_oracles.native_pre_tool_render import render_pre_tool
@@ -64,10 +64,15 @@ def test_generic_review_result_renders_grok_review_decision_with_approval(native
     edge = _edge("grok", "PreToolUse")
     result = edge["result"]
     assert isinstance(result, dict)
-    rendered = render_pre_tool_review(
-        "grok",
-        result,
-        approval={"request_id": "req-1", "approval_url": "http://127.0.0.1/pending/req-1"},
+    rendered = resident_document(
+        offline_availability()["resident_transport"]["decision"],
+        "paused_review",
+        {
+            "harness": "grok",
+            "verdict": result,
+            "approval": {"request_id": "req-1", "approval_url": "http://127.0.0.1/pending/req-1"},
+            "guard_home": str(native_approval_reuse_runtime),
+        },
         guard_home=native_approval_reuse_runtime,
     )
     assert rendered["decision"] == "deny"
@@ -94,7 +99,7 @@ def test_generic_warning_result_is_allow_with_warning_and_renders_mechanically()
         }
     )
     _sync_receipt(edge)
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
     rendered = render_pre_tool("codex", result)
     assert rendered["continue"] is True
     assert rendered["policy_action"] == "warn"
@@ -168,16 +173,9 @@ def test_native_review_queues_approval_without_escaping_to_cli(
     )
 
     # The approval wait is offered only for a review the agent's retry can match.
-    def evidence(review_evidence: Any) -> tuple[bool, str | None, str | None, str | None]:
-        parts = review_evidence_parts(review_evidence)
-        assert parts is not None
-        valid, _binding, token, reason = parts
-        return valid, f"native-review-v4:{'ab' * 32}:ask:review:review:r", token, reason
+    from tests.hook_transport_support import bind_review_evidence
 
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.review_evidence_parts",
-        evidence,
-    )
+    bind_review_evidence(monkeypatch, binding=f"native-review-v4:{'ab' * 32}:ask:review:review:r")
     worker = HookWorker(store=store)
     response = worker.review_http_payload(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"url": "https://example.test"}},
@@ -329,7 +327,7 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
 
     monkeypatch.setattr(commands_hook_native_authority, "native_render_cli", lambda *args, **kwargs: probe(**kwargs))
     monkeypatch.setattr(
-        commands_hook_native_authority, "structured_outage_overlay", lambda **kw: pytest.fail("unexpected probe")
+        commands_hook_native_authority, "structured_outage_probe", lambda **kw: pytest.fail("unexpected probe")
     )
     monkeypatch.setattr(commands_hook_native_authority, "HookWorker", BrokenWorker)
     monkeypatch.setattr(commands_hook_native_authority, "native_hook_direct", lambda **_kwargs: None)
@@ -343,7 +341,7 @@ def test_supported_cli_pretool_worker_exception_is_fail_safe(
         workspace=tmp_path / "workspace",
         store=GuardStore(tmp_path / "guard-home"),
     )
-    assert deadlines == [0.0]
+    assert deadlines == []  # An expired driver must not launch another renderer.
     assert isinstance(response, dict)
     assert response["reason_code"] == "native_hook_worker_exception"
     assert response["policy_action"] == "block"

@@ -7,13 +7,12 @@ import time
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from .native_approval_errors import resident_refusal_code
-from .native_execution import _matches_variant
 from .native_hook_availability import offline_availability
 from .native_hook_edge_envelope import _encode_hook_envelope as _encode_hook_envelope
-from .native_hook_edge_envelope import edge_projection, encode_frame_payload
+from .native_hook_edge_envelope import edge_projection, encode_payload, join_frame
 from .native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
 from .native_resident_client import (
     native_resident_client_failure_code,
@@ -29,7 +28,6 @@ from .native_stdio import NestedExchange
 from .resident_evidence_edge import PostToolEvidenceAttempt
 
 _EDGE = offline_availability()["resident_transport"]["edge"]
-_FACTS = offline_availability()["payload_facts"]
 _PROBE = _EDGE["probe"]
 
 
@@ -38,38 +36,6 @@ def _capture_deadline(deadline: float | None) -> tuple[float, int]:
     effective_deadline = deadline if deadline is not None else now + _EDGE["default_ms"] / 1000
     budget_ms = max(1, min(_EDGE["max_ms"], int((effective_deadline - now) * 1_000)))
     return effective_deadline, budget_ms
-
-
-def _native_error_code(payload: object) -> str | None:
-    """Accept only the resident's finite error envelope for local diagnostics."""
-    return resident_refusal_code(payload)
-
-
-def review_evidence_parts(
-    evidence: Mapping[str, object] | None,
-) -> tuple[bool, str | None, str | None, str | None] | None:
-    """Decode the policy binding, retry binding and identity checked by the edge."""
-
-    if evidence is None or not any(
-        _matches_variant(evidence, fields, optional={"payload_facts": _FACTS["review"]})
-        for fields in _FACTS["evidence"]
-    ):
-        return None
-    return cast(
-        tuple[bool, str | None, str | None, str | None],
-        (evidence["policy_binding_valid"], evidence["binding"], evidence["token"], evidence["once_only_reason"]),
-    )
-
-
-def _decode_edge(
-    payload: object, *, worker_handoff: bool = False, queue_delivery: bool = False
-) -> dict[str, Any] | None:
-    if not isinstance(payload, dict):
-        return None
-    options = {"worker_handoff": worker_handoff, "queue_delivery": queue_delivery}
-    admitted = {"event": payload.get("event_name"), "options": options}
-    check = {"edge": payload, "admitted": admitted, "harness": payload.get("harness")}
-    return payload if edge_projection({"inspect": check}, None, None).get("accepted") is True else None
 
 
 def review_raw_hook_native(
@@ -132,17 +98,21 @@ def review_raw_hook_native(
         "structured_output_config": structured_output_config,
     }
     executable = status.identity.path
+    raw: bytes | None = None
     sent = tracked = False
     response_payload: Any = None
     refusal: str | None = None
 
     def perform(step: dict[str, Any]) -> dict[str, object] | None:
-        nonlocal sent, tracked, response_payload, refusal
+        nonlocal raw, sent, tracked, response_payload, refusal
         if sent or time.monotonic() >= deadline_monotonic:
             return None
         if step["op"] == "capture":
             from .native_caller import contained_sink_command_prefix
 
+            raw = encode_payload(payload)
+            if raw is None:
+                return None
             sink = None
             if step["sink"]:
                 with suppress(RuntimeError, OSError):
@@ -154,14 +124,13 @@ def review_raw_hook_native(
                 "ok": True,
                 "context": context if step["context"] else None,
                 "sink": sink,
+                "payload_bytes": len(raw),
                 "rules": local_cli_rules if step["rules"] else None,
                 "budget": _capture_deadline(deadline_monotonic)[1],
             }
         if step["op"] != "transmit":
             return None
-        raw = dict(payload)
-        raw.pop(HOOK_EXECUTION_ENVIRONMENT_KEY, None)
-        encoded = encode_frame_payload(step["frame"], raw)
+        encoded = join_frame(step["frame"], raw)
         if encoded is None or time.monotonic() >= deadline_monotonic:
             return None
         tracked = step["track"] is True

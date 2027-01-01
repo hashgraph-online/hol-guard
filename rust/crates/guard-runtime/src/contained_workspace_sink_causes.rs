@@ -4,7 +4,8 @@
 //! text from the call.
 
 /// Every site `Failure::unauthorized_at` names, with a sentence that says what to do.
-pub(super) const SITES: [(&str, &str); 20] = [
+pub(super) const SITES: [(&str, &str); 21] = [
+    ("cli_publisher_unavailable", "Guard could not start the command review. Check that Guard is running and try again."),
     ("workspace_not_a_folder", "The workspace folder could not be opened; start the agent from the project folder."),
     ("first_authorize", "Guard could not obtain a live decision. Check the review status before retrying."),
     ("path_not_text", "A path in the command is not readable text; use a plain path."),

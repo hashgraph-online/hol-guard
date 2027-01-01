@@ -35,9 +35,16 @@ from codex_plugin_scanner.guard.runtime import contained_test_hook
 expected = Path(sys.argv.pop(1)).resolve(strict=True)
 original = native_runtime._run_native_process
 seen = []
+status = native_runtime.native_runtime_status()
+native_sink = sys.platform in {"darwin", "linux"} and "contained-cli-sink-v1" in status.capabilities.features
+def audit(event, args):
+    if event == "subprocess.Popen" and args[1][1:2] == ["contained-workspace-sink"]:
+        assert native_sink and Path(args[0]).resolve(strict=True) == expected
+        seen.append(expected)
+sys.addaudithook(audit)
 def observe(path, args, **options):
     if args == ("contained-consume-request", "--stdin"):
-        assert Path(path).resolve(strict=True) == expected
+        assert not native_sink and Path(path).resolve(strict=True) == expected
         seen.append(expected)
     return original(path, args, **options)
 def unexpected(*args, **kwargs):
@@ -94,8 +101,18 @@ def test_installed_contained_launch_scope_mismatch(tmp_path: Path, monkeypatch: 
         request.write_bytes(raw)
         request.chmod(0o600)
         args = [
-            "--harness", "omp", "--guard-home", str(guard), "--workspace", str(workspace),
-            "--request-file", str(request), "--request-sha256", digest, "--home", str(home),
+            "--harness",
+            "omp",
+            "--guard-home",
+            str(guard),
+            "--workspace",
+            str(workspace),
+            "--request-file",
+            str(request),
+            "--request-sha256",
+            digest,
+            "--home",
+            str(home),
         ]
         result = subprocess.run(
             [sys.executable, "-I", "-c", _CLI_SCOPE_CHECK, str(helper_path), "guard", "execute-contained-test", *args],

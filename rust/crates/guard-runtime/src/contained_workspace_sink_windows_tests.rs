@@ -113,14 +113,14 @@ fn a_call_without_its_own_request_runs_nothing() {
     let arguments = Arguments::parse(&arguments).unwrap();
     let signals = process::Signals::install();
     // This process did not start in that folder.
-    let failure = sink(&arguments, &signals, &mut Default::default()).unwrap_err();
+    let failure = sink(&arguments, false, &signals, &mut Default::default()).unwrap_err();
     assert_eq!(failure.site, Some("request_digest_or_workspace"));
     // In its own folder the request itself is missing.
     let arguments = Arguments {
         workspace: std::env::current_dir().unwrap(),
         ..arguments
     };
-    let failure = sink(&arguments, &signals, &mut Default::default()).unwrap_err();
+    let failure = sink(&arguments, false, &signals, &mut Default::default()).unwrap_err();
     assert_eq!(failure.site, Some("request_unreadable"));
     assert!(!signals.launched());
 }
