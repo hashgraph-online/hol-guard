@@ -192,6 +192,8 @@ class HookWorkerNativeMixin:
             }
             if edge is None:
                 return reply
+            if direct_answer and edge.get("outcome") == "defer":
+                return {**reply, "answered": False}
             accepted_edge = edge
             if post_tool_evidence is not None:
                 post_tool_evidence.observe_edge(direct_answer, edge.get("activity_recorded") is True)

@@ -131,8 +131,8 @@ def read_workspace_binding(
     for name in BINDING_READERS[mode]:
         if name == "acked_snapshot_binding_for_store":
             return owner.acked_snapshot_binding_for_store(worker.store)
-        read = getattr(publisher, name, None)
-        if not callable(read):
+        query_binding = getattr(publisher, name, None)
+        if not callable(query_binding):
             continue
         if name == "current_covered_workspace_binding":
             options = dict(BINDING_OPTIONS[mode])
@@ -140,11 +140,11 @@ def read_workspace_binding(
                 options["include_proof"] = True
             if deadline is not None:
                 options["probe_deadline"] = deadline
-            binding = read(workspace, **options)
+            binding = query_binding(workspace, **options)
         elif name == "current_workspace_readiness_binding":
-            binding = read(workspace)
+            binding = query_binding(workspace)
         else:
-            binding = read()
+            binding = query_binding()
         if isinstance(binding, dict):
             return binding
     return None
@@ -277,8 +277,8 @@ class _Publisher:
         elif op == "start":
             owner.start()
         elif op == "coverage":
-            read = getattr(owner, "workspace_admissible_without_overlay", None)
-            return {"value": bool(callable(read) and read(self.workspace, deadline=self.deadline))}
+            admissible = getattr(owner, "workspace_admissible_without_overlay", None)
+            return {"value": bool(callable(admissible) and admissible(self.workspace, deadline=self.deadline))}
         elif op == "nudge":
             nudge = getattr(owner, "nudge_retry", None)
             if callable(nudge):

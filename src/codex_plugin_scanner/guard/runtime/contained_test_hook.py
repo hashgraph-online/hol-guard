@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import time
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
@@ -11,7 +10,13 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict
 
-from . import restricted_git, restricted_node_test, restricted_node_tool, restricted_vitest
+from . import (
+    restricted_git,
+    restricted_node_test,
+    restricted_node_tool,
+    restricted_vitest,
+    restricted_workspace_windows,
+)
 from .contained_authority import settled_authority
 from .contained_command_prefix import (
     _assignments_applied,
@@ -186,7 +191,7 @@ def run_authorized_contained_test(
         return result
 
     windows = (
-        sys.platform == "win32"
+        restricted_workspace_windows.platform == "win32"
         and runs_from_workspace(tool_input, workspace)
         and runs_from_workspace({"cwd": str(cwd)}, workspace)
     )

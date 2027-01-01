@@ -202,7 +202,10 @@ fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     let Reply::Answered(stdout, code) = reply_to(&client, &raw, successor, &inputs);
     if frozen && !crate::cursor_hook_bridge_response::frozen_answer(&stdout, code, client.deadline)
     {
-        return unavailable(event);
+        let payload_event = super::hook_object(&raw)
+            .ok()
+            .and_then(|(payload, _)| super::cursor_client_event(&payload));
+        return unavailable(&super::closed_event(&client, payload_event));
     }
     write_stdout(&stdout);
     code

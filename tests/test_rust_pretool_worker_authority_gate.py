@@ -39,8 +39,8 @@ def test_current_worker_reaches_native_authority_through_review_helper() -> None
         ),
         (
             "hook_worker_native_review.py",
-            "return _review_native_edge_once(",
-            "return unavailable_review(",
+            "_review_native_edge_once(worker,",
+            "unavailable_review(worker,",
             "module.review_native_edge does not invoke _review_native_edge_once",
         ),
         (
@@ -79,7 +79,7 @@ def test_missing_native_authority_link_fails_closed(
     path = worker_checkout / WORKER_DIR / filename
     source = path.read_text(encoding="utf-8")
     assert call in source
-    path.write_text(source.replace(call, replacement, 1), encoding="utf-8")
+    path.write_text(source.replace(call, replacement), encoding="utf-8")
     assert expected in GATE["_worker_failures"](worker_checkout)
 
 

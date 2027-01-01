@@ -59,6 +59,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
     review = hook_native_review_approval
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
     monkeypatch.setattr(pause_transport, "time", clock)
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     lookups: list[dict[str, object]] = []
     expired = case.startswith("expired_")
     saved = case == "saved_deny" or case.startswith("expired_saved")
@@ -164,6 +165,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
 ) -> None:
     review = hook_native_review_approval
     monkeypatch.setattr(pause_transport, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0))
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
         monkeypatch.setattr(pause_transport, "GUARD_STORE_MAX_REQUEST_BYTES", 1)
     calls: list[tuple[str, dict[str, object]]] = []
@@ -260,6 +262,7 @@ def test_oversized_completion_cannot_start_a_scalar_spend_after_expiry(tmp_path:
 
     clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
     monkeypatch.setattr(pause_transport, "time", clock)
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     monkeypatch.setattr(pause_transport, "_request_bytes", size)
     review = hook_native_review_approval
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)

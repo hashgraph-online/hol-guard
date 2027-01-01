@@ -228,6 +228,8 @@ def run_codex_authority_repair(
         requested = getattr(args, "authority_deadline_epoch", None)
         if isinstance(requested, float) and not math.isfinite(requested):
             requested = "invalid"
+        if isinstance(requested, (int, float)) and epoch < requested < epoch + policy["seconds"]:
+            deadline = started + (requested - epoch)
         with ExitStack() as scope:
             result = session(
                 "repair-control",

@@ -558,7 +558,10 @@ def _execute_steps(
     from ..native_hook_direct import _DRIVER
     from ..native_stdio import driver_exchange
 
+    completed: int | None = None
+
     def perform(request: dict[str, object]) -> dict[str, object]:
+        nonlocal completed
         index = request.get("index")
         if type(index) is not int or not 0 <= index < len(steps):
             raise _reject("Invalid workspace sandbox plan.")
@@ -586,6 +589,8 @@ def _execute_steps(
             )
         else:
             raise _reject("Invalid workspace sandbox plan.")
+        if index == len(steps) - 1 and kind in ("run", "read", "host", "remove", "print"):
+            completed = status
         return {"ok": True, "status": status}
 
     schedule = [{key: step.get(key) for key in ("link", "kind", "status", "directory", "announce")} for step in steps]
@@ -597,5 +602,7 @@ def _execute_steps(
         propagate=True,
     )
     if reply is None or type(reply.get("status")) is not int:
+        if completed is not None:
+            return completed
         raise _reject("Guard could not confirm the workspace command list result. Check the workspace before retrying.")
     return reply["status"]

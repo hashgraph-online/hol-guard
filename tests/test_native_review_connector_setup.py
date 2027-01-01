@@ -121,7 +121,7 @@ def _pause(
             "policy_binding_valid": True,
             "binding": binding,
             "token": token,
-            "once_only_reason": None,
+            "once_only_reason": "unproven_launch" if token is None else None,
             "payload_facts": {
                 "is_command": True,
                 "tool_name": "Bash",

@@ -93,7 +93,7 @@ def test_lost_driver_reply_does_not_restart_publication(tmp_path: Path, monkeypa
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=tmp_path / "hol-guard-runtime"),
-        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
+        capabilities=SimpleNamespace(features=(readiness._PUBLISHER["feature"],)),
     )
     monkeypatch.setattr(readiness, "_exchange_observations", Mock(return_value="unavailable"))
     observation = Mock(side_effect=AssertionError("unexpected compatibility publication"))
@@ -120,7 +120,7 @@ def test_v1_readiness_uses_the_native_driver_without_replaying_publication(
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=runtime),
-        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
+        capabilities=SimpleNamespace(features=(readiness._PUBLISHER["feature"],)),
     )
     now = time.monotonic()
     deadline = now + 1
@@ -185,7 +185,7 @@ def test_timed_hook_uses_verified_driver_for_existing_publisher(tmp_path: Path, 
         available=True,
         compatible=True,
         identity=SimpleNamespace(path=runtime),
-        capabilities=SimpleNamespace(features=(readiness.WORKSPACE_STEPS["driver"]["feature"],)),
+        capabilities=SimpleNamespace(features=(readiness._PUBLISHER["feature"],)),
     )
     binding = {"generation": 42}
     read_binding = Mock(side_effect=[None, None, binding])

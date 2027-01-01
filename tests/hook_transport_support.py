@@ -59,7 +59,8 @@ def review_evidence_parts(evidence) -> tuple[bool, str | None, str | None, str |
     from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
 
     result = edge_projection({"inspect": {"review_evidence": evidence}}, None, None)
-    if result.get("valid_evidence") is not True:
+    assert isinstance(result.get("valid_evidence"), bool), "missing native evidence verdict"
+    if not result["valid_evidence"]:
         return None
     return evidence["policy_binding_valid"], evidence["binding"], evidence["token"], evidence["once_only_reason"]
 

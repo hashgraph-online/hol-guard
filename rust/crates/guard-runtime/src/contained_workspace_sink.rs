@@ -264,13 +264,15 @@ impl Arguments {
 }
 
 /// The CLI connects a private socket to stdin. After the exclusive claim
-/// request a publisher only for a cold start. The reply grants no authority.
-fn ensure_publisher(home: &Path) -> Outcome<()> {
+/// request registration for a cold start or a workspace with its own policy.
+/// A live home publisher alone does not establish coverage of that overlay.
+fn ensure_publisher(home: &Path, workspace: &Path) -> Outcome<()> {
+    use crate::policy_store::policy_store_direct_lane::subdirectory::overlay_absent;
     use nix::sys::socket::{recv, send, MsgFlags};
     use std::os::fd::AsRawFd;
 
     let fd = std::io::stdin().as_raw_fd();
-    let request = if crate::posix_hook_ack::publisher_live(home) {
+    let request = if overlay_absent(workspace) && crate::posix_hook_ack::publisher_live(home) {
         b"L"
     } else {
         b"P"
@@ -316,7 +318,7 @@ fn sink(
         &workspace,
     )?;
     if cli {
-        ensure_publisher(&arguments.guard_home)?;
+        ensure_publisher(&arguments.guard_home, &workspace)?;
     }
     let authority = Authority {
         arguments,
