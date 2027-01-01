@@ -93,6 +93,17 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
             limit, lexical = observed
     elif suffix in {".ts", ".mts", ".cts"}:
         lexical = script_text_spans(text)
+    python_symbolic = sorted(_python_symbolic_reference_spans(path, text))
+    workflow = workflow_shell_sources(path, text)
+    # A per-file shape outside the native representation is known before
+    # dispatch. The original bounded compatibility scanner retains coverage.
+    if (
+        len(path.parts) > 256
+        or len(python_symbolic) > 65_536
+        or (lexical is not None and len(lexical) > 65_536)
+        or len(workflow) > 4096
+    ):
+        return None
     facts = {
         "schema": SCHEMA,
         "source_base64": base64.b64encode(source).decode("ascii"),
@@ -103,7 +114,7 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
         "declared": declared,
         "max_matches": max_matches,
         "python": py,
-        "python_symbolic": sorted(_python_symbolic_reference_spans(path, text)),
+        "python_symbolic": python_symbolic,
         "lexical_text_spans": None if lexical is None else sorted(lexical),
         "tsx_code_limit": limit,
         "workflow": [
@@ -112,7 +123,7 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
                 "script_line_starts": row.script_line_starts,
                 "file_line_starts": row.file_line_starts,
             }
-            for row in workflow_shell_sources(path, text)
+            for row in workflow
         ],
     }
     if not _scalar(facts):

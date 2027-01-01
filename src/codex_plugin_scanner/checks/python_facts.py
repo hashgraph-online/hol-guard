@@ -222,18 +222,17 @@ class ParserFacts:
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             rows = []
             for a in n.names:
-                bindings = (
-                    ["os"]
-                    if isinstance(n, ast.Import) and a.name == "os"
-                    else (
-                        [a.name]
-                        if isinstance(n, ast.ImportFrom)
-                        and not n.level
-                        and n.module == "os"
-                        and a.name in ("getenv", "environ")
-                        else []
-                    )
-                )
+                if isinstance(n, ast.Import) and a.name == "os":
+                    bindings = ["os"]
+                elif (
+                    isinstance(n, ast.ImportFrom)
+                    and not n.level
+                    and n.module == "os"
+                    and a.name in ("getenv", "environ")
+                ):
+                    bindings = [a.name]
+                else:
+                    bindings = []
                 rows.append(_tag("Import", [a.asname or a.name.split(".")[0], bindings]))
             return _tag("Sequence", rows)
         if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None:

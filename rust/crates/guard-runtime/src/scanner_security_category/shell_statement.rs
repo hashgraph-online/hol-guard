@@ -59,13 +59,21 @@ fn conditional(chars: &[char], index: usize) -> bool {
     }
     chars.get(p) == Some(&':') && matches!(chars.get(p + 1), Some('+' | '-'))
 }
-pub fn accepted_positions(
+#[cfg(test)]
+fn accepted_positions(
     text: &str,
     start: usize,
     end: usize,
     candidates: &BTreeSet<usize>,
 ) -> Option<Vec<usize>> {
-    let chars = text.chars().collect::<Vec<_>>();
+    accepted_positions_chars(&text.chars().collect::<Vec<_>>(), start, end, candidates)
+}
+pub fn accepted_positions_chars(
+    chars: &[char],
+    start: usize,
+    end: usize,
+    candidates: &BTreeSet<usize>,
+) -> Option<Vec<usize>> {
     if start > end || end > chars.len() || candidates.iter().any(|p| *p < start || *p >= end) {
         return None;
     }
@@ -91,7 +99,7 @@ pub fn accepted_positions(
             index += 1;
             continue;
         }
-        if context.parameter && (matches!(char, '\'' | '\\') || prefix(&chars, index, "$(")) {
+        if context.parameter && (matches!(char, '\'' | '\\') || prefix(chars, index, "$(")) {
             break;
         }
         if char == '\\' {
@@ -112,18 +120,18 @@ pub fn accepted_positions(
             || (context.quote.is_none()
                 && ["$'", "$\"", "<<"]
                     .iter()
-                    .any(|pattern| prefix(&chars, index, pattern)))
+                    .any(|pattern| prefix(chars, index, pattern)))
         {
             break;
         }
-        if context.parameter && char == '$' && !prefix(&chars, index, "${") {
-            let Some(next) = variable_end(&chars, index) else {
+        if context.parameter && char == '$' && !prefix(chars, index, "${") {
+            let Some(next) = variable_end(chars, index) else {
                 break;
             };
             index = next;
             continue;
         }
-        if prefix(&chars, index, "${") {
+        if prefix(chars, index, "${") {
             let Some(closing) = chars
                 .get(index + 2..end)
                 .and_then(|s| s.iter().position(|c| *c == '}'))
@@ -146,7 +154,7 @@ pub fn accepted_positions(
             }
             if complex {
                 let quote = context.quote;
-                if quote.is_some() || contexts.len() >= 64 || !conditional(&chars, index) {
+                if quote.is_some() || contexts.len() >= 64 || !conditional(chars, index) {
                     break;
                 }
                 contexts.last_mut()?.word_start = false;
@@ -158,7 +166,7 @@ pub fn accepted_positions(
             index = closing + 1;
             continue;
         }
-        if prefix(&chars, index, "$(") {
+        if prefix(chars, index, "$(") {
             if contexts.len() >= 64 {
                 break;
             }

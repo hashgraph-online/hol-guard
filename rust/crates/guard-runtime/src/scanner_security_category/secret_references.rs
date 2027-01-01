@@ -111,7 +111,7 @@ pub fn symbolic_chars(
     if suffix == ".py" {
         return proven;
     }
-    let after = skip(&cs, end + 1, hz);
+    let after = skip(cs, end + 1, hz);
     if after == cs.len() || cs[after] == ';' {
         return true;
     }
@@ -128,20 +128,20 @@ pub fn generated_chars(cs: &[char], c: &Candidate, suffix: &str) -> bool {
     if s == 0 || cs.get(s - 1) != Some(&'"') {
         return false;
     }
-    let Some(p) = lit(&cs, s, "$(openssl rand -") else {
+    let Some(p) = lit(cs, s, "$(openssl rand -") else {
         return false;
     };
-    let Some(p) = lit(&cs, p, "hex ").or_else(|| lit(&cs, p, "base64 ")) else {
+    let Some(p) = lit(cs, p, "hex ").or_else(|| lit(cs, p, "base64 ")) else {
         return false;
     };
     if !matches!(cs.get(p), Some('1'..='9')) {
         return false;
     }
-    let q = skip(&cs, p + 1, |c| c.is_ascii_digit());
+    let q = skip(cs, p + 1, |c| c.is_ascii_digit());
     if q - p > 4 {
         return false;
     }
-    let Some(end) = lit(&cs, q, ")\"") else {
+    let Some(end) = lit(cs, q, ")\"") else {
         return false;
     };
     c.value_end <= end && (end == cs.len() || cs.get(end).is_some_and(|&x| ws(x) || x == ';'))
@@ -210,7 +210,7 @@ pub fn pipeline_chars(cs: &[char], start: usize, end: usize, line: usize) -> boo
         || end < start + 3
         || !matches!(cs.get(start - 1), Some('"' | '\''))
         || cs[end] != cs[start - 1]
-        || lit(&cs, start, "$(").is_none()
+        || lit(cs, start, "$(").is_none()
         || cs[end - 1] != ')'
         || !pipeline_name(&cs[start + 2..end - 1])
     {
@@ -224,5 +224,5 @@ pub fn pipeline_chars(cs: &[char], start: usize, end: usize, line: usize) -> boo
             after += 1
         }
     }
-    next_setting(&cs, after) || literal_end::ends_chars(cs, after)
+    next_setting(cs, after) || literal_end::ends_chars(cs, after)
 }

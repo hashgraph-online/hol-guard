@@ -192,13 +192,7 @@ fn candidate(cs: &[char], i: usize, end: usize, workflow: bool) -> Option<Read> 
         credential,
     })
 }
-pub fn statement_reads(
-    content: &str,
-    start: usize,
-    end: usize,
-    workflow: bool,
-) -> Option<Vec<Read>> {
-    let cs = content.chars().collect::<Vec<_>>();
+fn statement_reads(cs: &[char], start: usize, end: usize, workflow: bool) -> Option<Vec<Read>> {
     if start > end || end > cs.len() {
         return None;
     }
@@ -208,13 +202,13 @@ pub fn statement_reads(
         if i < next || !(i == 0 || cs[i - 1] == '\n' || cs[i] == ';') {
             continue;
         }
-        if let Some(r) = candidate(&cs, i, end, workflow) {
+        if let Some(r) = candidate(cs, i, end, workflow) {
             next = r.end;
             candidates.insert(i, r);
         }
     }
     let positions = candidates.keys().copied().collect::<BTreeSet<_>>();
-    let accepted = shell_statement::accepted_positions(content, start, end, &positions)?;
+    let accepted = shell_statement::accepted_positions_chars(cs, start, end, &positions)?;
     Some(
         accepted
             .into_iter()
@@ -278,7 +272,7 @@ fn workflow_read_offsets(content: &[char], source: &WorkflowSource) -> Option<Ve
             .copied()?
             .checked_add(offset - starts[n - 1])
     };
-    let mut result = statement_reads(source.text, 0, script.len(), true)?;
+    let mut result = statement_reads(&script, 0, script.len(), true)?;
     for read in &mut result {
         read.start = map(read.start)?;
         read.end = map(read.end)?;
@@ -294,14 +288,29 @@ pub fn all_reads(
     workflow: &[WorkflowSource<'_>],
 ) -> Option<Vec<Read>> {
     let mut result = vec![];
+    let chars = content.chars().collect::<Vec<_>>();
     if content.contains("$(") {
         for (start, end) in shell_statement::shell_ranges(suffix, content) {
-            result.extend(statement_reads(content, start, end, false)?);
+            result.extend(statement_reads(&chars, start, end, false)?);
         }
     }
-    let chars = content.chars().collect::<Vec<_>>();
     for source in workflow {
         result.extend(workflow_read_offsets(&chars, source)?);
     }
     Some(result)
+}
+
+#[test]
+fn many_markdown_fences_keep_original_read_offsets() {
+    let text = "Example\n```bash\nTOKEN=\"$(printenv TOKEN)\"\n```\n".repeat(128);
+    let rows = all_reads(&text, ".md", &[]).unwrap();
+    assert_eq!(rows.len(), 128);
+    let chars = text.chars().collect::<Vec<_>>();
+    for row in rows {
+        assert!(row.credential);
+        assert_eq!(
+            chars[row.start..row.end].iter().collect::<String>(),
+            "TOKEN=\"$(printenv TOKEN)\""
+        );
+    }
 }

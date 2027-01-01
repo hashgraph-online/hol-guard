@@ -214,8 +214,9 @@ fn fact_budget(root: &Node, functions: &BTreeMap<usize, Function>) -> Option<usi
             Node::Assignment { targets, rhs, .. } => {
                 todo.push(rhs);
                 for target in targets {
-                    if let Target::Other(node) = target {
-                        todo.push(node);
+                    match target {
+                        Target::Other(node) => todo.push(node),
+                        Target::Name(_) => count = count.checked_add(1)?,
                     }
                 }
             }
@@ -281,7 +282,7 @@ pub fn analyze(
             Task::Join(ids, scope) => {
                 let branches = ids
                     .iter()
-                    .map(|i| scopes[*i].state.clone())
+                    .map(|i| std::mem::take(&mut scopes[*i].state))
                     .collect::<Vec<_>>();
                 if scopes[scope].state.join(&branches).is_none() {
                     out.incomplete = true;
@@ -492,3 +493,7 @@ pub fn analyze(
     out.incomplete |= contexts.incomplete;
     out
 }
+
+#[cfg(test)]
+#[path = "python_engine_budget_tests.rs"]
+mod budget_tests;

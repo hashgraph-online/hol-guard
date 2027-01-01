@@ -163,7 +163,7 @@ pub fn complete_literal_chars(cs: &[char], start: usize, end: usize) -> bool {
         }
     }
     ends_chars(
-        &cs,
+        cs,
         after + result.or_else(|| padding(following)).unwrap_or(0),
     )
 }

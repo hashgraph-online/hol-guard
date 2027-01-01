@@ -38,7 +38,7 @@ enum PythonFacts {
     ParseOrFactLimit,
     Parsed {
         root: Node,
-        functions: BTreeMap<usize, FunctionWire>,
+        functions: BTreeMap<String, FunctionWire>,
     },
 }
 #[derive(Deserialize)]
@@ -68,9 +68,11 @@ struct Request {
 fn sha(v: &[u8]) -> String {
     format!("{:x}", Sha256::digest(v))
 }
-fn spans_valid(spans: &[(usize, usize)], n: usize) -> bool {
+fn spans_valid(spans: &[(usize, usize)], n: usize, allow_empty: bool) -> bool {
     spans.len() <= 65_536
-        && spans.iter().all(|(a, b)| a < b && *b <= n)
+        && spans
+            .iter()
+            .all(|(a, b)| (a < b || allow_empty && a == b) && *b <= n)
         && spans.windows(2).all(|p| p[0] <= p[1])
 }
 fn project_file(raw: &[u8]) -> Result<Value, String> {
@@ -95,11 +97,11 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| INVALID)?;
     let n = text.chars().count();
-    if !spans_valid(&request.python_symbolic, n)
+    if !spans_valid(&request.python_symbolic, n, false)
         || request
             .lexical_text_spans
             .as_ref()
-            .is_some_and(|s| !spans_valid(s, n))
+            .is_some_and(|s| !spans_valid(s, n, true))
         || request.tsx_code_limit.is_some_and(|v| v > n)
     {
         return Err(INVALID.into());
@@ -137,8 +139,12 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
         {
             let f = functions
                 .into_iter()
-                .map(|(id, x)| {
-                    (
+                .map(|(raw_id, x)| {
+                    let id = raw_id.parse::<usize>().map_err(|_| INVALID)?;
+                    if id == 0 || id.to_string() != raw_id {
+                        return Err(INVALID);
+                    }
+                    Ok((
                         id,
                         Function {
                             positional_only: x.positional_only,
@@ -148,9 +154,9 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
                             locals: local_names(x.parameters, &x.local_tree),
                             body: x.body,
                         },
-                    )
+                    ))
                 })
-                .collect();
+                .collect::<Result<BTreeMap<_, _>, &str>>()?;
             let r =
                 python_engine::analyze(&root, &f, |s| credential_name::credential_name(s, false));
             if r.lines.iter().any(|i| *i == 0 || *i > n + 1) {
@@ -289,7 +295,8 @@ mod tests {
     #[test]
     fn lower_host_budget_blocks_incomplete_results_without_raising_native_limit() {
         let source = "token=\"your-api-token\"\n".repeat(4);
-        let mut request: Value = serde_json::from_str(&fixture(&source, ".txt")).unwrap();
+        let mut request: Value = serde_json::from_str(&fixture(&source, ".md")).unwrap();
+        request["path_parts"] = json!(["README.md"]);
         request["max_matches"] = json!(2);
         let reply = project(request.to_string().as_bytes()).unwrap();
         assert_eq!(reply["body"]["literal_budget"], true);
@@ -306,6 +313,44 @@ mod tests {
         request["max_matches"] = json!(MAX_MATCHES + 1);
         assert!(project(request.to_string().as_bytes()).is_err());
     }
+    #[test]
+    fn parsed_function_ids_and_empty_quoted_text_are_accepted() {
+        let source = "import os\ndef read():\n    return os.getenv('FIXTURE_TOKEN')\nread()\n";
+        let mut request: Value = serde_json::from_str(&fixture(source, ".py")).unwrap();
+        request["path_parts"] = json!(["fixture.py"]);
+        request["python"] = json!({
+            "state": "parsed",
+            "root": {"Sequence": [
+                {"Import": ["os", ["os"]]},
+                {"Definition": {"id": 1, "name": "read", "header": []}},
+                {"Call": {"name": "read", "positional": [], "keywords": []}}
+            ]},
+            "functions": {"1": {
+                "positional_only": [], "regular": [], "keyword_only": [],
+                "used": ["os"], "parameters": [], "local_tree": [],
+                "body": [{"Access": {"candidate": {"Call": {
+                    "function": {"Attribute": [{"Name": "os"}, "getenv"]},
+                    "arguments": [[3, {"Text": "FIXTURE_TOKEN"}]], "keywords": []
+                }}, "children": []}}]
+            }}
+        });
+        let reply = project(request.to_string().as_bytes()).unwrap();
+        assert_eq!(reply["body"]["python_lines"], json!([3]));
+        assert_eq!(reply["body"]["python_incomplete"], false);
+        let function = request["python"]["functions"]["1"].clone();
+        request["python"]["functions"] = json!({"01": function});
+        assert!(project(request.to_string().as_bytes()).is_err());
+
+        let mut request: Value =
+            serde_json::from_str(&fixture("const label = \"\";", ".ts")).unwrap();
+        request["path_parts"] = json!(["fixture.ts"]);
+        request["lexical_text_spans"] = json!([[15, 15]]);
+        let reply = project(request.to_string().as_bytes()).unwrap();
+        assert!(reply["body"]["literal"].is_null());
+        request["lexical_text_spans"] = json!([[16, 15]]);
+        assert!(project(request.to_string().as_bytes()).is_err());
+    }
+
     #[test]
     fn malformed_batch_or_source_binding_refuses_entire_projection() {
         let value = fixture("fixture\n", ".txt");
