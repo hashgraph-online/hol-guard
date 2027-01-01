@@ -254,18 +254,29 @@ pub(super) fn apply_relay_context(
     home: &Path,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
     runtime_id: &str,
+    same_owner_sender: Option<&str>,
 ) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
-    apply_relay_context_enabled(home, envelope, Some(runtime_id))
+    apply_received_context(home, envelope, Some(runtime_id), same_owner_sender)
 }
 
-#[cfg(feature = "agent_network_mls")]
+#[cfg(all(test, feature = "agent_network_mls"))]
 pub(super) fn apply_relay_context_enabled(
     home: &Path,
     envelope: &AgentNetworkCiphertextEnvelopeV1,
     runtime_id: Option<&str>,
+) -> (u16, Value) {
+    apply_received_context(home, envelope, runtime_id, None)
+}
+
+#[cfg(feature = "agent_network_mls")]
+fn apply_received_context(
+    home: &Path,
+    envelope: &AgentNetworkCiphertextEnvelopeV1,
+    runtime_id: Option<&str>,
+    same_owner_sender: Option<&str>,
 ) -> (u16, Value) {
     if envelope.conversation_id.as_deref()
         != Some(guard_command::agent_network_transport::CONTEXT_CONVERSATION_ID)
@@ -293,7 +304,15 @@ pub(super) fn apply_relay_context_enabled(
         ciphertext_digest: hex::encode(Sha256::digest(&ciphertext)),
         relay_envelope_digest: Some(hex::encode(Sha256::digest(encoded))),
     };
-    let relay_receipt = runtime_id.map(|id| receipt::received(id, envelope));
+    let relay_receipt = runtime_id.map(|id| {
+        let mut receipt = receipt::received(id, envelope);
+        receipt.same_owner_sender = same_owner_sender
+            .filter(|sender| {
+                guard_command::agent_network_transport::is_uuid(sender) && *sender != id
+            })
+            .map(str::to_owned);
+        receipt
+    });
     let (status, mut receipt) =
         stage_context(home, source, &ciphertext, Some(envelope), relay_receipt);
     if status == 202 {

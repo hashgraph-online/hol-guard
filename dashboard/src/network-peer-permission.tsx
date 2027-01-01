@@ -177,7 +177,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
           onChange={e => setCoordinate(e.target.checked)} />
         Also let them ask for help and reviews on shared tasks.
       </label>
-      <p>Both agents see each other’s name. Your draft stays here.</p>
+      <p>Use two agents linked to your Guard account. They’ll see each other’s name. Your draft stays here.</p>
       <p>Send the invitations first, then confirm the other agent in each private chat.</p>
       <InboxChecks network={network} direct />
       {expired ? <p>Permission ended.</p> : pending && <p>Ends at {new Date(pending.expires_at).toLocaleTimeString()}.</p>}

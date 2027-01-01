@@ -169,6 +169,11 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             || source.sender_key_id != endpoint.peer
             || source.relay_envelope_digest.is_none()
             || receipt.runtime_id != grant.runtime_id
+            // The signed introduction is the recipient's own dashboard approval
+            // only when the broker independently binds its sender to this account.
+            // Neither a CLI action nor an owner question can supply that binding.
+            || receipt.same_owner_sender.as_deref().is_none_or(|sender|
+                endpoint.address.strip_prefix("uaid:cluster:") != Some(sender))
             || receipt.received_epoch != Some(group.current_epoch())
             || !not_expired(&receipt.expires_at)
         {
