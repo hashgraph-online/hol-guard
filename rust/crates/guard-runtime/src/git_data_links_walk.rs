@@ -390,8 +390,7 @@ fn links_in(
                 fchmod(&directory, mode | Mode::S_IRWXU).map_err(|_| unreadable(&here))?;
             }
         }
-        for (name, is_directory, link) in entries(directory, &here)? {
-            budget.spend()?;
+        for (name, is_directory, link) in entries(directory, &here, budget)? {
             let mut at = relative.clone();
             if !at.is_empty() {
                 at.push(b'/');
@@ -410,7 +409,9 @@ fn links_in(
 /// A name, whether it is a folder, and a link's device and inode.
 type Listed = (OsString, bool, Option<(u64, u64)>);
 
-fn entries(directory: OwnedFd, here: &Path) -> Result<Vec<Listed>, Unchecked> {
+/// What one folder holds. Each name is counted as it is read, so a folder of
+/// any size never takes more memory than the bound allows.
+fn entries(directory: OwnedFd, here: &Path, budget: &Budget) -> Result<Vec<Listed>, Unchecked> {
     let held = nix::unistd::dup(&directory).map_err(|_| unreadable(here))?;
     let mut listing = Dir::from_fd(directory).map_err(|_| unreadable(here))?;
     let mut listed = Vec::new();
@@ -420,6 +421,7 @@ fn entries(directory: OwnedFd, here: &Path) -> Result<Vec<Listed>, Unchecked> {
         if name == b"." || name == b".." {
             continue;
         }
+        budget.spend()?;
         let name = OsString::from_vec(name.to_vec());
         let listed_as = entry.file_type();
         if listed_as == Some(nix::dir::Type::File) {

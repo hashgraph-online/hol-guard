@@ -419,7 +419,8 @@ fn a_link_in_any_of_many_folders_is_found() {
     let said = fixture.end(&begun);
 
     for link in &planted {
-        assert!(!is_link(link), "{} stayed: {said}", link.display());
+        let found = std::fs::symlink_metadata(link).map_err(|error| error.kind());
+        assert_eq!(found.err(), Some(std::io::ErrorKind::NotFound), "{said}");
     }
     assert!(!is_link(&deeper.join("new")), "{said}");
     assert!(is_link(&folders[7].join("kept")), "{said}");

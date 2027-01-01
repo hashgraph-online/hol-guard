@@ -197,7 +197,7 @@ impl Kept {
 
     /// Removes the copies of a command that never started: they would only
     /// restore over edits made after this held request.
-    pub(super) fn discard(self) {
+    fn discard(self) {
         for snapshot in self.0 {
             let _ = snapshot.discard();
         }

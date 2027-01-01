@@ -218,33 +218,28 @@ impl Launch<'_> {
         let compile = || native("macos_profile", request);
         // The runtime's own probes write nothing in the workspace, so they
         // have nothing to keep and no Git data to check.
-        let (profile, kept) = match journal {
+        let (profile, watch) = match journal {
             None => (compile()?, None),
-            Some(keeper) => {
+            Some(_) => {
                 let places = super::git_watch::Places::settled(self)?;
                 let (marker, sentinel) = (marks.marker(), marks.sentinel());
-                let (workspace, linked) = (self.workspace, &self.plan.linked_git);
-                let (profile, watch, kept) = before::side_by_side(
+                let (profile, watch) = before::side_by_side(
                     compile,
                     || Watch::begin(&places, marker.as_deref(), sentinel.as_deref()),
-                    || Kept::take(keeper, workspace, linked),
                     Watch::forget,
-                    Kept::discard,
                 )?;
-                (profile, Some((watch, kept)))
+                (profile, Some(watch))
             }
         };
-        let undo = |kept: Option<(Watch, Kept)>| {
-            if let Some((watch, kept)) = kept {
+        let forget = |watch: Option<Watch>| {
+            if let Some(watch) = watch {
                 watch.forget();
-                kept.discard();
             }
         };
         let Value::String(profile) = profile else {
-            undo(kept);
+            forget(watch);
             return Err(unavailable("invalid_reply"));
         };
-        drop(preparing);
         let mut backend = vec![
             self.plan.backend_executable.clone(),
             "-p".to_owned(),
@@ -252,12 +247,22 @@ impl Launch<'_> {
             "--".to_owned(),
         ];
         backend.extend(argv.iter().cloned());
-        // After the preparation, however long it took: the grant must still
-        // hold when the box starts.
-        if let Err(failure) = (self.recheck_grant)() {
-            undo(kept);
-            return Err(failure);
-        }
+        // After the checks, however long they took: the grant must still hold.
+        // Last of all the undo copy, so an edit made while the checks ran is
+        // part of what it keeps, and no copy exists of a run they stopped.
+        let taken = (self.recheck_grant)().and_then(|()| {
+            journal
+                .map(|keeper| Kept::take(keeper, self.workspace, &self.plan.linked_git))
+                .transpose()
+        });
+        let kept = match taken {
+            Ok(kept) => kept,
+            Err(failure) => {
+                forget(watch);
+                return Err(failure);
+            }
+        };
+        drop(preparing);
         let code = process::run_backend(
             &backend,
             environment,
@@ -271,7 +276,7 @@ impl Launch<'_> {
         let _ending = clock::start(Stage::Teardown);
         // Before the undo record closes, so nothing left running writes after.
         marks.end_all(&self.signals.output);
-        let Some((watch, kept)) = kept else {
+        let (Some(watch), Some(kept)) = (watch, kept) else {
             return code;
         };
         // Also before it: a link this check moves is part of what changed.

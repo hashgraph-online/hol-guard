@@ -1,58 +1,50 @@
-//! What is done before a macOS box starts, side by side.
+//! What is checked before a macOS box starts, side by side.
 //!
-//! Compiling the profile searches every name in the workspace, the note of
-//! Git's links reads Git's data, and the undo copies read both. None uses a
-//! result of another, so each run waits for the longest and not for the sum.
+//! Compiling the profile searches every name in the workspace, and the note
+//! of Git's links reads Git's data. Neither uses a result of the other, so a
+//! run waits for the longer and not for the sum. The undo copy is not taken
+//! here: it has to show the workspace as it is when the box starts, and once
+//! it is taken it can be restored.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::{Failure, Outcome, SANDBOX_UNAVAILABLE};
 
-/// Run `prepare` on this thread with `note` and `keep` on threads of their
-/// own. Every one has ended when this returns, and when one fails what the
-/// others made is undone by `forget` and `discard`. The failure reported is
-/// the first in that order, whichever ended first.
-pub(super) fn side_by_side<P, N: Send, K: Send>(
+/// Run `prepare` on this thread with `note` on a thread of its own. Both have
+/// ended when this returns, and a note made for a run that cannot be prepared
+/// is removed by `forget`. When both fail, the failure of `prepare` is the one
+/// reported.
+pub(super) fn side_by_side<P, N: Send>(
     prepare: impl FnOnce() -> Outcome<P>,
     note: impl Fn() -> Outcome<N> + Sync,
-    keep: impl Fn() -> Outcome<K> + Sync,
     forget: impl FnOnce(N),
-    discard: impl FnOnce(K),
-) -> Outcome<(P, N, K)> {
-    let (prepared, noted, kept) = std::thread::scope(|scope| {
-        let named = |name: &str| std::thread::Builder::new().name(name.to_owned());
-        let noting = named("sink-git-note").spawn_scoped(scope, &note);
-        let keeping = named("sink-undo-copy").spawn_scoped(scope, &keep);
-        let prepared = prepare();
+) -> Outcome<(P, N)> {
+    let (prepared, noted) = std::thread::scope(|scope| {
+        let named = std::thread::Builder::new().name("sink-git-note".to_owned());
+        let noting = named.spawn_scoped(scope, &note);
+        let prepared = ended(catch_unwind(AssertUnwindSafe(prepare)));
         // A thread that could not be started is done here instead.
         let noted = noting.map_or_else(|_| note(), |thread| ended(thread.join()));
-        let kept = keeping.map_or_else(|_| keep(), |thread| ended(thread.join()));
-        (prepared, noted, kept)
+        (prepared, noted)
     });
-    match (prepared, noted, kept) {
-        (Ok(prepared), Ok(noted), Ok(kept)) => Ok((prepared, noted, kept)),
-        (prepared, noted, kept) => {
-            let failures = [
-                prepared.err(),
-                noted.map(forget).err(),
-                kept.map(discard).err(),
-            ];
-            Err(failures
-                .into_iter()
-                .flatten()
-                .next()
-                .unwrap_or_else(stopped))
+    match (prepared, noted) {
+        (Ok(prepared), Ok(noted)) => Ok((prepared, noted)),
+        (Err(failure), Ok(noted)) => {
+            forget(noted);
+            Err(failure)
         }
+        (Err(failure), Err(_)) | (Ok(_), Err(failure)) => Err(failure),
     }
 }
 
+/// What a step returned, or a failure when it panicked.
 fn ended<T>(joined: std::thread::Result<Outcome<T>>) -> Outcome<T> {
-    joined.unwrap_or_else(|_| Err(stopped()))
-}
-
-fn stopped() -> Failure {
-    Failure::new(
-        SANDBOX_UNAVAILABLE,
-        "HOL Guard did not run this command: a check before it did not finish.",
-    )
+    joined.unwrap_or_else(|_| {
+        Err(Failure::new(
+            SANDBOX_UNAVAILABLE,
+            "HOL Guard did not run this command: a check before it did not finish.",
+        ))
+    })
 }
 
 #[cfg(test)]
