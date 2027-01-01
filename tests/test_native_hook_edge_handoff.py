@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, review_raw_hook_native
+from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
 )
+from tests.hook_transport_support import inspect_edge
 from tests.test_native_hook_edge import _advertise, _edge_result
 
 
@@ -126,7 +127,7 @@ def test_worker_handoff_is_client_only_and_required_when_negotiated(
         features.append("native-hook-queue-delivery-v1")
         projected["worker_handoff"] = "approval"
         projected["queue_delivery"] = {"harness": "claude-code", "channel": "notice", "notice_reserve_ms": 1000}
-        assert _decode_edge(projected, worker_handoff=True) is None
+        assert inspect_edge(projected, worker_handoff=True) is None
     _advertise(tmp_path, monkeypatch, *features)
 
     def client(**kwargs: object) -> bytes:
@@ -153,9 +154,9 @@ def test_worker_handoff_is_client_only_and_required_when_negotiated(
         )
         == projected
     )
-    assert _decode_edge(projected) is None
-    assert _decode_edge(_edge_result(), worker_handoff=True) is None
-    assert _decode_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
+    assert inspect_edge(projected) is None
+    assert inspect_edge(_edge_result(), worker_handoff=True) is None
+    assert inspect_edge({**projected, "worker_handoff": "unknown"}, worker_handoff=True) is None
 
 
 def test_queue_delivery_binds_the_channel_without_a_second_process(monkeypatch: pytest.MonkeyPatch) -> None:

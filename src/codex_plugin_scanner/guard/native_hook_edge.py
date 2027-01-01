@@ -38,22 +38,6 @@ def _capture_deadline(deadline: float | None) -> tuple[float, int]:
     return effective_deadline, budget_ms
 
 
-def _native_error_code(payload: object) -> str | None:
-    """Accept only the resident's finite error envelope for local diagnostics."""
-    return resident_refusal_code(payload)
-
-
-def _decode_edge(
-    payload: object, *, worker_handoff: bool = False, queue_delivery: bool = False
-) -> dict[str, Any] | None:
-    if not isinstance(payload, dict):
-        return None
-    options = {"worker_handoff": worker_handoff, "queue_delivery": queue_delivery}
-    admitted = {"event": payload.get("event_name"), "options": options}
-    check = {"edge": payload, "admitted": admitted, "harness": payload.get("harness")}
-    return payload if edge_projection({"inspect": check}, None, None).get("accepted") is True else None
-
-
 def review_raw_hook_native(
     *,
     payload: dict[str, object],

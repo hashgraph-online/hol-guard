@@ -30,15 +30,6 @@ HOOK_DIRECT_FEATURE: str = _DIRECT["feature"]
 HOOK_DIRECT_DEADLINE_AT_FEATURE: str = _DIRECT["optional"]["deadline_at_unix_micros"][0]
 
 
-def _direct_answer(edge: object, harness: str, payload: Mapping[str, object]) -> dict[str, object] | None:
-    from .native_hook_edge_envelope import edge_projection
-
-    if not isinstance(edge, Mapping):
-        return None
-    result = edge_projection({"check_direct": dict(edge), "harness": harness, "routing": _routing(payload)}, None, None)
-    return dict(edge) if result.get("valid") is True else None
-
-
 def _routing(payload: Mapping[str, object]) -> dict[str, object]:
     keys = (*offline_availability()["event_fields"], "cursor_route_probe", "cursor_source_hook_event", "tool_name")
     return {key: payload[key] for key in keys if key in payload and isinstance(payload[key], (str, bool))}

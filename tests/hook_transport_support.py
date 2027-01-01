@@ -54,3 +54,14 @@ def review_evidence_parts(evidence) -> tuple[bool, str | None, str | None, str |
     if result.get("valid_evidence") is not True:
         return None
     return evidence["policy_binding_valid"], evidence["binding"], evidence["token"], evidence["once_only_reason"]
+
+
+def inspect_edge(payload, *, worker_handoff=False, queue_delivery=False):
+    """Submit a standalone edge fixture to the real worker's inspection operation."""
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
+
+    options = {"worker_handoff": worker_handoff, "queue_delivery": queue_delivery}
+    fields = payload if isinstance(payload, dict) else {}
+    admitted = {"event": fields.get("event_name"), "options": options}
+    inspection = {"edge": payload, "admitted": admitted, "harness": fields.get("harness")}
+    return payload if edge_projection({"inspect": inspection}, None, None).get("accepted") is True else None

@@ -16,10 +16,10 @@ from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_hook_availability import offline_availability
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge
 from codex_plugin_scanner.guard.native_resident_decision import resident_document
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.guard_signed_approval_fixtures import short_signed_link
+from tests.hook_transport_support import inspect_edge
 from tests.native_pretool_edge_fixtures import _edge, _sync_receipt
 from tests.native_review_evidence_support import with_review_evidence
 from tests.python_oracles.native_pre_tool_render import render_pre_tool
@@ -99,7 +99,7 @@ def test_generic_warning_result_is_allow_with_warning_and_renders_mechanically()
         }
     )
     _sync_receipt(edge)
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
     rendered = render_pre_tool("codex", result)
     assert rendered["continue"] is True
     assert rendered["policy_action"] == "warn"

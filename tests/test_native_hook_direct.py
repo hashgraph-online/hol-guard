@@ -100,7 +100,10 @@ def test_lost_direct_post_tool_reply_keeps_fallback_review_but_avoids_evidence_r
 )
 def test_direct_compact_replies_follow_native_routes(harness: str, payload: dict[str, object], accepted: bool) -> None:
     edge = {"harness_response": {}}
-    assert direct._direct_answer(edge, harness, payload) == (edge if accepted else None)
+    from codex_plugin_scanner.guard.native_hook_edge_envelope import edge_projection
+
+    request: dict[str, object] = {"check_direct": edge, "harness": harness, "routing": direct._routing(payload)}
+    assert edge_projection(request, None, None)["valid"] is accepted
 
 
 @pytest.mark.parametrize("edge", [_EDGE, {**_EDGE, "event_name": "PostToolUse", "harness": "pi"}, _LIFECYCLE_EDGE])

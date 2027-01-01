@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import _edge_harness_response
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge
 from codex_plugin_scanner.guard.native_hook_render import canonical_hook_event_name
 from codex_plugin_scanner.guard.native_payload_facts import (
     HOOK_EXECUTION_ENVIRONMENT_KEY,
@@ -20,6 +19,7 @@ from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
 )
+from tests.hook_transport_support import inspect_edge
 from tests.native_pretool_edge_fixtures import canonical_receipt_bytes
 
 
@@ -198,14 +198,14 @@ def test_prompt_event_aliases_enter_one_native_authority_route(alias: str, monke
 @pytest.mark.parametrize("field", ["request_id", "activity_recorded", "receipt_recorded", "exact_command_block"])
 @pytest.mark.parametrize("value", [None, 1, {}])
 def test_edge_rejects_malformed_optional_fields(field: str, value: object) -> None:
-    assert _decode_edge({**_edge_result(), field: value}) is None
+    assert inspect_edge({**_edge_result(), field: value}) is None
 
 
 def test_edge_decoder_accepts_omitted_optional_request_id() -> None:
-    assert _decode_edge(_edge_result()) == _edge_result()
+    assert inspect_edge(_edge_result()) == _edge_result()
     with_extra = _edge_result()
     with_extra["semantic_override"] = "allow"
-    assert _decode_edge(with_extra) is None
+    assert inspect_edge(with_extra) is None
 
 
 @pytest.mark.parametrize("value", (None, "yes", 1))
@@ -215,7 +215,7 @@ def test_edge_decoder_requires_rust_approval_classification(value: object) -> No
         edge.pop("requires_approval")
     else:
         edge["requires_approval"] = value
-    assert _decode_edge(edge) is None
+    assert inspect_edge(edge) is None
 
 
 @pytest.mark.parametrize("blocked", (True, False))
@@ -223,15 +223,15 @@ def test_edge_decoder_binds_custom_rule_classification(blocked: bool) -> None:
     edge = _edge_result()
     edge["local_cli_rule"] = {"blocked": blocked, "harness_response": {"policy_action": "block"}}
     edge["local_cli_rule_blocked"] = blocked
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
     edge["local_cli_rule_blocked"] = not blocked
-    assert _decode_edge(edge) is None
+    assert inspect_edge(edge) is None
 
 
 def test_edge_decoder_rejects_a_custom_rule_without_its_classification() -> None:
     edge = _edge_result()
     edge["local_cli_rule"] = {"blocked": True, "harness_response": {"policy_action": "block"}}
-    assert _decode_edge(edge) is None
+    assert inspect_edge(edge) is None
 
 
 @pytest.mark.parametrize("value", (None, "yes", 1))
@@ -241,54 +241,54 @@ def test_edge_decoder_requires_rust_recording_only_classification(value: object)
         edge.pop("recording_only_response")
     else:
         edge["recording_only_response"] = value
-    assert _decode_edge(edge) is None
+    assert inspect_edge(edge) is None
 
 
 @pytest.mark.parametrize("route", ("none", "sink", "grant"))
 def test_edge_decoder_accepts_the_stamped_containment_route(route: str) -> None:
     edge = {**_edge_result(), "containment_route": route}
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
 
 
 @pytest.mark.parametrize("route", ("allow", None, ["sink"], 1))
 def test_edge_decoder_refuses_a_containment_route_it_does_not_know(route: object) -> None:
-    assert _decode_edge({**_edge_result(), "containment_route": route}) is None
+    assert inspect_edge({**_edge_result(), "containment_route": route}) is None
 
 
 def test_edge_decoder_refuses_an_edge_without_a_containment_route() -> None:
     # Read as `none`, an unstamped edge would skip the grant and sink steps.
     edge = _edge_result()
     del edge["containment_route"]
-    assert _decode_edge(edge) is None
+    assert inspect_edge(edge) is None
 
 
 @pytest.mark.parametrize(("recorded", "accepted"), [(True, True), (False, True), ("yes", False), (1, False)])
 def test_edge_decoder_reads_whether_the_edge_recorded_its_receipt(recorded: object, accepted: bool) -> None:
     edge = {**_edge_result(), "receipt_recorded": recorded}
-    assert _decode_edge(edge) == (edge if accepted else None)
+    assert inspect_edge(edge) == (edge if accepted else None)
 
 
 @pytest.mark.parametrize(("recorded", "accepted"), [(True, True), (False, True), ("yes", False), (1, False)])
 def test_edge_decoder_reads_whether_the_edge_recorded_its_activity(recorded: object, accepted: bool) -> None:
     edge = {**_edge_result(), "activity_recorded": recorded}
-    assert _decode_edge(edge) == (edge if accepted else None)
+    assert inspect_edge(edge) == (edge if accepted else None)
 
 
 @pytest.mark.parametrize(("hint", "accepted"), [(True, True), (False, True), ("no", False), (0, False)])
 def test_edge_decoder_reads_whether_a_saved_block_may_name_the_command(hint: object, accepted: bool) -> None:
     edge = {**_edge_result(), "exact_command_block": hint}
-    assert _decode_edge(edge) == (edge if accepted else None)
+    assert inspect_edge(edge) == (edge if accepted else None)
 
 
 def test_edge_decoder_accepts_a_rust_transition_observation_stamp() -> None:
     observation = {"operation_id": "op", "request_id": "request", "observation": None}
     edge = {**_edge_result(), "transition_hook_observation": observation}
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
 
 
 @pytest.mark.parametrize("value", ("observation", []))
 def test_edge_decoder_rejects_a_malformed_transition_observation_stamp(value: object) -> None:
-    assert _decode_edge({**_edge_result(), "transition_hook_observation": value}) is None
+    assert inspect_edge({**_edge_result(), "transition_hook_observation": value}) is None
 
 
 def test_readback_uses_only_the_queued_reason_without_starting_a_helper(tmp_path, monkeypatch) -> None:
@@ -371,7 +371,7 @@ _EVIDENCE = {"policy_binding_valid": True, "binding": "binding", "token": None, 
 
 def test_edge_decoder_keeps_a_reviews_evidence() -> None:
     edge = {**_edge_result(), "review_evidence": dict(_EVIDENCE)}
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
 
 
 @pytest.mark.parametrize(
@@ -385,14 +385,14 @@ def test_edge_decoder_keeps_a_reviews_evidence() -> None:
     ),
 )
 def test_edge_decoder_refuses_malformed_review_evidence(evidence: object) -> None:
-    assert _decode_edge({**_edge_result(), "review_evidence": evidence}) is None
+    assert inspect_edge({**_edge_result(), "review_evidence": evidence}) is None
 
 
 def test_edge_decoder_requires_a_receipt() -> None:
     # Whether the receipt records this result is the edge's own check now.
     missing_receipt = _edge_result()
     del missing_receipt["receipt"]
-    assert _decode_edge(missing_receipt) is None
+    assert inspect_edge(missing_receipt) is None
 
 
 def test_edge_decoder_keeps_a_repair_link() -> None:
@@ -402,7 +402,7 @@ def test_edge_decoder_keeps_a_repair_link() -> None:
     result = edge["result"]
     assert isinstance(result, dict)
     result.update(repair_url="http://127.0.0.1:1/repair", repair_status="approval_required")
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
 
 
 def _advertise(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *features: str) -> dict[str, object]:
