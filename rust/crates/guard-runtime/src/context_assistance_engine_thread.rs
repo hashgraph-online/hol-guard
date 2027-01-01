@@ -298,6 +298,9 @@ impl Engine {
                 .threads
                 .get_mut(&network)
                 .ok_or(RuntimeError::ScopeDenied)?;
+            if t.inbox.is_some() {
+                t.inbox_prompt()?;
+            }
             t.save_and_wake(&self.home, &network, true, &mut self.agents)?;
             Ok(json!({"thread":t.dashboard_view(false)}))
         });
@@ -360,10 +363,13 @@ impl Engine {
             .map_err(|_| RuntimeError::ScopeDenied)?;
         let t = self
             .threads
-            .get(network)
+            .get_mut(network)
             .ok_or(RuntimeError::ContextStale)?;
         if t.id != thread || t.ended() {
             return Err(RuntimeError::ContextStale);
+        }
+        if let Some(round) = &mut t.inbox {
+            round.stop()?;
         }
         self.end_thread(runtime, network, false);
         Ok(json!({"stopped":true}))

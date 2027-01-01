@@ -90,7 +90,7 @@ export default function OverviewConversation({
     (!attachment || (!!source && (!received(attachment) || (canForward && (!consent || approved === consent)))));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
-  const followUp = thread && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
+  const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
     !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
     previous && previous.length > 0 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {

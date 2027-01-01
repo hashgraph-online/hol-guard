@@ -7,7 +7,7 @@ use crate::agent_network_mls::LocalMlsGroup;
 use guard_context_assistance::ContextDocument;
 use guard_contracts::{AgentNetworkContextDeliveryV1, AGENT_NETWORK_CONTEXT_PACKAGE_SCHEMA_V1};
 
-const DOCUMENT_BYTES: usize = 32 * 1024;
+pub(super) const DOCUMENT_BYTES: usize = 32 * 1024;
 const DOCUMENTS_LIMIT: usize = 32;
 
 #[derive(Deserialize)]
