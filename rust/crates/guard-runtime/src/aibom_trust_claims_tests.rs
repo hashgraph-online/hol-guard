@@ -182,3 +182,45 @@ fn instruction_request_refuses_ambiguous_or_unbounded_inputs() {
     request["domain"] = json!({});
     assert_eq!(dispatch_instruction(&request).unwrap_err(), ERR_INVALID);
 }
+
+#[test]
+fn manifest_claims_match_legacy_resolution_layers_and_evidence_hashes() {
+    let vectors: Vec<Value> = serde_json::from_str(include_str!(
+        "../testdata/aibom_trust_claims/manifest_domain_vectors.json"
+    ))
+    .unwrap();
+    let source = vector("mcp")["request"].clone();
+    for (index, v) in vectors.iter().enumerate() {
+        let former = json!({
+            "captured_at": source["captured_at"],
+            "domain": v["expected"],
+            "cisco_layers": source["cisco_layers"],
+            "security": source["security"],
+        });
+        let selected = json!({
+            "captured_at": source["captured_at"],
+            "manifest": v["facts"],
+            "cisco_layers": source["cisco_layers"],
+            "security": source["security"],
+        });
+        let mut expected = dispatch(&former).unwrap();
+        expected["schema"] = json!("guard.aibom-mcp-manifest-claims-result.v1");
+        assert_eq!(
+            dispatch_mcp_manifest(&selected).unwrap(),
+            expected,
+            "vector {index}"
+        );
+    }
+}
+
+#[test]
+fn manifest_claims_do_not_accept_untrusted_domains() {
+    let request = json!({
+        "captured_at":"2026-12-01T00:00:00Z",
+        "manifest":{"parse_valid":true,"named":false,"endpoint":false,"shape":true},
+        "cisco_layers":[],
+        "security":null,
+        "domain":null,
+    });
+    assert_eq!(dispatch_mcp_manifest(&request), Err(ERR_INVALID));
+}

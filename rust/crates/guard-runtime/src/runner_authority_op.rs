@@ -252,6 +252,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "aibom_trust_claims" => crate::aibom_trust_claims::dispatch(args),
         "aibom_instruction_trust_claims" => crate::aibom_trust_claims::dispatch_instruction(args),
         "aibom_mcp_surface_trust_claims" => crate::aibom_trust_claims::dispatch_mcp_surface(args),
+        "aibom_mcp_manifest_trust_claims" => crate::aibom_trust_claims::dispatch_mcp_manifest(args),
         "aibom_workspace_artifacts" => aibom::workspace_artifacts(args),
         "aibom_workspace_plan" => aibom::workspace_merge_plan(args),
         "aibom_codex_skills" => aibom::codex_skills(args),

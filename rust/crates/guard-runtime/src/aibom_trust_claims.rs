@@ -155,6 +155,27 @@ pub(crate) fn dispatch_mcp_surface(args: &Value) -> KindResult {
     Ok(result)
 }
 
+/// Score the manifest baseline in the same resident call as its claims.
+pub(crate) fn dispatch_mcp_manifest(args: &Value) -> KindResult {
+    let args = args_object(args)?;
+    if args.len() != 4
+        || !args.contains_key("cisco_layers")
+        || !args.contains_key("security")
+        || !args
+            .get("captured_at")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty() && value.len() <= 64)
+    {
+        return Err(ERR_INVALID);
+    }
+    let manifest = args.get("manifest").ok_or(ERR_INVALID)?;
+    let domain =
+        crate::scanner_mcp_manifest_trust::inventory_domain(manifest).map_err(|_| ERR_INVALID)?;
+    let mut result = dispatch_claims(args, domain.as_object())?;
+    result["schema"] = json!("guard.aibom-mcp-manifest-claims-result.v1");
+    Ok(result)
+}
+
 fn dispatch_claims(args: &Fields, native_domain: Option<&Fields>) -> KindResult {
     let captured_at = args.get("captured_at").ok_or(ERR_INVALID)?;
     let mut layers = Vec::new();

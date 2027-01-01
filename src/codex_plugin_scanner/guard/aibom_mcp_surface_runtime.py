@@ -8,12 +8,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from ..trust_mcp_scoring import McpManifestFacts, McpSurfaceFacts
 from .native_context import _BOUND_GUARD_HOME  # pyright: ignore[reportPrivateUsage]
-
-if TYPE_CHECKING:
-    from ..trust_mcp_scoring import McpSurfaceFacts
 
 
 @dataclass
@@ -21,6 +19,8 @@ class _Selection:
     home: Path
     available: bool | None = None
     active: bool = True
+    manifest_available: bool | None = None
+    manifest_failed: bool = False
 
 
 _SELECTION: ContextVar[_Selection | None] = ContextVar("aibom_mcp_surface_selection", default=None)
@@ -53,22 +53,102 @@ def mcp_surface_claims_home() -> Path | None:
     return selection.home if selection.available else None
 
 
-def _probe(home: Path) -> bool:
+def mcp_manifest_claims_home() -> Path | None:
+    selection = _SELECTION.get()
+    if selection is None or not selection.active or _BOUND_GUARD_HOME.get() != selection.home:
+        return None
+    from .native_runner_authority import NativeRunnerAuthorityError
+
+    if selection.manifest_failed:
+        raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
+    if selection.manifest_available is None:
+        try:
+            selection.manifest_available = _probe_manifest(selection.home)
+        except NativeRunnerAuthorityError:
+            selection.manifest_failed = True
+            raise
+    return selection.home if selection.manifest_available else None
+
+
+def _probe_manifest(home: Path) -> bool:
+    """Use legacy only for a positively witnessed prior or hostless runtime."""
+    from .aibom_mcp_surface_capability import (
+        launcher_supports_mcp_surface_claims,
+        supports_mcp_surface_claims,
+    )
+    from .native_resident_health import native_resident_health
+    from .native_runner_authority import (
+        NativeRunnerAuthorityError,
+        native_runner_authority,
+    )
+    from .native_runtime import native_runtime_status
+    from .native_runtime_absence import native_runtime_hostless
+
+    feature = "aibom-mcp-manifest-trust-claims-v1"
+    try:
+        hostless = native_runtime_hostless()
+        status = native_runtime_status(deadline_monotonic=time.monotonic() + 20.0)
+        if status.available and status.compatible and status.identity is not None and status.capabilities is not None:
+            if feature not in status.capabilities.features:
+                return False
+            if launcher_supports_mcp_surface_claims(status, feature):
+                health = native_resident_health(guard_home=home, timeout_seconds=2.0)
+                if health is None:
+                    # Health is diagnostic and never starts a cold resident.
+                    # The same passive claim operation that inventory already
+                    # uses can provision it without any domain or scanner data.
+                    # A failed/mismatched resident still cannot choose legacy.
+                    empty = native_runner_authority(
+                        "aibom_trust_claims",
+                        {
+                            "captured_at": "2000-01-01T00:00:00Z",
+                            "domain": None,
+                            "cisco_layers": [],
+                            "security": None,
+                        },
+                        guard_home=home,
+                    )
+                    if empty != {
+                        "resolution": None,
+                        "layers": [],
+                        "local_security": None,
+                    }:
+                        raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
+                    health = native_resident_health(guard_home=home, timeout_seconds=2.0)
+                if supports_mcp_surface_claims(status, health, feature):
+                    return True
+        elif (
+            not status.available
+            and status.identity is None
+            and status.mode != "force"
+            and hostless
+            and native_runtime_hostless()
+        ):
+            return False
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable") from exc
+    raise NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")
+
+
+def _probe(home: Path, *, feature: str = "aibom-mcp-surface-trust-claims-v1") -> bool:
     # Keep process and resident capability discovery out of module initialization.
-    from .aibom_mcp_surface_capability import launcher_supports_mcp_surface_claims, supports_mcp_surface_claims
+    from .aibom_mcp_surface_capability import (
+        launcher_supports_mcp_surface_claims,
+        supports_mcp_surface_claims,
+    )
     from .native_resident_health import native_resident_health
     from .native_runtime import native_runtime_status
 
     deadline = time.monotonic() + 2.0
     try:
         status = native_runtime_status(deadline_monotonic=deadline)
-        if not launcher_supports_mcp_surface_claims(status):
+        if not launcher_supports_mcp_surface_claims(status, feature):
             return False
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return False
         health = native_resident_health(guard_home=home, timeout_seconds=remaining)
-        return supports_mcp_surface_claims(status, health)
+        return supports_mcp_surface_claims(status, health, feature)
     except (OSError, RuntimeError, ValueError):
         return False
 
@@ -86,7 +166,7 @@ def bounded_mcp_surface_label(label: str) -> bool:
 
 
 def native_mcp_surface_claims(
-    surface: McpSurfaceFacts,
+    surface: McpSurfaceFacts | McpManifestFacts,
     *,
     captured_at: str,
     cisco_layers: list[dict[str, object]],
@@ -96,16 +176,24 @@ def native_mcp_surface_claims(
 ) -> dict[str, Any]:
     from .native_runner_authority import NativeRunnerAuthorityError
 
+    manifest = isinstance(surface, McpManifestFacts)
+    kind = "manifest" if manifest else "surface"
+    schema = "guard.aibom-mcp-manifest-claims-result.v1" if manifest else _SURFACE_SCHEMA
     answer = send(
-        "aibom_mcp_surface_trust_claims",
-        {"captured_at": captured_at, "surface": surface.to_wire(), "cisco_layers": cisco_layers, "security": security},
+        f"aibom_mcp_{kind}_trust_claims",
+        {
+            "captured_at": captured_at,
+            kind: surface.to_wire(),
+            "cisco_layers": cisco_layers,
+            "security": security,
+        },
         guard_home=guard_home,
     )
     resolution = answer.get("resolution")
     metadata = resolution.get("metadata") if isinstance(resolution, dict) else None
     if (
         set(answer) != {"schema", "layers", "local_security", "resolution"}
-        or answer.get("schema") != _SURFACE_SCHEMA
+        or answer.get("schema") != schema
         or not isinstance(metadata, dict)
         or metadata.get("trustDomain") != "mcp"
         or not isinstance(answer.get("layers"), list)

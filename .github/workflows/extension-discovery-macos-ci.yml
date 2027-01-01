@@ -165,6 +165,12 @@ on:
       - 'rust/crates/guard-runtime/src/context_digest*.rs'
       - 'rust/crates/guard-command/src/launch_identity*.rs'
       - 'tests/test_installed_surface_read_retirement.py'
+      - 'tests/test_installed_aibom_mcp_manifest_claims.py'
+      - 'src/codex_plugin_scanner/guard/aibom_mcp_surface_runtime.py'
+      - 'src/codex_plugin_scanner/trust_mcp_scoring.py'
+      - 'src/codex_plugin_scanner/guard/aibom_trust_metadata.py'
+      - 'rust/crates/guard-runtime/src/scanner_mcp_manifest_trust.rs'
+      - 'rust/crates/guard-runtime/src/aibom_trust_claims.rs'
       - 'tests/test_installed_scanner_static_verification.py'
       - 'src/codex_plugin_scanner/verification_static_manifest*.py'
       - 'rust/crates/guard-runtime/src/scanner_static_verification.rs'
@@ -473,7 +479,7 @@ jobs:
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
           HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py tests/test_installed_aibom_mcp_manifest_claims.py --tb=short
       - name: Prove installed macOS prior stable surface read retirement
         shell: bash
         env:
@@ -495,7 +501,7 @@ jobs:
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
           HOL_GUARD_NATIVE_BINARY="$runtime" "$installed" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$runtime"
-          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py tests/test_installed_aibom_mcp_manifest_claims.py --tb=short
       - name: Prove installed macOS current local CLI history replay
         shell: bash
         env:
