@@ -1,0 +1,1034 @@
+[
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": null,
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest issues: version",
+        "findings": [
+          {
+            "rule_id": "GEMINI_FIELD_MISSING_VERSION",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini field \"version\" missing",
+            "description": "Gemini extension manifest requires a \"version\" string.",
+            "remediation": "Add \"version\" to gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "١.２.३",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0xx",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3\\n",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest issues: version-semver",
+        "findings": [
+          {
+            "rule_id": "GEMINI_VERSION_BAD_SEMVER",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini extension version is not semver",
+            "description": "Gemini extension version \"1.2.3\\n\" should match X.Y.Z.",
+            "remediation": "Update gemini-extension.json version to semver.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0xxxx",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3\\n\\n",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest issues: version-semver",
+        "findings": [
+          {
+            "rule_id": "GEMINI_VERSION_BAD_SEMVER",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini extension version is not semver",
+            "description": "Gemini extension version \"1.2.3\\n\\n\" should match X.Y.Z.",
+            "remediation": "Update gemini-extension.json version to semver.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "xxxxxxxxxxxxxxxxxxxxxxxxxxx0xx",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "version-__hol_scanner_slot_2__",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest issues: version-semver",
+        "findings": [
+          {
+            "rule_id": "GEMINI_VERSION_BAD_SEMVER",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini extension version is not semver",
+            "description": "Gemini extension version \"version-__hol_scanner_slot_2__\" should match X.Y.Z.",
+            "remediation": "Update gemini-extension.json version to semver.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": false,
+      "decimal_version": null,
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest issues: name, version",
+        "findings": [
+          {
+            "rule_id": "GEMINI_FIELD_MISSING_NAME",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini field \"name\" missing",
+            "description": "Gemini extension manifest requires a \"name\" string.",
+            "remediation": "Add \"name\" to gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_FIELD_MISSING_VERSION",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini field \"version\" missing",
+            "description": "Gemini extension manifest requires a \"version\" string.",
+            "remediation": "Add \"version\" to gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "present",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      "__init__.py"
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "missing",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      "missing-context"
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest context/MCP issues: 1",
+        "findings": [
+          {
+            "rule_id": "GEMINI_CONTEXT_FILE_MISSING",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini context file is missing",
+            "description": "contextFileName points to \"missing-context\", but that file is missing.",
+            "remediation": "Add the context file or remove contextFileName.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "unsafe",
+      "mcp": "absent",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      "../outside"
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest context/MCP issues: 1",
+        "findings": [
+          {
+            "rule_id": "GEMINI_CONTEXT_FILE_UNSAFE",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini context file path is unsafe",
+            "description": "contextFileName must stay within the repository root; received \"../outside\".",
+            "remediation": "Use a relative in-repository path for contextFileName.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [
+        false,
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "context": "missing",
+      "mcp": "invalid",
+      "exclude_tools_valid": false,
+      "hooks_incomplete": true,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      "missing-context",
+      "invalid1.toml",
+      "valid1.toml",
+      "decode.toml",
+      "missing.toml",
+      "invalid4.toml",
+      "invalid1.toml"
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Invalid Gemini command TOML files: invalid1.toml, decode.toml, missing.toml",
+        "findings": [
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "invalid1.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "invalid1.toml",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "decode.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "decode.toml",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "missing.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "missing.toml",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "invalid4.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "invalid4.toml",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "invalid1.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "invalid1.toml",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest context/MCP issues: 3",
+        "findings": [
+          {
+            "rule_id": "GEMINI_CONTEXT_FILE_MISSING",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini context file is missing",
+            "description": "contextFileName points to \"missing-context\", but that file is missing.",
+            "remediation": "Add the context file or remove contextFileName.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_MCP_SERVERS_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini mcpServers must be an object",
+            "description": "The mcpServers field should be a JSON object keyed by server name.",
+            "remediation": "Update mcpServers to an object in gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "GEMINI_EXCLUDE_TOOLS_INVALID",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini excludeTools must be an array of strings",
+            "description": "excludeTools should list command names as string values.",
+            "remediation": "Fix excludeTools in gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini extension hook configuration",
+        "passed": false,
+        "points": 0,
+        "max_points": 0,
+        "message": "Gemini extension hook declarations could not be fully checked",
+        "findings": [
+          {
+            "rule_id": "GEMINI_HOOKS_UNCHECKED",
+            "severity": "info",
+            "category": "gemini",
+            "title": "Gemini hook coverage is incomplete",
+            "description": "The hook file is unreadable, malformed, or contains unsupported declarations.",
+            "remediation": "Use the Gemini CLI hook schema in a readable file inside the extension.",
+            "file_path": "hooks/hooks.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": false
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "object",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "MCP remote transports are hardened",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "The configuration declares no remote MCP URLs.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [
+        true,
+        false
+      ],
+      "context": "absent",
+      "mcp": "object",
+      "exclude_tools_valid": true,
+      "hooks_incomplete": true,
+      "transport_hardened": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      "",
+      "valid1.toml",
+      "invalid1.toml"
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Invalid Gemini command TOML files: invalid1.toml",
+        "findings": [
+          {
+            "rule_id": "GEMINI_COMMAND_TOML_INVALID",
+            "severity": "medium",
+            "category": "gemini",
+            "title": "Gemini command TOML is invalid",
+            "description": "invalid1.toml is not valid TOML.",
+            "remediation": "Fix TOML syntax in the command file.",
+            "file_path": "invalid1.toml",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini context and MCP fields are valid.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini extension hook configuration",
+        "passed": false,
+        "points": 0,
+        "max_points": 0,
+        "message": "Gemini extension hook declarations could not be fully checked",
+        "findings": [
+          {
+            "rule_id": "GEMINI_HOOKS_UNCHECKED",
+            "severity": "info",
+            "category": "gemini",
+            "title": "Gemini hook coverage is incomplete",
+            "description": "The hook file is unreadable, malformed, or contains unsupported declarations.",
+            "remediation": "Use the Gemini CLI hook schema in a readable file inside the extension.",
+            "file_path": "hooks/hooks.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": false
+      },
+      {
+        "name": "MCP remote transports are hardened",
+        "passed": false,
+        "points": 0,
+        "max_points": 4,
+        "message": "Insecure or invalid MCP remote URL declarations: 3.",
+        "findings": [
+          {
+            "rule_id": "MCP_REMOTE_URL_INSECURE",
+            "severity": "high",
+            "category": "security",
+            "title": "MCP remote transport uses an insecure URL",
+            "description": "Remote endpoint declaration 3 requires a valid HTTPS or loopback HTTP URL.",
+            "remediation": "Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "MCP_REMOTE_URL_INSECURE",
+            "severity": "high",
+            "category": "security",
+            "title": "MCP remote transport uses an insecure URL",
+            "description": "Remote endpoint declaration 4 requires a valid HTTPS or loopback HTTP URL.",
+            "remediation": "Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          },
+          {
+            "rule_id": "MCP_REMOTE_URL_INSECURE",
+            "severity": "high",
+            "category": "security",
+            "title": "MCP remote transport uses an insecure URL",
+            "description": "Remote endpoint declaration 5 requires a valid HTTPS or loopback HTTP URL.",
+            "remediation": "Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  },
+  {
+    "facts": {
+      "name_present": true,
+      "decimal_version": "0.0.0",
+      "command_valid": [],
+      "context": "absent",
+      "mcp": "absent",
+      "exclude_tools_valid": false,
+      "hooks_incomplete": false,
+      "transport_hardened": []
+    },
+    "slots": [
+      "gemini-extension.json",
+      "hooks/hooks.json",
+      "1.2.3",
+      ""
+    ],
+    "expected": [
+      {
+        "name": "Gemini manifest required fields",
+        "passed": true,
+        "points": 5,
+        "max_points": 5,
+        "message": "Gemini manifest has required fields.",
+        "findings": [],
+        "applicable": true,
+        "completed": true
+      },
+      {
+        "name": "Gemini command TOML files parse",
+        "passed": true,
+        "points": 0,
+        "max_points": 0,
+        "message": "No Gemini command TOML files detected.",
+        "findings": [],
+        "applicable": false,
+        "completed": true
+      },
+      {
+        "name": "Gemini context and MCP shape",
+        "passed": false,
+        "points": 0,
+        "max_points": 5,
+        "message": "Gemini manifest context/MCP issues: 1",
+        "findings": [
+          {
+            "rule_id": "GEMINI_EXCLUDE_TOOLS_INVALID",
+            "severity": "low",
+            "category": "gemini",
+            "title": "Gemini excludeTools must be an array of strings",
+            "description": "excludeTools should list command names as string values.",
+            "remediation": "Fix excludeTools in gemini-extension.json.",
+            "file_path": "gemini-extension.json",
+            "line_number": null,
+            "source": "native"
+          }
+        ],
+        "applicable": true,
+        "completed": true
+      }
+    ]
+  }
+]

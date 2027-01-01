@@ -3,7 +3,7 @@ mod command_sequences;
 #[path = "date_arguments.rs"]
 mod date_arguments;
 #[path = "entered_directory.rs"]
-mod entered_directory;
+pub(super) mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
 mod head_tail;
 #[path = "safe_reads_jq.rs"]
@@ -186,6 +186,8 @@ pub(super) fn command_read_target(
                     context.home_dir,
                     context.cwd,
                 ))
+            || (!allow_directory
+                && super::chain_temporary::saved_in_missing_folder(value, context))
             || (!allow_directory
                 && super::read_paths::home_hidden_content_read(
                     value,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -172,7 +173,7 @@ def test_policy_fields_reach_the_resident_complete(monkeypatch: pytest.MonkeyPat
 
 
 def test_long_strings_travel_in_lossless_chunks() -> None:
-    tagger = adapter._Tagger()
+    tagger = adapter.OrderedJson(adapter._WIRE)
     text = "é" * 400_000 + "\U0001f600" * 10
     tagged = tagger.tag({"k": text, "n": [text, "short"]})
     assert tagged[0] == "d" and tagged[2][0] == "c"  # type: ignore[index]
@@ -245,6 +246,21 @@ def test_over_cap_envelope_request_only_substitutes_root_output_blobs(monkeypatc
         "output",
         "[redacted]",
     ]
+
+
+@pytest.mark.parametrize("value", [["d", "x", 1, "x", 2], {"unframed": 1}, float("inf")])
+def test_malformed_nested_values_cannot_be_used_as_prepared_input(monkeypatch, value):
+    _recording_resident(monkeypatch, lambda request: _good(request, payload=["d", "input", value]))
+    with pytest.raises(adapter.NativeHookAdapterError, match="native_hook_adapter_payload_invalid"):
+        native_prepare_payload("codex", {})
+
+
+def test_digest_references_cannot_resolve_against_field_names(monkeypatch):
+    key = "k" * 100_000
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    _recording_resident(monkeypatch, lambda request: _good(request, payload=["d", "blob", ["r", digest]]))
+    with pytest.raises(adapter.NativeHookAdapterError, match="native_hook_adapter_payload_invalid"):
+        native_prepare_payload("codex", {key: "small"})
 
 
 def test_digest_references_resolve_against_the_request(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -374,7 +390,7 @@ def test_a_bounded_restart_hold_is_waited_out_inside_the_budget(monkeypatch: pyt
     revival._HOLDS.clear()
     revival.arm_restart_hold(("runtime", "state"))
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE, hold_key=("runtime", "state"))
 
     envelope = adapter.native_action_envelope(
@@ -391,7 +407,7 @@ def test_a_restart_hold_longer_than_the_budget_still_fails_closed(monkeypatch: p
     revival._HOLDS.clear()
     revival.arm_restart_hold(("runtime", "state"))
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE, hold_key=("runtime", "state"))
 
     with pytest.raises(adapter.NativeHookAdapterError) as error:
@@ -413,7 +429,7 @@ def test_another_runtimes_longer_hold_does_not_spend_this_hooks_budget(monkeypat
     revival.arm_restart_hold(("runtime", "state"), now=now - revival.RESTART_HOLD_SECONDS + 0.2)
     revival.arm_restart_hold(("other-runtime", "other-state"), now=now)
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE, hold_key=("runtime", "state"))
 
     envelope = adapter.native_action_envelope(
@@ -434,7 +450,7 @@ def test_a_native_restart_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> N
     revival._HOLDS.clear()
     revival.arm_restart_hold(("other-runtime", "other-state"))
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, revival.RESTART_BLOCKED_CODE)
 
     with pytest.raises(adapter.NativeHookAdapterError) as error:
@@ -450,7 +466,7 @@ def test_a_native_restart_refusal_is_final(monkeypatch: pytest.MonkeyPatch) -> N
 def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
     revival._HOLDS.clear()
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, code)
 
     with pytest.raises(adapter.NativeHookAdapterError):
@@ -465,7 +481,7 @@ def test_a_client_timeout_spends_the_budget_and_is_not_retried(monkeypatch: pyte
 def test_a_dropped_round_trip_without_a_hold_retries_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     revival._HOLDS.clear()
     slept: list[float] = []
-    monkeypatch.setattr(adapter.time, "sleep", slept.append)
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=adapter.time.monotonic, sleep=slept.append))
     seen = _refusing_once(monkeypatch, "native_client_connect_failed")
 
     envelope = adapter.native_action_envelope(

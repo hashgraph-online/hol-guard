@@ -31,8 +31,9 @@ pub(in crate::pretool) fn verified_cwd_list_context(
 }
 
 /// Like [`verified_cwd_list_context`], but a `;` between later steps counts
-/// too. Only a caller that runs the issued text with the resolved directory
-/// as the sandbox's own may pass it: a step after a `;` runs there whatever
+/// too. A caller that proves the `cd` cannot fail may pass it, and so may one
+/// that runs the issued text with the resolved directory as the sandbox's own.
+/// In the sandbox a step after a `;` runs there whatever
 /// the `cd` did, so it cannot fall back to the session's directory as it
 /// would in the user's shell, and that caller reads every path the step
 /// names against the sandbox root as well as the `cd` target.
@@ -312,9 +313,24 @@ fn read_in_context(
     context: PathContext<'_>,
 ) -> bool {
     let segment = &model.segments[index];
-    !cwd_effectful_segment(segment)
+    (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
         && operands::named_here(segment, context)
+}
+
+/// `mkdir -p /tmp/run`: every folder is named from the root, so the step makes
+/// the same folders whichever directory the shell is in.
+pub(in crate::pretool) fn makes_absolute_folders(segment: &crate::CommandSegmentV1) -> bool {
+    let folders = match segment.arguments.as_slice() {
+        [flag, rest @ ..] if matches!(flag.as_str(), "-p" | "--parents") => rest,
+        words => words,
+    };
+    let folders = match folders {
+        [separator, rest @ ..] if separator == "--" => rest,
+        words => words,
+    };
+    segment.executable.as_deref() == Some("mkdir")
+        && folders.iter().all(|folder| folder.starts_with('/'))
 }
 
 fn gap_closes_subshell(model: &CanonicalCommandV1, index: usize) -> bool {
@@ -432,7 +448,8 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
             model.segments[1].executable.as_deref(),
             Some("cp" | "mkdir" | "touch" | "mv" | "ln" | "rm" | "rustfmt")
         );
-    let cwd = if writes {
+    // A folder is never made on the word of a `cd` that climbs out.
+    let cwd = if writes || model.segments[1..].iter().any(makes_absolute_folders) {
         verified_cwd_compound_context(model, context)
     } else {
         verified_read_cwd_compound_context(model, context)
@@ -488,7 +505,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
         );
     }
     model.segments[1..].iter().all(|segment| {
-        !cwd_effectful_segment(segment)
+        (!cwd_effectful_segment(segment) || makes_absolute_folders(segment))
             && exact_safe_segment_with_context(
                 model,
                 segment,

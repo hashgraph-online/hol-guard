@@ -15,8 +15,10 @@ import time
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar, Token
 from pathlib import Path
+from typing import Any
 
 from .native_process_stop_scope import native_process_stop_requested
+from .native_resident_pool_selection import _client_alive, _matches_runtime, lease_idle_locked, reclaimable_idle
 from .native_resident_revival import (
     RESTART_BLOCKED_CODE,
     HoldKey,
@@ -215,16 +217,23 @@ class _PersistentNativeClientPool:
         self._condition = threading.Condition()
         self._closed = False
 
-    def has_idle_client(self) -> bool:
-        """True when a live client is parked and can serve without a spawn."""
+    def has_idle_client(self, expected_runtime_sha256: str | None = None) -> bool:
+        """True when a matching live client is parked and can serve without a spawn."""
 
         with self._condition:
             if self._closed:
                 return False
-            return any(client._process is not None and client._process.poll() is None for client in self._idle)
+            return any(
+                _matches_runtime(client, expected_runtime_sha256) and _client_alive(client) for client in self._idle
+            )
 
     def _lease(
-        self, *, deadline_monotonic: float, idle_only: bool = False, idle_wait_seconds: float = 0.0
+        self,
+        *,
+        deadline_monotonic: float,
+        idle_only: bool = False,
+        idle_wait_seconds: float = 0.0,
+        expected_runtime_sha256: str | None = None,
     ) -> _PersistentNativeClient | None:
         with self._condition:
             if idle_only:
@@ -233,8 +242,11 @@ class _PersistentNativeClientPool:
                     # Preserve the immediate nonwaiting borrow path. Waiting callers
                     # must not take a parked lease after their request has expired.
                     request_deadline=deadline_monotonic if idle_wait_seconds > 0 else None,
+                    expected_runtime_sha256=expected_runtime_sha256,
                 )
             while not self._closed:
+                if expected_runtime_sha256 is not None and time.monotonic() >= deadline_monotonic:
+                    break
                 # Timed-out requests may have no teardown budget left. Retain
                 # ownership until close confirms containment, but reclaim
                 # completed retirees instead of permanently exhausting slots.
@@ -246,25 +258,37 @@ class _PersistentNativeClientPool:
                 # the pool can still open one of its own. Not while a restart
                 # hold is armed: the resident is crash-looping, and a new
                 # stream would only start another client the hold refuses.
+                matching = [client for client in self._idle if _matches_runtime(client, expected_runtime_sha256)]
                 spare_last = (
                     _BACKGROUND_LANE.get()
-                    and len(self._idle) == 1
+                    and len(matching) == 1
                     and len(self._clients) < _MAX_PERSISTENT_CLIENTS
                     and not restart_hold_active(self._hold_key)
                 )
-                if self._idle and not spare_last:
-                    client = self._idle.pop()
+                if matching and not spare_last:
+                    client = matching[-1]
+                    self._idle.remove(client)
                     self._parked_at.pop(client, None)
                     return client
                 if len(self._clients) < _MAX_PERSISTENT_CLIENTS:
+                    binding: dict[str, Any] = (
+                        {} if expected_runtime_sha256 is None else {"expected_runtime_sha256": expected_runtime_sha256}
+                    )
                     client = _PersistentNativeClient(
                         executable=self._executable,
                         state_dir=self._state_dir,
                         environment=self._environment,
                         failure_recorder=_LAST_FAILURE_CODE.set,
+                        **binding,
                     )
                     self._clients.add(client)
                     return client
+                stale = reclaimable_idle(self._idle, self._retiring, expected_runtime_sha256)
+                if stale is not None:
+                    self._idle.remove(stale)
+                    self._parked_at.pop(stale, None)
+                    self._retiring.add(stale)
+                    continue
                 remaining = deadline_monotonic - time.monotonic()
                 if remaining <= 0:
                     break
@@ -273,40 +297,22 @@ class _PersistentNativeClientPool:
         return None
 
     def _lease_idle_locked(
-        self, wait_until: float, *, request_deadline: float | None = None
+        self,
+        wait_until: float,
+        *,
+        request_deadline: float | None = None,
+        expected_runtime_sha256: str | None = None,
     ) -> _PersistentNativeClient | None:
-        """Borrow a live parked stream, waiting until ``wait_until`` for one in use.
-
-        Readiness is advisory: another caller can borrow the last stream before
-        dispatch, so a stream is selected and removed atomically. The wait only
-        covers streams this pool already has busy; with none, nothing can be
-        parked and the caller is answered at once, so asking never starts one.
-        """
-
-        while not self._closed:
-            # Recheck after every condition wait, before consuming a parked
-            # lease: a closing owner must never retire the resident's last stream.
-            if native_process_stop_requested() or (
-                request_deadline is not None and time.monotonic() >= request_deadline
-            ):
-                _LAST_FAILURE_CODE.set("native_client_timed_out")
-                return None
-            for client in reversed(self._idle):
-                if _client_alive(client):
-                    self._idle.remove(client)
-                    self._parked_at.pop(client, None)
-                    return client
-            idle = set(self._idle)
-            busy = any(
-                _client_alive(client) for client in self._clients if client not in idle and client not in self._retiring
-            )
-            remaining = wait_until - time.monotonic()
-            if not busy or remaining <= 0:
-                return None
-            # Stop scopes do not notify this pool's condition. Wake periodically
-            # so a closing owner does not wait through the full idle grace.
-            self._condition.wait(timeout=min(remaining, 0.05))
-        return None
+        return lease_idle_locked(
+            self,
+            wait_until,
+            request_deadline=request_deadline,
+            expected_runtime_sha256=expected_runtime_sha256,
+            stop_requested=native_process_stop_requested,
+            now=time.monotonic,
+            record_failure=_LAST_FAILURE_CODE.set,
+            client_alive=_client_alive,
+        )
 
     def request(
         self,
@@ -317,6 +323,7 @@ class _PersistentNativeClientPool:
         idle_only: bool = False,
         idle_wait_seconds: float = 0.0,
         native_restart_wait: bool = False,
+        expected_runtime_sha256: str | None = None,
     ) -> bytes | None:
         """Send one request. ``diagnostic`` asks a question about the resident
         rather than giving it work: the answer must not arm or clear the hold
@@ -335,7 +342,7 @@ class _PersistentNativeClientPool:
             not idle_only
             and not native_restart_wait
             and restart_hold_active(self._hold_key)
-            and not self.has_idle_client()
+            and not self.has_idle_client(expected_runtime_sha256)
         ):
             # The Rust client just refused to respawn a crash-looping resident.
             # Answer the same bounded refusal instead of spawning a client per call.
@@ -343,7 +350,10 @@ class _PersistentNativeClientPool:
             _LAST_HOLD_KEY.set(self._hold_key)
             return restart_blocked_frame()
         client = self._lease(
-            deadline_monotonic=deadline_monotonic, idle_only=idle_only, idle_wait_seconds=idle_wait_seconds
+            deadline_monotonic=deadline_monotonic,
+            idle_only=idle_only,
+            idle_wait_seconds=idle_wait_seconds,
+            expected_runtime_sha256=expected_runtime_sha256,
         )
         if client is None:
             return None
@@ -351,9 +361,12 @@ class _PersistentNativeClientPool:
         reusable_refusal = False
         try:
             _record_resident_request(payload)
+            borrow_only = idle_only or (
+                expected_runtime_sha256 is None and getattr(client, "_expected_runtime_sha256", None) is not None
+            )
             response = (
                 client.request(payload, deadline_monotonic=deadline_monotonic, allow_start=False)
-                if idle_only
+                if borrow_only
                 else client.request(payload, deadline_monotonic=deadline_monotonic)
             )
             if response is not None and not diagnostic:
@@ -467,11 +480,6 @@ class _PersistentNativeClientPool:
             _contain_persistent_resident(client)
         with self._condition:
             return not self._clients
-
-
-def _client_alive(client: _PersistentNativeClient) -> bool:
-    process = client._process
-    return process is not None and process.poll() is None
 
 
 def _contain_persistent_resident(client: _PersistentNativeClient) -> None:

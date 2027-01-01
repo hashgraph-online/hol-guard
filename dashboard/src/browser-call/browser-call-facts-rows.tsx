@@ -1,4 +1,4 @@
-import { HiMiniCodeBracket, HiMiniKey, HiMiniShieldExclamation } from "react-icons/hi2";
+import { HiMiniCodeBracket, HiMiniKey, HiMiniPuzzlePiece, HiMiniShieldExclamation } from "react-icons/hi2";
 import type { GuardBrowserCallFactsV1 } from "../guard-types";
 import { escapeBidi } from "../mcp-call/mcp-input";
 import { CardRow, Flag } from "./browser-call-parts";
@@ -76,11 +76,27 @@ function SignInFileRow({ facts }: { facts: GuardBrowserCallFactsV1 }) {
   );
 }
 
-/** What a script, a permission call or a sign-in file names, as Core read it from the call. */
+function PageToolRow({ facts }: { facts: GuardBrowserCallFactsV1 }) {
+  const tool = facts.page_tool;
+  if (tool === undefined) return null;
+  return (
+    <div data-browser-page-tool>
+      <CardRow icon={HiMiniPuzzlePiece} label="This page's own tool">
+        <span className="break-all text-brand-dark">{tool.name === undefined ? "The call gives no name Guard can show" : escapeBidi(tool.name)}</span>
+        <span className="mt-1 text-brand-dark/80">
+          The page wrote this tool and its name. If the page calls it read only, that is the page's claim. Guard can't check it.
+        </span>
+      </CardRow>
+    </div>
+  );
+}
+
+/** What a script, a permission call, a sign-in file or a page's tool names, as Core read it from the call. */
 export function BrowserCallFactsRows({ facts }: { facts?: GuardBrowserCallFactsV1 }) {
   if (facts === undefined) return null;
   return (
     <>
+      <PageToolRow facts={facts} />
       <SignInFileRow facts={facts} />
       <PermissionRow facts={facts} />
       <ScriptRow facts={facts} />

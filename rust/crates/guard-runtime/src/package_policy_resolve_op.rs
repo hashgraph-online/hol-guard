@@ -35,8 +35,9 @@ mod daemon;
 #[path = "package_policy_resolve_wire.rs"]
 mod wire;
 use approvals::{
-    is_durable_exact_artifact_approval, is_fresh_artifact_approval,
-    is_legacy_package_local_approval, is_waited_exact_cloud_package_approval,
+    blood_review_floor, consuming_blood_approval, is_durable_exact_artifact_approval,
+    is_fresh_artifact_approval, is_legacy_package_local_approval,
+    is_waited_exact_cloud_package_approval,
 };
 pub(crate) use wire::evaluate_package_policy_resolve;
 
@@ -201,8 +202,15 @@ pub(crate) fn rewrite(
     Ok(merged)
 }
 
-fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String> {
+fn resolve(
+    request: &PackagePolicyResolveRequestV1,
+    special_one_shot_claims: bool,
+) -> Result<Resolution, String> {
     let original = parse_evaluation(&request.evaluation)?;
+    let blood_fresh_only =
+        guard_command::supply_chain_package_eval::blood_update_requires_fresh_approval(
+            &request.evaluation,
+        );
     let policy_action = original
         .get("policy_action")
         .and_then(Value::as_str)
@@ -213,6 +221,11 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
             &[json!(policy_action), current.clone()],
             GuardAction::Block,
         ),
+    };
+    let effective = if blood_fresh_only {
+        blood_review_floor(request, effective)
+    } else {
+        effective
     };
     let current = if effective.as_str() == policy_action {
         original.clone()
@@ -283,12 +296,25 @@ fn resolve(request: &PackagePolicyResolveRequestV1) -> Result<Resolution, String
     let waited_exact_cloud_approval = decision.is_some_and(|row| {
         is_waited_exact_cloud_package_approval(row, approval_request, &request.artifact_id)
     });
-    let fresh_local_approval = decision
-        .is_some_and(|row| is_fresh_artifact_approval(row, approval_request))
-        || legacy_local_approval
-        || waited_exact_cloud_approval;
-    let durable_exact_approval =
-        decision.is_some_and(|row| is_durable_exact_artifact_approval(row, &request.artifact_id));
+    let fresh_artifact_approval =
+        decision.is_some_and(|row| is_fresh_artifact_approval(row, approval_request));
+    let consumes_fresh = consuming_blood_approval(
+        decision,
+        request,
+        fresh_artifact_approval,
+        legacy_local_approval,
+        waited_exact_cloud_approval,
+        special_one_shot_claims,
+        daemon_authority,
+    );
+    let fresh_local_approval = if blood_fresh_only {
+        consumes_fresh
+    } else {
+        fresh_artifact_approval || legacy_local_approval || waited_exact_cloud_approval
+    };
+    let durable_exact_approval = !blood_fresh_only
+        && decision
+            .is_some_and(|row| is_durable_exact_artifact_approval(row, &request.artifact_id));
     let current_value = json!(effective.as_str());
     let stored_hash: Option<Value> = match decision {
         Some(row) => row.get("artifact_hash").cloned(),
@@ -448,7 +474,9 @@ pub(crate) fn resolve_unclaimed_resolution(
     if malformed(request) || request.claim_saved_approval || request.claim_succeeded.is_some() {
         return Err(invalid());
     }
-    let resolution = resolve(request)?;
+    // Relayed package calls use the generic batch claim, not Python's special
+    // exact-Cloud or legacy local-once consuming methods.
+    let resolution = resolve(request, false)?;
     if resolution.claim.is_some() {
         return Err(invalid());
     }

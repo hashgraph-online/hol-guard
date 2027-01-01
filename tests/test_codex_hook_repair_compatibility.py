@@ -9,6 +9,7 @@ from codex_plugin_scanner.guard import codex_harness_client as codex_adapter
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
 from tests.codex_hook_integrity_fixtures import validate_codex_hook_launch
+from tests.codex_install_flow_support import native_hook_argv
 
 
 def _command(config: dict[str, object], name: str) -> list[str]:
@@ -40,7 +41,7 @@ def test_repair_keeps_an_open_codex_session_authenticated(
     context.workspace_dir.mkdir(parents=True)
     monkeypatch.setattr(codex_adapter, "_post_tool_hook_timeout_seconds", lambda _context: 35)
     harness_support.install("codex", context)
-    old_bridge_command = codex_adapter._hook_command_parts(context)
+    old_bridge_command = native_hook_argv(context)
     old_config_json = old_bridge_command[-1]
     old_config = json.loads(old_config_json)
 

@@ -20,7 +20,6 @@ import json
 import os
 import queue
 import re
-import resource
 import subprocess
 import threading
 import time
@@ -314,6 +313,8 @@ def run_hook_phase(cli: Path, env: dict[str, str], root: Path, *, warmup: int, s
             )
             return elapsed, label, detail
 
+        import resource  # Not on Windows, where only the MCP lane of this file is used.
+
         warmup_ms = [call()[0] for _ in range(warmup)]
         before_service = service_snapshot(baseline, root)
         before_children = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -372,12 +373,14 @@ class _ProxySession:
         assert self.process.stdin is not None
         self.process.stdin.write((json.dumps(message) + "\n").encode("utf-8"))
 
-    def request(self, message: dict[str, object]) -> tuple[float, dict[str, object]]:
+    def request(
+        self, message: dict[str, object], *, seconds: float = _CALL_TIMEOUT_SECONDS
+    ) -> tuple[float, dict[str, object]]:
         started = time.perf_counter_ns()
         self.notify(message)
         while True:
             try:
-                line = self._lines.get(timeout=_CALL_TIMEOUT_SECONDS)
+                line = self._lines.get(timeout=seconds)
             except queue.Empty as error:
                 tail = self._stderr_path.read_text(encoding="utf-8", errors="replace")[-STDERR_TAIL:]
                 raise TimeoutError(f"proxy did not answer request {message.get('id')}: {tail}") from error

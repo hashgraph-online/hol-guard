@@ -23,6 +23,7 @@ from typing import Any
 
 from .installed_authority_migration_turn import installed_authority_migration_turn
 from .native_policy_snapshot_constants import NativePolicySnapshotError
+from .runtime import command_inspection_terminal_wire as terminal
 from .runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY, CommandSafetyExtensionRegistry
 from .runtime.extension_control_authority import AuthorityHealth, ExtensionControlAuthorityView
 from .runtime.extension_control_runtime import ExtensionControlRuntime, ExtensionControlRuntimeSnapshot
@@ -57,7 +58,54 @@ class _InstalledAuthorityMigrationError(Exception):
 WORKER_MIGRATION_TURN_WAIT_SECONDS = 180.0
 _SLOW_MIGRATION_SECONDS = 5.0
 _MIGRATION_RETRY_INTERVAL_SECONDS = 5.0
+_MIGRATION_MAX_RETRY_INTERVAL_SECONDS = 120.0
 _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS = 0.25
+
+
+class MigrationRetry:
+    """When a failed migration may be tried again.
+
+    An attempt can hold the authority lock for more than a minute, and policy
+    publication and every hook need that lock. Repeated failures wait longer,
+    and at least as long as the last attempt took, so they get their turn.
+    The wait stays bounded because hooks fail closed until a migration lands.
+    """
+
+    def __init__(self) -> None:
+        self._failures = 0
+        self._retry_at = 0.0
+
+    def waiting(self) -> bool:
+        return time.monotonic() < self._retry_at
+
+    def failed(self, elapsed: float) -> None:
+        # The exponent is capped: a long outage must not build a huge number.
+        delay = _MIGRATION_RETRY_INTERVAL_SECONDS * 3 ** min(self._failures, 5)
+        self._failures += 1
+        self._retry_at = time.monotonic() + min(max(delay, elapsed), _MIGRATION_MAX_RETRY_INTERVAL_SECONDS)
+
+    def busy(self) -> None:
+        """Another process holds the turn, which is not a failure."""
+
+        self._retry_at = time.monotonic() + _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS
+
+    def succeeded(self) -> None:
+        self._failures = 0
+        self._retry_at = 0.0
+
+    def attempt(self, store: GuardStore, *, on_phase: Callable[[str], None] | None = None) -> bool:
+        """Migrate unless a failed attempt is still being waited out."""
+
+        if self.waiting():
+            return False
+        busy: list[bool] = []
+        started = time.monotonic()
+        if migrate_installed_authority(store, on_phase=on_phase, on_busy=lambda: busy.append(True)):
+            self.succeeded()
+            return True
+        if not busy:
+            self.failed(time.monotonic() - started)
+        return False
 
 
 def _verify_installed_bundle_early() -> None:
@@ -160,7 +208,7 @@ class ExtensionControlHost:
         self.store = store
         self._installed_authority_pending = False
         self._installed_authority_busy = False
-        self._installed_authority_retry_at = 0.0
+        self._installed_authority_retry = MigrationRetry()
         self._on_core_registry = False
         try:
             busy_migration = False
@@ -200,15 +248,18 @@ class ExtensionControlHost:
             nonlocal busy
             busy = True
 
+        started = time.monotonic()
         if not migrate_installed_authority(self.store, wait_seconds=0.0, on_busy=mark_busy):
             self._installed_authority_pending = True
             self._installed_authority_busy = busy
-            self._installed_authority_retry_at = time.monotonic() + (
-                _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS if busy else _MIGRATION_RETRY_INTERVAL_SECONDS
-            )
+            if busy:
+                self._installed_authority_retry.busy()
+            else:
+                self._installed_authority_retry.failed(time.monotonic() - started)
             raise _InstalledAuthorityMigrationError
         self._installed_authority_pending = False
         self._installed_authority_busy = False
+        self._installed_authority_retry.succeeded()
 
     def _enroll_authority_by_default(self) -> None:
         """Enroll a fresh install so its controls are protected without a setup step."""
@@ -295,8 +346,7 @@ class ExtensionControlHost:
             return snapshot
 
         if self._installed_authority_pending:
-            now = time.monotonic()
-            if now < self._installed_authority_retry_at:
+            if self._installed_authority_retry.waiting():
                 # A failed native migration is fail-closed, but it must not
                 # make every hook pay the migration cost while the authority
                 # service is unavailable. Keep serving the current tampered
@@ -309,7 +359,6 @@ class ExtensionControlHost:
                     return self.runtime.current()
                 tampered = self.store._tampered_view(self.api.catalog_digest)
                 return self.runtime.refresh(tampered)
-            self._installed_authority_retry_at = 0.0
             self._enroll_authority_by_default()
         try:
             try:
@@ -324,13 +373,19 @@ class ExtensionControlHost:
         except NativeCommandControlAuthorityUnavailableError:
             return self.runtime.current()
 
-    def respond(self, method: str, path: str, payload: dict[str, object]) -> dict[str, object]:
+    def respond(
+        self, method: str, path: str, payload: dict[str, object], *, terminal_offer: str | None = None
+    ) -> dict[str, object]:
         """The whole reply for one extension-control request."""
 
         from .extension_controls.extension_control_api import ExtensionControlApiError
 
         try:
-            if method == "GET" and path in _READS:
+            if method == "POST" and path == "/v1/extension-controls/inspect" and terminal_offer == terminal.VERSION:
+                body = self.api.inspect_command_terminal(payload, offer=terminal_offer)
+                if isinstance(body, terminal.TerminalInspection):
+                    return {"status": 200, terminal.REPLY_FIELD: body.wire, "no_store": True}
+            elif method == "GET" and path in _READS:
                 body = getattr(self.api, _READS[path])()
             elif method == "POST" and path in _WRITES:
                 body = getattr(self.api, _WRITES[path])(payload)
@@ -384,6 +439,12 @@ def extension_control(store: GuardStore, args: Mapping[str, Any]) -> dict[str, o
     payload = args.get("payload", {})
     if method not in {"GET", "POST"} or not isinstance(path, str) or not isinstance(payload, dict):
         raise LibraryCallError("invalid_arguments")
+    # This field belongs to the authenticated internal library arguments, not
+    # the public HTTP payload. Older workers ignore it; the current native
+    # edge may opt in for this single, already authorized resident request.
+    offer = args.get(terminal.OFFER_FIELD)
+    if method == "POST" and path == "/v1/extension-controls/inspect" and offer == terminal.VERSION:
+        return host_for(store).respond(method, path, payload, terminal_offer=terminal.VERSION)
     return host_for(store).respond(method, path, payload)
 
 

@@ -68,6 +68,15 @@ def test_changed_path_gate_maps_every_production_adapter(monkeypatch: pytest.Mon
     assert changed == (path,)
 
 
+def test_attribution_bridge_is_only_native_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "src/codex_plugin_scanner/guard/native_aibom_attribution.py"
+    manifest = MODULE._manifest()
+    owners = [node for node in manifest["nodes"] if any(MODULE._matches(path, pattern) for pattern in node["paths"])]
+    assert [(owner["id"], owner["class"]) for owner in owners] == [("native_edge_launcher", "python_transport")]
+    monkeypatch.setattr(MODULE, "_changed_files", lambda _base_ref: (path,))
+    assert MODULE._changed_path_gate(manifest, "base") == (path,)
+
+
 def test_uncertain_response_decoder_is_only_resident_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     path = "src/codex_plugin_scanner/guard/native_resident_uncertainty.py"
     manifest = MODULE._manifest()

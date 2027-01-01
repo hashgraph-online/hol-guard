@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use guard_command::contained_entry::{self, Gate};
 use guard_command::pretool::{
     evaluate_pre_tool_envelope_with_context, evaluate_pre_tool_envelope_with_execution_context,
     PathContext,
@@ -10,6 +11,19 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 pub const WORKSPACE: &str = "native_workspace_containment_required";
+
+/// Turn Claude Code's sandbox switch on or off. Codex is always off here: a
+/// harness the file does not name keeps the default of its platform, which is
+/// on for both.
+pub fn set_switch(guard_home: &Path, on: bool) {
+    let named = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let gate = if on {
+        Gate::with_declined(named(&["claude-code"]), named(&["codex"]))
+    } else {
+        Gate::with_declined(named(&[]), named(&["claude-code", "codex"]))
+    };
+    contained_entry::write(guard_home, &gate.unwrap()).unwrap();
+}
 
 /// The controls an installed hook evaluates with; without them no command is
 /// converted to a sandbox run.

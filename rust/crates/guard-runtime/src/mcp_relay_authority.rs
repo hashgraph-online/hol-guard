@@ -8,17 +8,20 @@
 //! the proxy's fail-closed "no native decision" response, so the relay can
 //! never forward a call nobody decided.
 
+use guard_browser_relay::page_gate::PageLoad;
 use serde_json::{json, Map, Value};
 
 use crate::mcp_relay_catalog::{CatalogSnapshot, RelayCatalog};
 
-const BLOCKED_CODE: i64 = -32001;
+pub(crate) const BLOCKED_CODE: i64 = -32001;
 const NO_DECISION: &str = "HOL Guard could not obtain a native decision for this tool call.";
 const VERSION_SKEW: &str = "HOL Guard was updated while this MCP session was running, so this \
      session cannot decide the tool call. Restart the session, or run `hol-guard repair` if this \
      message returns.";
 const SYNC_FAILED: &str =
     "HOL Guard could not synchronize the MCP server notification stream before this tool call.";
+/// What the agent is told about a call that was not decided, and so never reached the server.
+pub(crate) const UNDECIDED: [&str; 3] = [NO_DECISION, VERSION_SKEW, SYNC_FAILED];
 
 /// A `tools/call` the authority allowed, bound to the catalog it saw.
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +130,11 @@ pub(crate) trait RelayAuthority {
         Some(false)
     }
 
+    /// The same for a load of the person's turn, whose form nobody is asked about.
+    fn persons_load_leaves(&mut self, load: &PageLoad) -> Option<bool> {
+        self.load_leaves(&load.url, load.redirected)
+    }
+
     /// Finish recording after the host was sent a response, so that work
     /// never delays the response itself.
     fn settle(&mut self) {}
@@ -136,6 +144,20 @@ pub(crate) trait RelayAuthority {
     /// response; the authority owns delivery, never blocks on it, and keeps
     /// a report the resident did not record due for a later `settle`.
     fn catalog_complete(&mut self, _tools: &[Value]) {}
+
+    /// Adds the tools Guard itself answers to the listing the host gets. The catalog has the
+    /// server's own listing already.
+    fn offer_own_tools(&self, _listing: &mut Value) {}
+
+    /// The answer to a call that never reaches the server: one of Guard's own tools, or any call
+    /// while the person has the browser.
+    fn answer_itself(
+        &mut self,
+        _id: Option<&Value>,
+        _params: &Map<String, Value>,
+    ) -> Option<Value> {
+        None
+    }
 }
 
 /// Fail-closed authority that decides nothing.

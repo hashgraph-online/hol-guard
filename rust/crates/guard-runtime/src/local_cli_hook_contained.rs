@@ -23,7 +23,6 @@ use crate::local_cli_hook_op::Launch;
 pub(crate) const ALLOW_CONTAINED_WITH_GRANT: &str = "allow-contained-with-grant";
 /// The review `workspace_contained` leaves when the sandbox cannot run the
 /// program; `guard_command::pretool::workspace_contained::OUTSIDE_ROOTS_REASON`.
-#[cfg(test)]
 pub(crate) const OUTSIDE_ROOTS_REASON: &str =
     "native_workspace_containment_executable_outside_roots";
 /// The reason code a sandbox-bound command the grant widens is routed to;
@@ -35,9 +34,17 @@ pub(crate) const GRANT_REASON: &str = concat!(
     "local CLI access you approved on this device."
 );
 
+pub(crate) const GRANT_CHANGED: &str = "The local CLI grant changed before launch.";
+pub(crate) const GRANT_BLOCKED: &str = "This device blocked the local CLI this command launches.";
+pub(crate) const STATE_CAPABILITIES: [&str; 2] = ["state-dir-read", "state-dir-write"];
 /// Every capability a grant may turn on, in their canonical order.
-pub(crate) const GRANT_CAPABILITIES: [&str; 3] =
-    ["loopback-network", "state-dir-read", "state-dir-write"];
+pub(crate) const GRANT_CAPABILITIES: [&str; 3] = [
+    "loopback-network",
+    STATE_CAPABILITIES[0],
+    STATE_CAPABILITIES[1],
+];
+const SANDBOX: &str = "sandbox-required";
+const BLOCK: &str = "block";
 const REFINABLE_ACTIONS: [&str; 4] = ["allow", "review", "require-reapproval", "warn"];
 
 /// The grant step's answer: its state, the CLI it read, and the capability
@@ -64,7 +71,7 @@ impl Refined {
 
 /// Whether the action stays inside the workspace sandbox whatever the grant.
 pub(crate) fn sandbox_bound(request: &LocalCliHookRequestV1) -> bool {
-    request.current_action == "sandbox-required"
+    request.current_action == SANDBOX
 }
 
 /// Whether an allowed grant lifts this unbounded action to `allow`: `allow`
@@ -93,7 +100,7 @@ pub(crate) fn refine(
     let bound = sandbox_bound(request);
     match answer {
         Ok((Some("blocked"), _, _)) => Refined {
-            action: "block".to_owned(),
+            action: BLOCK.to_owned(),
             ..Refined::default()
         },
         Ok((Some("allowed"), _, _)) if !bound && lifts(request) => Refined {
@@ -138,10 +145,58 @@ pub(crate) fn refine(
 pub(crate) fn contained_route() -> Value {
     json!({
         "decision": "deny",
-        "minimum_action": "sandbox-required",
-        "policy_action": "sandbox-required",
+        "minimum_action": SANDBOX,
+        "policy_action": SANDBOX,
         "reason_code": WORKSPACE_REASON,
         "reason": GRANT_REASON,
+    })
+}
+
+/// The installed bridge also reads answers from earlier residents. Keep
+/// the route binding and accepted capability sets with the grant producer.
+pub(crate) fn reply_contract() -> Value {
+    let mut route = contained_route();
+    // Earlier releases may use different explanatory text.
+    if let Some(fields) = route.as_object_mut() {
+        fields.remove("reason");
+    }
+    let mut bound_route = contained_route();
+    if let Some(fields) = bound_route.as_object_mut() {
+        for value in fields.values_mut() {
+            *value = json!([&*value]);
+        }
+        fields.insert("reason".into(), json!("nonempty"));
+    }
+    json!({
+        "settlement": {
+            "plain_actions": crate::local_cli_hook_grant_plan::plain_actions(),
+            "plain_optional": {"connector": "object?"},
+            "plain": {"action": "string", "grant": "null", "route": "null"},
+            "widened": {
+                "action": [ALLOW_CONTAINED_WITH_GRANT],
+                "grant": {
+                    "cli_id": "nonempty", "identity_hash": "nonempty",
+                    "name": "nonempty", "capabilities": "strings"
+                },
+                "route": bound_route
+            },
+            "bindings": {"action": "action", "grant": "contained_grant", "route": "contained_route"}
+        },
+        "feature": guard_contracts::LOCAL_CLI_HOOK_FEATURE,
+        "reply_feature": crate::local_cli_hook_grant_plan::REPLY_FEATURE,
+        "plan_feature": crate::local_cli_hook_grant_plan::FEATURE,
+        "plan_command": crate::local_cli_hook_grant_plan::COMMAND,
+        "workspace": guard_command::workspace_launch::contract(
+            crate::workspace_command_binding::FEATURE,
+            crate::workspace_command_binding::COMMAND,
+        ),
+        "request": guard_contracts::LOCAL_CLI_HOOK_REQUEST_SCHEMA,
+        "result": guard_contracts::LOCAL_CLI_HOOK_RESULT_SCHEMA,
+        "failures": {"changed": GRANT_CHANGED, "blocked": GRANT_BLOCKED},
+        "blocked": BLOCK,
+        "state_capabilities": STATE_CAPABILITIES,
+        "contained": ALLOW_CONTAINED_WITH_GRANT,
+        "route": route,
     })
 }
 

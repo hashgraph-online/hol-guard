@@ -13,6 +13,7 @@ import importlib
 from pathlib import Path
 
 from .inventory_contract_models import InventoryItemKind
+from .native_aibom_attribution import Projection
 
 
 def _aibom_detection_module():
@@ -40,6 +41,7 @@ def _apply_aibom_metadata_enrichment(
     workspace_dir: Path | None,
     instruction_role: str | None = None,
     cisco_runs: tuple[object, ...] = (),
+    attribution: Projection = None,
 ) -> dict[str, object]:
     """Add inventory detection, symlink, and trust evidence through established helpers.
 
@@ -68,4 +70,5 @@ def _apply_aibom_metadata_enrichment(
         metadata=enriched,
         workspace_dir=workspace_dir,
         cisco_runs=cisco_runs,
+        attribution=attribution,
     )

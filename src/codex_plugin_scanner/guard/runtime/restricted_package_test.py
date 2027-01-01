@@ -11,9 +11,6 @@ PACKAGE_TEST_REASON = "native_package_test_readonly_containment_required"
 PACKAGE_TEST_PROFILE = "package-test-readonly-v1"
 
 
-KIND_NAMES = frozenset({"inline_eval", "node_test", "vitest", "git", "node_tool", "package_test"})
-
-
 def resolve_package_test(command: Sequence[str], *, workspace: Path, cwd: Path | None = None) -> tuple[str, ...]:
     """The words the declared test script runs, as native authority reads them.
 

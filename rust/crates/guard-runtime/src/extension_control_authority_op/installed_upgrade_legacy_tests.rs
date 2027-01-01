@@ -29,6 +29,7 @@ struct Fixture {
     set: Value,
     manifest: Value,
     program: Value,
+    successor: Option<Value>,
 }
 
 impl Fixture {
@@ -98,6 +99,7 @@ impl Fixture {
             set,
             manifest,
             program,
+            successor: None,
         };
         fixture.write_set();
         fixture
@@ -166,6 +168,7 @@ impl Fixture {
             &self.opened()?,
             catalog.unwrap_or(self.header["catalog_digest"].as_str().unwrap()),
             self.directory.path(),
+            self.successor.as_ref(),
             limits,
         )
     }
@@ -179,6 +182,20 @@ fn authenticated_legacy_snapshot_accepts_only_its_old_engine_pack_metadata() {
         guard_command::source_cli::compiler_info()["implementation_digest"]
     );
     fixture.check(None, None).unwrap();
+}
+
+#[test]
+fn a_shared_set_may_name_only_the_release_being_installed() {
+    let mut fixture = Fixture::new();
+    let installed = json!({"schema":"guard.command-pack-release.v1","engine":"4".repeat(64),
+        "extensions":2,"index":fixture.manifest["catalog"]});
+    fixture.set["release"] = put(fixture.directory.path(), &installed);
+    fixture.write_set();
+    assert!(fixture.check(None, None).is_err());
+    fixture.successor = Some(json!({"schema":"guard.command-pack-release.v1"}));
+    assert!(fixture.check(None, None).is_err());
+    fixture.successor = Some(installed);
+    assert!(fixture.check(None, None).is_ok());
 }
 
 #[test]

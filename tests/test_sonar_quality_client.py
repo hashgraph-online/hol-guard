@@ -111,7 +111,11 @@ def test_redirects_never_receive_scanner_credentials():
     assert NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://evil.invalid") is None
 
 
-@pytest.mark.parametrize("body", [b"[]", b"malformed", b"x" * (MAX_BYTES + 1)])
+@pytest.mark.parametrize(
+    "body",
+    [b"[]", b"malformed", b"x" * (MAX_BYTES + 1)],
+    ids=["not-object", "malformed-json", "oversized"],
+)
 def test_bad_responses_fail_closed(body):
     client = SonarClient("test-only-token")
     client.opener = Mock()

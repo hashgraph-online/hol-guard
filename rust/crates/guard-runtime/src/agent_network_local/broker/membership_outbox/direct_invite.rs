@@ -39,6 +39,8 @@ pub(in crate::agent_network_local) fn queue_invite(
         .seal_invite(package, &binding(&request, address), &plaintext)
         .ok_or_else(invalid)?;
     let recipient = MembershipDestination {
+        owner_questions: false,
+        local_label: None,
         recipient_key_id: peer.into(),
         recipient_uaid: address.into(),
     };

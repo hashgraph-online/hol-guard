@@ -19,7 +19,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypedDict, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, cast
 from uuid import uuid4
 
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
@@ -28,11 +28,21 @@ from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
+if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeStatus
+
 GUARD_STORE_FEATURE = "guard-store-v1"
+HEADLESS_RECEIPT_FEATURE = "guard-store-headless-receipt-v1"
+HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE = "guard-store-headless-bound-launcher-v1"
+# Process-local sentinel; no native JSON object can compare identical to it.
+HEADLESS_RECEIPT_UNSUPPORTED = object()
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+CONSUMER_PERSISTENCE_FEATURE = "guard-store-consumer-artifact-persistence-v1"
+CONSUMER_PERSISTENCE_UNSUPPORTED = object()
 POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
+WORKSPACE_ASSESSMENT_SUMMARY_FEATURE = "guard-store-workspace-assessment-summary-v1"
 _POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
@@ -145,6 +155,30 @@ def _validated_cloud_cli_status(result: object, *, managed: object, now: object)
     return result
 
 
+def _valid_workspace_summary(payload: object, now: object) -> bool:
+    if payload == {"kind": "legacy_projection_required"}:
+        return True
+    if not isinstance(payload, dict) or set(payload) != {"kind", "answer"} or payload["kind"] != "summary":
+        return False
+    answer = payload["answer"]
+    if not isinstance(answer, dict):
+        return False
+    if answer == {"payload": None}:
+        return True
+    body = answer.get("payload")
+    digest = answer.get("digest")
+    return (
+        set(answer) == {"payload", "digest"}
+        and isinstance(digest, str)
+        and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+        and isinstance(body, dict)
+        and set(body) == {"schemaVersion", "generatedAt", "worktrees"}
+        and body["schemaVersion"] == "guard.workspace-assessment-sync.v1"
+        and body["generatedAt"] == now
+        and isinstance(body["worktrees"], list)
+    )
+
+
 def unavailable_outbox_status(error: NativeGuardStoreUnavailable) -> dict[str, object]:
     """Report the Review outbox as unavailable; never a locally computed answer.
 
@@ -226,6 +260,7 @@ def native_guard_store_call(
     deadline_monotonic: float,
     busy_timeout_seconds: float | None = None,
     prerequisite_store: Any | None = None,
+    selected_runtime_status: NativeRuntimeStatus | None = None,
 ) -> tuple[Any, int | None]:
     """Run one store method in the resident; return ``(payload, outbox_generation)``.
 
@@ -243,6 +278,8 @@ def native_guard_store_call(
     projection = method in _POLICY_PROJECTION_METHODS
     claim_binding = method == "policy_claim_bundle_binding"
     cloud_cli_status = method == "cloud_cli_status"
+    workspace_summary = method == "workspace_assessment_summary"
+    consumer_persistence = method == "record_consumer_artifact_persistence"
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
     if projection or claim_binding:
@@ -279,18 +316,57 @@ def native_guard_store_call(
         raise TimeoutError("Guard storage operation deadline expired.")
     # One status serves the request and the health record: resolving it walks
     # and stats the runtime path, and every store call pays for it.
-    runtime_status = native_runtime_status()
+    runtime_status = native_runtime_status() if selected_runtime_status is None else selected_runtime_status
+    if selected_runtime_status is not None:
+        from .native_runtime_request_scope import _status_binary_unchanged
+
+        if not _status_binary_unchanged(runtime_status):
+            raise _unavailable("native_guard_store_unavailable")
     if projection and (
         runtime_status.capabilities is None or GUARD_STORE_FEATURE not in runtime_status.capabilities.features
     ):
         raise _unavailable("native_guard_store_policy_projection_unavailable")
     required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
-    if claim_binding:
+    if workspace_summary:
+        capabilities = runtime_status.capabilities
+        if (
+            runtime_status.identity is None
+            or not runtime_status.available
+            or not runtime_status.compatible
+            or capabilities is None
+            or GUARD_STORE_FEATURE not in capabilities.features
+        ):
+            raise _unavailable("native_guard_store_unavailable")
+        if WORKSPACE_ASSESSMENT_SUMMARY_FEATURE not in capabilities.features:
+            # The selected old runtime did not accept the new method. No IPC
+            # or new launch has occurred; keep its existing summary route.
+            return {"kind": "legacy_projection_required"}, None
+        required_feature = WORKSPACE_ASSESSMENT_SUMMARY_FEATURE
+    elif claim_binding:
         required_feature = POLICY_CLAIM_BINDING_FEATURE
     elif cloud_cli_status:
         required_feature = CLOUD_CLI_STATUS_FEATURE
         capabilities = runtime_status.capabilities
         if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+            raise _unavailable("native_guard_store_unavailable")
+    elif method == "record_headless_receipt":
+        required_feature = HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE
+        capabilities = runtime_status.capabilities
+        if (
+            capabilities is None
+            or GUARD_STORE_FEATURE not in capabilities.features
+            or HEADLESS_RECEIPT_FEATURE not in capabilities.features
+        ):
+            raise _unavailable("native_guard_store_unavailable")
+    elif consumer_persistence:
+        required_feature = CONSUMER_PERSISTENCE_FEATURE
+        capabilities = runtime_status.capabilities
+        if (
+            runtime_status.identity is None
+            or capabilities is None
+            or not {GUARD_STORE_FEATURE, CONSUMER_PERSISTENCE_FEATURE, HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE}
+            <= set(capabilities.features)
+        ):
             raise _unavailable("native_guard_store_unavailable")
     elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
@@ -319,6 +395,24 @@ def native_guard_store_call(
             "on_response": mark_received,
             "on_uncertain_response": mark_uncertain,
         }
+    receipt = args.get("receipt")
+    bound_headless = method == "record_headless_receipt" or (
+        method == "add_receipt"
+        and selected_runtime_status is not None
+        and isinstance(receipt, Mapping)
+        and receipt.get("approval_source") == "guard-cloud-headless"
+    )
+    selection: dict[str, Any] = {}
+    if (
+        (bound_headless or consumer_persistence)
+        and runtime_status.identity is not None
+        and runtime_status.capabilities is not None
+        and (consumer_persistence or HEADLESS_RECEIPT_FEATURE in runtime_status.capabilities.features)
+        and HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in runtime_status.capabilities.features
+    ):
+        # The new launcher checks its loaded SHA before taking any lease or
+        # frame. A same-path prior stream cannot receive this current write.
+        selection["expected_runtime_sha256"] = runtime_status.identity.sha256
     response = _resident_request(
         operation="guard_store",
         request=request,
@@ -329,6 +423,7 @@ def native_guard_store_call(
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,
         status=runtime_status,
+        **selection,
         **observers,
     )
     identity = runtime_status.identity
@@ -348,6 +443,53 @@ def native_guard_store_call(
     valid_success = (
         status == "ok" and code == "ok" and (generation is None or (type(generation) is int and generation >= 0))
     )
+    if consumer_persistence:
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            if status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success:
+                raise _unavailable("native_guard_store_response_invalid")
+            elif payload == "consumer_artifact_persistence_unsupported":
+                if generation is not None:
+                    raise _unavailable("native_guard_store_response_invalid")
+                payload = CONSUMER_PERSISTENCE_UNSUPPORTED
+            elif payload is not None:
+                raise _unavailable("native_guard_store_response_invalid")
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
+    if workspace_summary:
+        # The generic mixed-resident isolated-read fallback is disabled for
+        # this method. Only the exact, bound, non-mutating foreign refusal
+        # permits the legacy reads; malformed replies never replay.
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            # A native Read may finalize an unrelated trigger-written outbox
+            # hash. Only an exact successful DTO may report that generation;
+            # the store facade publishes the existing post-commit wake hint.
+            if "outbox_generation" in response and (type(generation) is not int or generation < 0):
+                raise _unavailable("native_guard_store_response_invalid")
+            if (
+                status == "error"
+                and code == "native_guard_store_invalid"
+                and payload == {"message": "native_guard_store_method_unknown"}
+                and generation is None
+            ):
+                payload = {"kind": "legacy_projection_required"}
+                valid_success = True
+                status = "ok"
+            elif status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success or not _valid_workspace_summary(payload, args.get("now")):
+                raise _unavailable("native_guard_store_response_invalid")
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
     if cloud_cli_status:
         # A bound envelope alone does not establish a usable cloud-status
         # response. Do not clear resident failures until its DTO is valid.
@@ -362,6 +504,33 @@ def native_guard_store_call(
                 payload = _validated_cloud_cli_status(
                     payload, managed=args.get("managed"), now=args.get("generated_at")
                 )
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
+    if method == "record_headless_receipt":
+        from .headless_receipt_facts import validate_headless_summary
+
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            if status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success:
+                raise _unavailable("native_guard_store_response_invalid")
+            elif payload == "headless_receipt_unsupported":
+                if generation is not None:
+                    raise _unavailable("native_guard_store_response_invalid")
+                # Exact authenticated foreign refusal before any old write.
+                payload = HEADLESS_RECEIPT_UNSUPPORTED
+            else:
+                facts = args.get("facts")
+                if not isinstance(facts, Mapping):
+                    raise _unavailable("native_guard_store_response_invalid")
+                try:
+                    payload = validate_headless_summary(facts, payload)
+                except (RuntimeError, KeyError, TypeError):
+                    raise _unavailable("native_guard_store_response_invalid") from None
         except NativeGuardStoreUnavailable as error:
             if identity is not None:
                 native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)

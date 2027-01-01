@@ -76,14 +76,17 @@ impl StartWaits {
     }
 }
 
-/// `_activity_id()` — `f"activity:{secrets.token_hex(16)}"`.
-///
-/// `None` when the OS has no randomness to give: the caller retries instead of
-/// falling back to a predictable id, because this value is a primary key.
-fn unpaired_activity_id() -> Option<String> {
-    let mut buffer = [0u8; 16];
-    getrandom::fill(&mut buffer).ok()?;
-    Some(format!("activity:{}", hex::encode(buffer)))
+/// A crash after the store commit but before journal removal must replay
+/// the same row. Include the full canonical record because older writers
+/// could reuse a record ID on hosts without a Unix random device.
+fn unpaired_activity_id(record: &CommandActivityRecord) -> String {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::new()
+        .chain_update(b"guard.unpaired-post.v1\0")
+        .chain_update(record.serialized())
+        .finalize();
+    format!("activity:{}", hex::encode(&digest[..16]))
 }
 
 /// `persist_deferred_post_hook_command_activity`
@@ -155,14 +158,13 @@ pub(crate) fn persist_deferred_post_hook_command_activity(
     if may_wait && record.correlation.is_some() {
         return PersistOutcome::AwaitStart;
     }
-    let Some(activity_id) = unpaired_activity_id() else {
-        // Without randomness the id could repeat and collide with a stored
-        // row's primary key; retry rather than write a guessable one.
-        return PersistOutcome::Retry;
-    };
+    let occurred_at = record
+        .occurred_at
+        .clone()
+        .unwrap_or_else(|| deps.journal.now_utc_iso());
     let evidence = match deps.correlation.build_unpaired_post_evidence(
-        &activity_id,
-        &deps.journal.now_utc_iso(),
+        &unpaired_activity_id(record),
+        &occurred_at,
         &record.harness,
         record.succeeded,
     ) {

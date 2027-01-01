@@ -11,6 +11,7 @@ import importlib.metadata
 import json
 import os
 import stat
+import sys as sys
 import threading
 import time
 from pathlib import Path
@@ -36,6 +37,21 @@ from .native_runtime_request_scope import (
 from .native_runtime_resilience import (
     NativeRuntimeHealthSnapshot,
     native_runtime_health_snapshot,
+)
+from .native_runtime_selection import (
+    _scoped_manifest_still_valid as _scoped_manifest_still_valid,
+)
+from .native_runtime_selection import (
+    _status_request_key as _status_request_key,
+)
+from .native_runtime_selection import (
+    _verified_selection as _verified_selection,
+)
+from .native_runtime_selection import (
+    persistent_executable as persistent_executable,
+)
+from .native_runtime_selection import (
+    runtime_for_call as runtime_for_call,
 )
 from .native_runtime_values import (
     _INTEGRITY_FAILURE_REASONS,  # noqa: F401
@@ -371,27 +387,6 @@ def _capabilities_for_identity(
         elif backoff_on_probe_failure:
             _capabilities_retry_after[key] = time.monotonic() + _CAPABILITIES_RETRY_BACKOFF_SECONDS
     return capabilities
-
-
-def _scoped_manifest_still_valid(status: NativeRuntimeStatus) -> bool:
-    """True while a bundled status's manifest still decodes identically.
-
-    ``stat()`` metadata cannot see a manifest-only rewrite, so the bounded
-    manifest JSON (<= 16 KiB) is re-read on a hit rather than trusted blindly.
-    """
-
-    manifest = status.manifest
-    identity = status.identity
-    if manifest is None:
-        return True
-    if identity is None:
-        return False
-    current, error = _manifest_for_bundled_identity(identity)
-    return error is None and current == manifest
-
-
-def _status_request_key(candidates: tuple[Path, ...]) -> tuple[str, tuple[str, ...]]:
-    return native_mode(), tuple(str(candidate) for candidate in candidates)
 
 
 def native_runtime_status(

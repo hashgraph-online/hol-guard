@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet import cleanup
+from ci.gauntlet.case_worker import worker_result
 from ci.gauntlet.scripted import _attempt_diagnostics
 from ci.gauntlet.scripted_agent import _failure_diagnostic
 from ci.gauntlet.scripted_lane import HOST_DRIVER, SCRIPTED_DRIVER, first_attempts
@@ -59,6 +60,8 @@ def test_a_first_attempt_names_the_clean_up_steps_that_failed(tmp_path: Path, mo
     assert result["cleanup_ok"] is False
     reason = "host process or owned daemon lifecycle did not complete"
     missed = {**result, "cleanup_failed_steps": failed, "assessment": {"outcome": "harness-error", "reason": reason}}
+    # The lane sees only what the worker hands back.
+    missed = worker_result({**missed, "guard_observations": []}, {})
     assert first_attempts([("case-a", SCRIPTED_DRIVER, missed)]) == [
         {
             "id": "case-a",

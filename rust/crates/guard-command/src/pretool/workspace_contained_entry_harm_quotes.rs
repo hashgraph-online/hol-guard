@@ -243,6 +243,156 @@ fn unread(changed: bool) -> Spelling {
     }
 }
 
+/// `text` with each `$'…'` word written in plain single quotes, its escapes
+/// worked out, and without comments. The readers of steps and names take a
+/// `\'` in such a word for its end, and one outside a word for the start of
+/// another, so an escaped quote is written inside the other kind of quotes.
+pub(super) fn without_ansi_c_quotes(text: &str) -> String {
+    if !["$'", "#", "\\'", "\\\"", "\\\n"]
+        .iter()
+        .any(|own| text.contains(own))
+    {
+        return text.to_owned();
+    }
+    let mut characters: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut open: Vec<Open> = Vec::new();
+    let (mut fresh, mut at) = (true, 0);
+    let (mut deep, mut from) = (false, 0);
+    while let Some(&current) = characters.get(at) {
+        // What a `$` opens may stand on the next line.
+        while current == '$' && characters[at + 1..].starts_with(&['\\', '\n']) {
+            characters.drain(at + 1..at + 3);
+        }
+        // A quoted word inside another one, as in `"$(printf "a # ")"`, is read
+        // by nobody, and its quotes would be paired with those around it.
+        let was_deep = std::mem::replace(
+            &mut deep,
+            open.iter().filter(|own| **own == Open::Double).count() > 1,
+        );
+        if was_deep || deep {
+            let own = out.split_off(from);
+            out.push_str(&own.replace(['"', '\'', '#', '(', ')', '`', '\\'], "_"));
+        }
+        from = out.len();
+        let next = characters.get(at + 1).copied();
+        let top = open.last().copied();
+        let double = top == Some(Open::Double);
+        let literal = double || top == Some(Open::Brace(true));
+        let within = open
+            .split_last()
+            .is_some_and(|(_, outer)| outer.contains(&Open::Double));
+        // A command inside `"$(…)"` is followed to its end and left as it is.
+        let inside = open.contains(&Open::Double);
+        let begins = std::mem::replace(
+            &mut fresh,
+            !literal && (current.is_whitespace() || ";&|()`".contains(current)),
+        );
+        // A comment may hold an apostrophe that opens nothing.
+        if current == '#' && begins && !literal && !matches!(top, Some(Open::Brace(_))) {
+            let end = characters[at..].iter().position(|own| *own == '\n');
+            let end = end.map_or(characters.len(), |end| at + end);
+            if inside {
+                out.extend(&characters[at..end]);
+            }
+            at = end;
+            continue;
+        }
+        // The brackets of a `case` in there do not pair, so nothing past it is
+        // taken for a comment.
+        if inside && begins && !literal && characters[at..].starts_with(&['c', 'a', 's', 'e', ' '])
+        {
+            out.extend(&characters[at..]);
+            break;
+        }
+        // The shell joins such a line to the next one, in the middle of a word
+        // too.
+        if current == '\\' && next == Some('\n') {
+            fresh = begins;
+            at += 2;
+            continue;
+        }
+        let escaped = match (current, next) {
+            ('\\', Some('\'')) if !inside && !literal => Some("\"'\""),
+            ('\\', Some('"')) if !inside && !literal => Some("'\"'"),
+            ('\\', Some('"')) if double && !within => Some("\"'\"'\""),
+            _ => None,
+        };
+        if let Some(escaped) = escaped {
+            out.push_str(escaped);
+            at += 2;
+            continue;
+        }
+        // An escaped character, or `$$`, opens nothing either.
+        if current == '\\' || current == '$' && next == Some('$') && !literal {
+            out.push(current);
+            out.extend(next);
+            at += 2;
+            continue;
+        }
+        if current == '$' && next == Some('\'') && !literal {
+            let mut end = at + 2;
+            while characters.get(end).is_some_and(|own| *own != '\'') {
+                end += 1 + usize::from(characters[end] == '\\');
+            }
+            let end = (end + 1).min(characters.len());
+            let word: String = characters[at..end].iter().collect();
+            at = end;
+            if inside {
+                out.push_str(&word);
+                continue;
+            }
+            let plain = match crate::parser_segments::shell_tokens(&word, true).as_deref() {
+                Ok([plain]) => plain.clone(),
+                // Not a word that can be spelled here, nor a name to match.
+                _ => "_".to_owned(),
+            };
+            out.push('\'');
+            out.push_str(&plain.replace('\'', "'\"'\"'"));
+            out.push('\'');
+            continue;
+        }
+        if current == '\'' && !literal {
+            let end = characters[at + 1..].iter().position(|own| *own == '\'');
+            let end = end.map_or(characters.len(), |length| at + length + 2);
+            out.extend(&characters[at..end]);
+            at = end;
+            continue;
+        }
+        if current == '$' && matches!(next, Some('(' | '{')) {
+            open.push(if next == Some('(') {
+                Open::Substitution
+            } else {
+                Open::Brace(literal)
+            });
+            out.push(current);
+            out.extend(next);
+            fresh = next == Some('(');
+            at += 2;
+            continue;
+        }
+        match current {
+            '"' if double => drop(open.pop()),
+            '"' => open.push(Open::Double),
+            '`' if open.contains(&Open::Tick) => {
+                while open.pop().is_some_and(|closed| closed != Open::Tick) {}
+                fresh = false;
+            }
+            '`' => open.push(Open::Tick),
+            '(' if !literal => open.push(Open::Paren),
+            // A word goes on behind `$(…)`, so `#` there is part of it.
+            ')' if matches!(top, Some(Open::Paren | Open::Substitution)) => {
+                fresh = open.pop() == Some(Open::Paren);
+            }
+            '}' if matches!(top, Some(Open::Brace(_))) => drop(open.pop()),
+            _ => {}
+        }
+        out.push(current);
+        at += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::readings;

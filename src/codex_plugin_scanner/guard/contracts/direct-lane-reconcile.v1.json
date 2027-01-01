@@ -1,0 +1,47 @@
+{
+  "schema": "guard-direct-lane-reconcile.v1",
+  "revision": [
+    [[false, false, false], "retain"],
+    [[true, false, false], "close"],
+    [[false, true, false], "retain"],
+    [[true, true, false], "retain"],
+    [[false, false, true], "retain"],
+    [[true, false, true], "rebind"],
+    [[false, true, true], "retain"],
+    [[true, true, true], "retain"]
+  ],
+  "review": [
+    [[false, false, false, false], "retain"],
+    [[true, false, false, false], "rebind"],
+    [[false, true, false, false], "retain"],
+    [[true, true, false, false], "rebind"],
+    [[false, false, true, false], "retain"],
+    [[true, false, true, false], "rebind"],
+    [[false, true, true, false], "retain"],
+    [[true, true, true, false], "rebind"],
+    [[false, false, false, true], "retain"],
+    [[true, false, false, true], "retain"],
+    [[false, true, false, true], "retain"],
+    [[true, true, false, true], "rebind"],
+    [[false, false, true, true], "retain"],
+    [[true, false, true, true], "retain"],
+    [[false, true, true, true], "retain"],
+    [[true, true, true, true], "retain"]
+  ],
+  "refresh": [
+    [[false, false], "refresh"],
+    [[true, false], "refresh"],
+    [[false, true], "retain"],
+    [[true, true], "refresh"]
+  ],
+  "view": [
+    [[false, false, false], "retain"],
+    [[true, false, false], "retain"],
+    [[false, true, false], "retain"],
+    [[true, true, false], "rebind"],
+    [[false, false, true], "retain"],
+    [[true, false, true], "retain"],
+    [[false, true, true], "retain"],
+    [[true, true, true], "retain"]
+  ]
+}

@@ -171,6 +171,33 @@ fn publish_can_report_the_same_generation_error_after_a_write() {
     assert_eq!(fs::read(target).unwrap(), b"a");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_after_replacing_its_file_is_rolled_back() {
+    let fixture = Fixture::new();
+    let first = fixture.path("one.json");
+    let folder = fixture.path("unsynced");
+    let second = folder.join("two.json");
+    fs::create_dir(&folder).unwrap();
+    for file in [&first, &second] {
+        fs::write(file, b"a").unwrap();
+        set_mode(file, 0o600);
+    }
+    // Files can be replaced in this folder, but it cannot be opened to sync.
+    set_mode(&folder, 0o300);
+    if fs::File::open(&folder).is_ok() {
+        return; // Root opens it anyway.
+    }
+    let answer = ask(&json!({"op": "publish", "rollback": true, "files": [
+        change(&first, Some(b"a"), Some(b"b"), false),
+        change(&second, Some(b"a"), Some(b"b"), false),
+    ]}));
+    set_mode(&folder, 0o700);
+    assert!(answer.get("error").is_some(), "{answer}");
+    assert_eq!(fs::read(&first).unwrap(), b"a");
+    assert_eq!(fs::read(&second).unwrap(), b"a");
+}
+
 #[test]
 fn publish_refuses_a_plan_that_removes_without_permission() {
     let fixture = Fixture::new();
@@ -421,3 +448,9 @@ fn install_lease_refuses_a_shared_lock_file() {
         json!({ "ok": false, "error": "codex_hook_transaction_lock_unsafe" })
     );
 }
+
+#[path = "tests_output_removal.rs"]
+mod tests_output_removal;
+
+#[path = "undo_tests.rs"]
+mod undo_tests;

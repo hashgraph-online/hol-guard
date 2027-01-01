@@ -8,38 +8,33 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
 
-from .hook_review.hook_fail_closed import EVIDENCE_DELIVERY
-from .resident_evidence_batch import decode_batch as _decode_batch
-from .resident_evidence_batch import decode_counts, decode_observation, encode_cursor, legacy_delta
+from .contracts.evidence import EVIDENCE_DELIVERY
+from .native_execution import _matches_variant
+from .native_hook_availability import projected_route
+from .resident_evidence_drain_transport import _decode_batch, _DrainHost
 
-EVIDENCE_BATCH_FEATURE = "hook-direct-evidence-batch-v1"
-EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-v1"
-WINDOWS_EVIDENCE_CONSUMER_FEATURE = "hook-direct-evidence-consumer-windows-v1"
-EVIDENCE_HEALTH_FEATURE = "hook-direct-evidence-health-v1"
-EVIDENCE_HEALTH_ACK_FEATURE = "hook-direct-evidence-health-ack-v1"
-EVIDENCE_SCHEDULED_RECOVERY_FEATURE = "hook-direct-evidence-scheduled-recovery-v1"
-EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = "hook-direct-evidence-shutdown-recovery-v1"
-_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = "hook-direct-evidence-shutdown-recovery-v2"
-_EVIDENCE_SHUTDOWN_WAIT_FEATURE = "hook-direct-evidence-shutdown-wait-v1"
-_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE = "hook-direct-evidence-candidate-shutdown-wait-v1"
-_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE = "hook-direct-evidence-scheduled-observation-v1"
+_WIRE = EVIDENCE_DELIVERY["wire"]
+
+_BUDGET = EVIDENCE_DELIVERY["budget"]
+_PUBLICATION = EVIDENCE_DELIVERY["publication"]
+EVIDENCE_BATCH_FEATURE = _PUBLICATION["batch"]
+EVIDENCE_CONSUMER_FEATURE = _PUBLICATION["consumer"]
+WINDOWS_EVIDENCE_CONSUMER_FEATURE = _PUBLICATION["windows"]
+EVIDENCE_HEALTH_FEATURE = _PUBLICATION["health"]
+EVIDENCE_HEALTH_ACK_FEATURE = _PUBLICATION["ack"]
+EVIDENCE_SCHEDULED_RECOVERY_FEATURE, EVIDENCE_SHUTDOWN_RECOVERY_FEATURE = _PUBLICATION["recovery"]
+_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE = _PUBLICATION["select"]
+_EVIDENCE_SHUTDOWN_WAIT_FEATURE = _PUBLICATION["wait"]
+_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE = _PUBLICATION["candidate_wait"]
+_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE = _PUBLICATION["scheduled"]
 _DRAIN_INTERVAL_SECONDS = float(EVIDENCE_DELIVERY["interval_seconds"])
 _IDLE_INTERVAL_MAX_SECONDS = float(EVIDENCE_DELIVERY["max_idle_seconds"])
 _IDLE_MULTIPLIER = int(EVIDENCE_DELIVERY["idle_multiplier"])
-_DRAIN_TIMEOUT_SECONDS = 2.0
-
-
-class _DrainHost(Protocol):
-    @property
-    def guard_home(self) -> Path: ...
-
-    @property
-    def policy_snapshot_publisher(self) -> object: ...
-
-    @property
-    def activity_writer(self) -> object | None: ...
+_SCHEDULING = EVIDENCE_DELIVERY["scheduling"]
+_RETIREMENT = _SCHEDULING["retirement"]
+_DRAIN_TIMEOUT_SECONDS = _BUDGET["timeout_ms"] / 1_000
 
 
 class ResidentEvidenceDrain:
@@ -63,7 +58,7 @@ class ResidentEvidenceDrain:
         self.last_failure: str | None = None
         self._pending_store_fatal: tuple[str, str] | None = None
         self._store_fatal_ack: tuple[str, str] | None = None
-        self._consumer_totals: tuple[str, int, int, int] | None = None
+        self._consumer_totals: dict[str, object] | None = None
         self._consumer_quiesced: bool | None = None
 
     def start(self) -> None:
@@ -82,20 +77,15 @@ class ResidentEvidenceDrain:
             return False
         while True:
             more = self.drain_once(deadline_monotonic=deadline)
-            handoff_complete = (
-                self._consumer_quiesced is not False
-                and self._pending_store_fatal is None
-                and self._store_fatal_ack is None
-            )
-            if not more and handoff_complete:
+            waiting = self._consumer_quiesced is False
+            action = _RETIREMENT["finish"][int(more)][int(self._health_clear())][int(waiting)]
+            if action == "done":
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False
-            if not more:
-                # The resident may still be committing a page or waiting for a
-                # producer reservation, or the fatal ACK may need another poll.
-                time.sleep(min(remaining, 0.01))
+            if action == "wait":
+                time.sleep(min(remaining, _RETIREMENT["retry_seconds"]))
 
     def drain_once(self, *, deadline_monotonic: float | None = None) -> bool:
         more, _ = self._drain_once(deadline_monotonic=deadline_monotonic)
@@ -110,8 +100,8 @@ class ResidentEvidenceDrain:
         shutdown = deadline_monotonic is not None
         attempted = self._consumer_attempt() if shutdown else None
         requires_consumer_proof = consumer is not None or attempted is not None
-        if shutdown:
-            self._consumer_quiesced = False if requires_consumer_proof else None
+        if shutdown and requires_consumer_proof:
+            self._consumer_quiesced = False
         if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
             return False, None
         transport = self._transport()
@@ -126,7 +116,7 @@ class ResidentEvidenceDrain:
             return False, None
         budget_ms = max(1, int(remaining * 1_000))
         # Give the final page and the reply time before the client times out.
-        batch_budget_ms = budget_ms - min(250, budget_ms // 4)
+        batch_budget_ms = budget_ms - min(_BUDGET["reserve_ms"], budget_ms // _BUDGET["divisor"])
         features = self._runtime_features(executable)
         if requires_consumer_proof and EVIDENCE_CONSUMER_FEATURE not in features:
             return False, None
@@ -155,9 +145,7 @@ class ResidentEvidenceDrain:
             not shutdown and previous_wait_seconds is not None and features.issuperset(EVIDENCE_DELIVERY["poll_cursor"])
         )
         if native_observation:
-            previous = self._consumer_totals
-            cursor = encode_cursor(previous) if previous is not None else None
-            observation: dict[str, object] = {"cursor": cursor}
+            observation: dict[str, object] = {"cursor": self._consumer_totals}
             if native_poll:
                 observation["poll"] = {
                     "interval_seconds": self._interval_seconds,
@@ -186,9 +174,11 @@ class ResidentEvidenceDrain:
                 batch_request["recover_store"] = True
         if "select" in send:
             batch_request["recover_store"] = True
-            if self._pending_store_fatal is None and self._store_fatal_ack is None:
-                wait_feature = EVIDENCE_DELIVERY["wait"]["candidate" if attempted is not None else "published"]
-                if (attempted is None or attempted[1] is not None) and wait_feature in features:
+            if self._health_clear():
+                candidate = attempted is not None
+                generation = attempted is not None and attempted[1] is not None
+                wait_feature = _SCHEDULING["shutdown"][int(candidate)][int(generation)]
+                if wait_feature is not None and wait_feature in features:
                     batch_request["wait_for_quiescence"] = True
         payload = json.dumps(
             {
@@ -201,6 +191,9 @@ class ResidentEvidenceDrain:
             },
             separators=(",", ":"),
         ).encode("utf-8")
+        if shutdown:
+            # Once sent, even an unbound flush needs a confirmed page.
+            self._consumer_quiesced = False
         try:
             output = client(
                 executable=executable,
@@ -211,19 +204,7 @@ class ResidentEvidenceDrain:
             )
         except Exception:
             output = None
-        batch = _decode_batch(
-            output,
-            None
-            if resident_owns_recovery or native_health_transition
-            else lambda epoch, fatal, repair_id: self._recover_writer_store(
-                epoch,
-                fatal,
-                deadline_monotonic,
-                health_handoff=health_handoff,
-                native_health=native_health,
-                repair_confirmed=repair_id == fatal.get("id") and check == (epoch, repair_id),
-            ),
-        )
+        batch = _decode_batch(output)
         if batch is None:
             self.failures += 1
             return False, None
@@ -234,38 +215,74 @@ class ResidentEvidenceDrain:
             self._pending_store_fatal = None
             self._store_fatal_ack = None
         elif native_health_transition:
-            if not self._apply_health_transition(decoded, deadline_monotonic, native_health, ack):
+            if not self._apply_health_transition(decoded, deadline_monotonic, native_health, ack, check):
                 # A partial transition cannot certify retirement or advance the cursor.
                 self.failures += 1
                 if shutdown:
                     self._consumer_quiesced = False
                 return more, None
         else:
+            fatal = decoded.get("store_fatal")
+            if isinstance(fatal, dict):
+                identifier = fatal.get("id")
+                if health_handoff and isinstance(identifier, str):
+                    self._pending_store_fatal = (cast(str, decoded["epoch"]), identifier)
+                self._recover_writer_store(decoded, fatal, deadline_monotonic, health_handoff, native_health, check)
             self._apply_legacy_health_reply(decoded, ack, check)
         next_wait_seconds = None
+        status = decoded.get("consumer")
+        confirmed = False
         if native_observation:
             observed = decoded.get("observation")
             if not isinstance(observed, dict) or not self._apply_observation(observed):
                 self.failures += 1
-            elif native_poll:
+                return more, None
+            if native_poll:
                 wait = observed.get("next_wait_seconds")
                 if isinstance(wait, float) and 0 <= wait <= max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds):
                     next_wait_seconds = wait
-        elif consumer is not None if attempted is None else "consumer" in decoded:
-            self._observe_consumer(decoded, request_deadline, shutdown=shutdown)
+            source = _RETIREMENT["observed_source"][int(requires_consumer_proof)]
+            confirmed = observed.get("quiesced") is True
+            counted = observed.get("quiesced") is not False
         else:
-            self.pages += pages
-            self.records += count
-            self.failures += int(failed)
-            valid = "native_totals" not in decoded or self._observe_native_totals(
-                decoded.get("epoch"), decoded.get("native_totals"), request_deadline
-            )
-            if attempted is not None:
-                self._consumer_quiesced = valid and decoded.get("legacy_quiesced") is True
+            sources = _RETIREMENT["source"][int(attempted is not None)][int(consumer is not None)]
+            source = sources[int("consumer" in decoded)]
+            epoch = decoded.get("epoch")
+            if source == "consumer":
+                counted = isinstance(status, dict) and self._observe_native_totals(
+                    epoch, status.get("totals"), request_deadline
+                )
+            else:
+                self.pages += pages
+                self.records += count
+                self.failures += int(failed)
+                if "native_totals" in decoded:
+                    counted = self._observe_native_totals(epoch, decoded["native_totals"], request_deadline)
+                else:
+                    previous = self._consumer_totals
+                    same_epoch = previous is not None and previous["epoch"] == epoch
+                    nonzero = previous is not None and any(cast(dict[str, int], previous["totals"]).values())
+                    counted = _RETIREMENT["omitted_totals"][int(same_epoch)][int(nonzero)]
+        if shutdown:
+            facts = {
+                "confirmed": confirmed,
+                "counted": counted,
+                "unopposed": "legacy_quiesced" not in decoded or decoded["legacy_quiesced"] is True,
+                "quiet": isinstance(status, dict) and status.get("quiesced") is True,
+                "legacy_quiet": decoded.get("legacy_quiesced") is True,
+                "complete": not more,
+                "healthy": not failed and decoded.get("store_fatal") is None,
+            }
+            self._consumer_quiesced = all(facts[name] for name in _RETIREMENT["proof"][source])
         return more, next_wait_seconds
 
     def _apply_health_transition(
-        self, reply: dict[str, object], deadline: float | None, native_health: bool, ack: tuple[str, str] | None
+        self,
+        reply: dict[str, object],
+        deadline: float | None,
+        native_health: bool,
+        ack: tuple[str, str] | None,
+        check: tuple[str, str] | None,
     ) -> bool:
         observation = reply.get("observation")
         transition = observation.get("health") if isinstance(observation, dict) else None
@@ -286,10 +303,8 @@ class ResidentEvidenceDrain:
         if recover:
             if not isinstance(fatal, dict) or identifier is None or fatal.get("id") != identifier:
                 return False
-            with suppress(Exception):
-                self._recover_writer_store(
-                    epoch, fatal, deadline, health_handoff=True, native_health=native_health, repair_confirmed=True
-                )
+            if not self._recover_writer_store(reply, fatal, deadline, True, native_health, check):
+                return False
         self._pending_store_fatal = (epoch, identifier) if identifier is not None else None
         if clear_ack and self._store_fatal_ack == ack:
             self._store_fatal_ack = None
@@ -320,43 +335,44 @@ class ResidentEvidenceDrain:
             self._store_fatal_ack = None
 
     def _apply_observation(self, value: object) -> bool:
-        observation = decode_observation(value)
-        if observation is None:
+        if not isinstance(value, dict) or not _matches_variant(
+            value, _WIRE["observation"], optional=_WIRE["optional"], nullable=_WIRE["nullable"], extensible=True
+        ):
             return False
-        delta, cursor, quiesced = observation
-        if cursor is not None:
-            self._consumer_totals = cursor
-        self.pages += delta[0]
-        self.records += delta[1]
-        self.failures += delta[2]
-        if quiesced is not None:
-            self._consumer_quiesced = quiesced
+        if value.get("cursor") is not None:
+            self._consumer_totals = value["cursor"]
+        delta = value["delta"]
+        self.pages += delta["pages"]
+        self.records += delta["records"]
+        self.failures += delta["failures"]
         return True
-
-    def _observe_consumer(self, decoded: dict[str, object], deadline: float, *, shutdown: bool) -> None:
-        raw_status = decoded.get("consumer")
-        if not isinstance(raw_status, dict):
-            return
-        status = cast("dict[str, object]", raw_status)
-        if self._observe_native_totals(decoded.get("epoch"), status.get("totals"), deadline) and shutdown:
-            self._consumer_quiesced = status.get("quiesced") is True
 
     def _observe_native_totals(self, epoch: object, raw_totals: object, deadline: float) -> bool:
-        totals = decode_counts(raw_totals)
-        if not isinstance(epoch, str) or totals is None:
+        from .mdm.runtime_request import runtime_answer
+
+        current = {"epoch": epoch, "totals": raw_totals}
+        if not _matches_variant(current, _WIRE["cursor"]):
             return False
         previous = self._consumer_totals
-        current = (epoch, *totals)
         if previous == current:
             return True
-        delta = totals if previous is None else legacy_delta(previous, current, deadline)
-        if delta is None:
-            return False
-        self.pages += delta[0]
-        self.records += delta[1]
-        self.failures += delta[2]
-        self._consumer_totals = current
-        return True
+        if previous is None:
+            return self._apply_observation({"cursor": current, "delta": raw_totals})
+        reply = runtime_answer(
+            "native-hook-evidence-cursor-v1",
+            "hook-edge-handoff",
+            {"evidence_cursor": {"previous": previous, "current": current}},
+            deadline=deadline,
+            bounded_input=True,
+            output_limit=8192,
+            allow_bundled_helper=True,
+        )
+        return (
+            isinstance(reply, dict)
+            and reply.get("cursor") == current
+            and reply.get("quiesced") is None
+            and self._apply_observation(reply)
+        )
 
     def _consumer_publication(self) -> tuple[int, str] | None:
         reader = getattr(self._host.policy_snapshot_publisher, "direct_evidence_consumer", None)
@@ -368,34 +384,46 @@ class ResidentEvidenceDrain:
 
     def _recover_writer_store(
         self,
-        epoch: str,
+        reply: dict[str, object],
         fatal: dict[str, object],
-        deadline_monotonic: float | None,
-        *,
-        health_handoff: bool,
-        native_health: bool,
-        repair_confirmed: bool,
-    ) -> None:
-        identifier = fatal.get("id") if health_handoff else None
-        if isinstance(identifier, str):
-            self._pending_store_fatal = (epoch, identifier)
-        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
-            return
-        if native_health and not repair_confirmed:
-            return
-        if health_handoff:
-            recover = getattr(self._host.activity_writer, "recover_drain_store_fatal", None)
-            if callable(recover) and isinstance(identifier, str) and (epoch, identifier) != self._store_fatal_ack:
-                if native_health:
-                    # A repair can report replacement without proving the new
-                    # file healthy. The next native check still owns the ACK.
-                    recover(fatal, accept_healthy=False)
-                elif recover(fatal) == identifier:
-                    self._store_fatal_ack = (epoch, identifier)
-            return
-        stats = getattr(self._host.activity_writer, "stats", None)
-        if callable(stats):
-            _ = stats()
+        deadline: float | None,
+        handoff: bool,
+        native: bool,
+        check: tuple[str, str] | None,
+    ) -> bool:
+        epoch = cast(str, reply["epoch"])
+        identifier = fatal.get("id") if handoff else None
+        cursor = (epoch, identifier) if isinstance(identifier, str) else None
+        if handoff and cursor is None:
+            return False
+        action = projected_route(
+            EVIDENCE_DELIVERY["writer_repair"],
+            {},
+            {
+                "$handoff": handoff,
+                "$acknowledged": cursor == self._store_fatal_ack,
+                "$native": native,
+                "$confirmed": check == cursor and reply.get("store_fatal_repair") == identifier,
+            },
+        )
+        if action == "skip" or action is None:
+            return False
+        if deadline is not None and time.monotonic() >= deadline:
+            return True
+        with suppress(Exception):
+            writer = self._host.activity_writer
+            if action == "stats":
+                stats = getattr(writer, "stats", None)
+                if callable(stats):
+                    stats()
+            else:
+                recover = getattr(writer, "recover_drain_store_fatal", None)
+                if callable(recover):
+                    if action == "repair":
+                        recover(fatal, accept_healthy=False)
+                    elif action == "repair_and_ack" and recover(fatal) == identifier:
+                        self._store_fatal_ack = cursor
+        return True
 
     def _runtime_features(self, executable: Path) -> frozenset[str]:
         status = getattr(self._host.policy_snapshot_publisher, "_last_runtime_status", None)
@@ -423,40 +451,39 @@ class ResidentEvidenceDrain:
                 with suppress(Exception):
                     if not self._resident_schedules_observation():
                         more, native_wait = self._drain_once(previous_wait_seconds=wait_seconds)
-                if more:
+                action = _SCHEDULING["poll"][int(more)][int(native_wait is not None)][int(self.records != records)]
+                if action == "immediate":
                     wait_seconds = self._interval_seconds
                     continue
-                if native_wait is not None:
+                if action == "supplied":
+                    assert native_wait is not None
                     wait_seconds = native_wait
-                else:
-                    wait_seconds = self._next_wait_seconds(wait_seconds, drained=self.records != records)
+                elif action == "reset":
+                    wait_seconds = self._interval_seconds
+                elif action == "backoff":
+                    wait_seconds = min(
+                        max(wait_seconds * _IDLE_MULTIPLIER, self._interval_seconds),
+                        max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds),
+                    )
                 self._stop.wait(wait_seconds)
+
+    def _health_clear(self) -> bool:
+        pending, ack = self._pending_store_fatal is not None, self._store_fatal_ack is not None
+        return bool(_SCHEDULING["health_clear"][int(pending)][int(ack)])
 
     def _resident_schedules_observation(self) -> bool:
         # Check publication on every wake so a downgrade or changed owner
         # resumes compatibility polling. Shutdown still requests a final proof.
-        if (
-            self._pending_store_fatal is not None
-            or self._store_fatal_ack is not None
-            or self._consumer_attempt() is not None
-            or self._consumer_publication() is None
-        ):
+        if not self._health_clear():
+            return False
+        row = _SCHEDULING["background"][int(self._consumer_attempt() is not None)]
+        if not any(row) or not row[int(self._consumer_publication() is not None)]:
             return False
         reader = getattr(self._host.policy_snapshot_publisher, "current_runtime_status", None)
         status = reader() if callable(reader) else None
         capabilities = getattr(status, "capabilities", None)
         features = getattr(capabilities, "features", ())
         return frozenset(features).issuperset(EVIDENCE_DELIVERY["scheduled"])
-
-    def _next_wait_seconds(self, previous: float, *, drained: bool) -> float:
-        """Apply the packaged delay when the peer supplies no poll cursor."""
-
-        if drained:
-            return self._interval_seconds
-        return min(
-            max(previous * _IDLE_MULTIPLIER, self._interval_seconds),
-            max(_IDLE_INTERVAL_MAX_SECONDS, self._interval_seconds),
-        )
 
 
 __all__ = [

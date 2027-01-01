@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::{
     answer, connections_with, needs_ledger, owns, registry_driver, ConnectContext, CONNECT,
-    CONNECTIONS, CONNECT_PREVIEW, UPDATES,
+    CONNECTIONS, CONNECT_PREVIEW, ROUTES, UPDATES,
 };
 use crate::browser_driver_connect::Environment;
 use crate::daemon_route_paths::browser_connect_session_allowed;
@@ -72,6 +72,15 @@ fn owns_only_the_connect_routes() {
     assert!(owns("POST", CONNECT));
     assert!(!owns("GET", CONNECT));
     assert!(!owns("POST", "/v1/browser/drivers"));
+}
+
+/// The page asks the running Guard, so the answer never says that Guard is stopped.
+#[test]
+fn the_guard_that_answers_for_the_routes_is_running() {
+    let mut rig = Rig::new();
+    let (status, routes) = rig.call(ROUTES, &json!({}));
+    assert_eq!(status, 200, "{routes}");
+    assert_eq!(routes["running"], true, "{routes}");
 }
 
 #[test]

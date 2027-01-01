@@ -16,6 +16,22 @@ open can therefore wait up to 1.5 seconds for that read. If it fails or times
 out, they retain their previous browser-opening behavior. Other policies retain
 their existing timing and deduplication rules.
 
+## One page at a time in Codex
+
+The Codex native bridge opens one approval page at a time. While the request
+the last page was opened for is still unanswered, a new request is filed and
+waited for as usual, and the hook prints its link, but its page waits. It opens
+when the earlier request is answered, or after five minutes in case that page
+was closed. Each page comes from its own signed link, because a link lets you
+decide that one request only.
+
+If the hook runs out of time first, the request stays in the approval list and
+its link still works.
+
+Before this, a Codex session nobody was watching opened one page per request.
+On a small Windows machine the browser then used so much of the processor that
+Guard could not answer in time.
+
 ## While an agent drives your browser
 
 When an agent drives a browser through your own profile, an approval page that

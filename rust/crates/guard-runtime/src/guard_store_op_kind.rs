@@ -41,6 +41,11 @@ pub(crate) const SELF_COMMITTING_READS: &[&str] = &[
 /// and still give the answer the resident would: every snapshot, and every
 /// read whose writes all go through the store connection.
 pub(crate) fn answerable_in_isolation(method: &str) -> bool {
+    // The new summary must use the original resident reads if a foreign
+    // owner does not know it. Never widen that to local isolated execution.
+    if method == crate::guard_store_state_ops::assessment_summary::METHOD {
+        return false;
+    }
     match method_kind(method) {
         Some(Kind::Snapshot) => true,
         Some(Kind::Read) => !SELF_COMMITTING_READS.contains(&method),
@@ -128,6 +133,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "list_workspace_assessment_runs"
         | "latest_workspace_assessment_run"
         | "list_latest_assessed_workspace_runs"
+        | crate::guard_store_state_ops::assessment_summary::METHOD
         | "workspace_assessment_feed_digest"
         | "get_runtime_state"
         | "read_local_cli_grant"
@@ -193,6 +199,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "read_local_mcp_skills"
         | "workflow_capability_plan"
         | "get_approval_request"
+        | "get_launch_approval_rows"
         | "get_raw_approval_request_snapshot"
         | "list_approval_requests"
         | "list_approval_request_page"
@@ -228,6 +235,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
         // Fleet opt-out, inventory request and accepted status, read as one view.
+        | "fleet_inventory_prepare_v3"
         | "fleet_posture_state"
         // Local CLI status combines fleet and cloud rows under one snapshot.
         | crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD
@@ -323,11 +331,13 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "delete_artifact_snapshot"
         | "record_artifact_diff"
         | "record_inventory_artifact"
+        | "record_consumer_artifact_persistence"
         | "mark_inventory_removed"
         | "save_artifact_capability"
         | "upsert_provenance_cache"
         | "next_aibom_trust_attestation_sequence"
         | "add_receipt"
+        | "record_headless_receipt"
         | "record_tool_call_evidence"
         | "record_native_decision_receipt"
         | "set_receipt_action_envelope"

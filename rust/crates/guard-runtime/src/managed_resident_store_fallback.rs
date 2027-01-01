@@ -49,6 +49,12 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = defer_unknown_fix_verification(payload, &decoded, deadline) {
         return answer;
     }
+    if let Some(answer) = defer_unknown_headless_receipt(payload, &decoded, deadline) {
+        return answer;
+    }
+    if let Some(answer) = defer_unknown_consumer_persistence(payload, &decoded, deadline) {
+        return answer;
+    }
     match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
@@ -67,6 +73,119 @@ fn defer_unknown_fix_verification(
     response: &Value,
     deadline: Instant,
 ) -> Option<Vec<u8>> {
+    defer_bound_unknown_store(payload, response, deadline, |request| {
+        let pending = request.method == "workspace_fix_verification_pending";
+        if (!pending && request.method != "verify_workspace_fix_proposals")
+            || request.args.len() != (if pending { 2 } else { 3 })
+            || !request
+                .args
+                .get("codebase_key")
+                .is_some_and(Value::is_string)
+            || !request
+                .args
+                .get("worktree_key")
+                .is_some_and(Value::is_string)
+            || (!pending && !request.args.get("now_ms").is_some_and(Value::is_i64))
+        {
+            return None;
+        }
+        // The same finite marker on both methods distinguishes a foreign
+        // refusal from a real current native false.
+        Some("workspace_fix_verification_unsupported")
+    })
+}
+
+const HEADLESS_UNSUPPORTED: &str = "headless_receipt_unsupported";
+const CONSUMER_PERSISTENCE_UNSUPPORTED: &str = "consumer_artifact_persistence_unsupported";
+
+/// The finite compatibility marker belongs to this launcher, never a resident.
+/// A malformed/duplicate peer frame must not become a no-write signal after
+/// Python decoding. This runs before same-runtime return or foreign rewriting.
+pub(super) fn bound_store_peer_response_invalid(payload: &[u8], response: &[u8]) -> bool {
+    let Ok(envelope) = crate::strict_json_value(payload) else {
+        return false;
+    };
+    if envelope["operation"] != STORE_OPERATION {
+        return false;
+    }
+    let marker = match envelope["request"]["method"].as_str() {
+        Some("record_headless_receipt") => HEADLESS_UNSUPPORTED,
+        Some("record_consumer_artifact_persistence") => CONSUMER_PERSISTENCE_UNSUPPORTED,
+        _ => return false,
+    };
+    !crate::strict_json_value(response)
+        .is_ok_and(|reply| reply.is_object() && reply["payload"].as_str() != Some(marker))
+}
+
+/// The caller may use the existing receipt write only after this authenticated
+/// foreign owner refused the new method before starting any transaction.
+fn defer_unknown_headless_receipt(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    defer_bound_unknown_store(payload, response, deadline, |request| {
+        if request.method != "record_headless_receipt"
+            || request.args.len() != 4
+            || !request.args.get("facts").is_some_and(Value::is_object)
+            || !request
+                .args
+                .get("new_device_id")
+                .is_some_and(Value::is_string)
+            || !request.args.get("now").is_some_and(Value::is_string)
+            || !request
+                .args
+                .get("event_queue_limit")
+                .is_some_and(Value::is_i64)
+        {
+            return None;
+        }
+        Some(HEADLESS_UNSUPPORTED)
+    })
+}
+
+/// Only a bound refusal before the old resident opened its store permits
+/// the caller's historical sequential persistence.
+fn defer_unknown_consumer_persistence(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    defer_bound_unknown_store(payload, response, deadline, |request| {
+        if request.method != "record_consumer_artifact_persistence"
+            || request.args.len() != 5
+            || !request.args.get("inventory").is_some_and(Value::is_object)
+            || !request
+                .args
+                .get("capability_json")
+                .is_some_and(Value::is_string)
+            || !request
+                .args
+                .get("provenance_json")
+                .is_some_and(|v| v.is_null() || v.is_string())
+            || !request
+                .args
+                .get("diff")
+                .is_some_and(|v| v.is_null() || v.is_object())
+            || !request
+                .args
+                .get("snapshot_json")
+                .is_some_and(|v| v.is_null() || v.is_string())
+        {
+            return None;
+        }
+        Some(CONSUMER_PERSISTENCE_UNSUPPORTED)
+    })
+}
+
+/// Rebind only a complete, exact foreign unknown-method refusal. The caller's
+/// method-specific shape check is the sole source of its finite marker.
+fn defer_bound_unknown_store(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+    marker_for: impl FnOnce(&GuardStoreRequestV1) -> Option<&'static str>,
+) -> Option<Vec<u8>> {
     if Instant::now() >= deadline || !reports_unknown_method(response) {
         return None;
     }
@@ -76,39 +195,18 @@ fn defer_unknown_fix_verification(
     }
     let request: GuardStoreRequestV1 =
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
-    let pending = request.method == "workspace_fix_verification_pending";
-    if request.schema != GUARD_STORE_REQUEST_SCHEMA
-        || (!pending && request.method != "verify_workspace_fix_proposals")
-        || request.args.len() != (if pending { 2 } else { 3 })
-        || !request
-            .args
-            .get("codebase_key")
-            .is_some_and(Value::is_string)
-        || !request
-            .args
-            .get("worktree_key")
-            .is_some_and(Value::is_string)
-        || (!pending && !request.args.get("now_ms").is_some_and(Value::is_i64))
-    {
+    if request.schema != GUARD_STORE_REQUEST_SCHEMA {
+        return None;
+    }
+    let marker = marker_for(&request)?;
+    let digest = crate::guard_store_op::request_digest(&request).ok()?;
+    if !bound_cloud_cli_refusal(response, &request, &digest) || Instant::now() >= deadline {
         return None;
     }
     let mut refusal: GuardStoreResultV1 = serde_json::from_value(response.clone()).ok()?;
-    if refusal.schema != STORE_RESULT_SCHEMA
-        || refusal.request_id != request.request_id
-        || refusal.request_sha256 != crate::guard_store_op::request_digest(&request).ok()?
-        || refusal.status != "error"
-        || refusal.code != INVALID_CODE
-        || refusal.payload != Some(serde_json::json!({"message": METHOD_UNKNOWN}))
-        || refusal.outbox_generation.is_some()
-        || Instant::now() >= deadline
-    {
-        return None;
-    }
     refusal.status = "ok".to_owned();
     refusal.code = "ok".to_owned();
-    // The same finite compatibility marker on both methods distinguishes
-    // an authenticated foreign refusal from a real current native false.
-    refusal.payload = Some(Value::from("workspace_fix_verification_unsupported"));
+    refusal.payload = Some(Value::from(marker));
     serde_json::to_vec(&refusal).ok()
 }
 
@@ -141,6 +239,13 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     {
         return None;
     }
+    let is_prepare_v3 = request.method == crate::guard_store_fleet_prepared_v3::PREPARE;
+    if is_prepare_v3
+        && (response["request_id"] != request.request_id
+            || response["request_sha256"] != request_sha256)
+    {
+        return None;
+    }
     let left_ms = u64::try_from(
         deadline
             .saturating_duration_since(Instant::now())
@@ -159,7 +264,11 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     answer
         .as_object_mut()?
         .insert("request_sha256".to_owned(), Value::from(request_sha256));
-    serde_json::to_vec(&answer).ok()
+    let encoded = serde_json::to_vec(&answer).ok()?;
+    if is_prepare_v3 && Instant::now() >= deadline {
+        return None;
+    }
+    Some(encoded)
 }
 
 fn bound_cloud_cli_refusal(
@@ -216,12 +325,20 @@ fn answer_unknown_continuation_projection(
             | "continuation_resolution_copy"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
+            | crate::guard_store_fleet_prepared_v3::FINISH
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {
         return None;
     }
-    evaluate_runner_authority(&request).ok()
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    let answer = evaluate_runner_authority(&request).ok();
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    answer
 }
 
 // Re-decode the authenticated row when an older resident returned the event
@@ -259,9 +376,17 @@ fn answer_legacy_review_event(
 }
 
 #[cfg(test)]
+#[path = "managed_resident_fleet_prepared_fallback_tests.rs"]
+mod fleet_prepared_tests;
+
+#[cfg(test)]
 #[path = "managed_resident_store_fallback_tests.rs"]
 mod tests;
 
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_fix_verify_tests.rs"]
 mod fix_verify_tests;
+
+#[cfg(test)]
+#[path = "managed_resident_store_fallback_headless_tests.rs"]
+mod headless_tests;

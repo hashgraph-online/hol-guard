@@ -246,6 +246,7 @@ def test_compiled_runtime_reports_a_risky_workflow_without_quoting_it(tmp_path: 
     assert latest["coverage"]["ci_workflow"]["files_scanned"] == 1
     found = [item for item in latest["findings"] if item["detector"] == "ci_workflow_v1"]
     assert sorted(item["rule_ids"][0] for item in found) == [
+        "ci.workflow.public-publish",
         "ci.workflow.unpinned-action",
         "ci.workflow.untrusted-checkout",
         "ci.workflow.write-all-permissions",

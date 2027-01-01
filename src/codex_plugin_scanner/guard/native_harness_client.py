@@ -128,15 +128,17 @@ def supports_cursor_reconciliation() -> bool:
     return capability is True
 
 
-def request_environment() -> dict[str, str]:
+def request_environment(*, deadline: float | None = None) -> dict[str, str]:
     """The variables the runtime reads, and nothing else from this process."""
-    description = describe()
+    description = describe() if deadline is None else _read_description(deadline_monotonic=deadline)
     names = set(description.get("env_names", ()))
     prefixes = tuple(description.get("env_prefixes", ()))
     return {name: value for name, value in os.environ.items() if name in names or name.startswith(prefixes)}
 
 
-def wire_context(context: HarnessContext, *, include_environment: bool = True) -> dict[str, object]:
+def wire_context(
+    context: HarnessContext, *, include_environment: bool = True, deadline: float | None = None
+) -> dict[str, object]:
     """The context a ``harness_adapter`` request carries."""
     try:
         cwd: str | None = os.getcwd()
@@ -152,9 +154,11 @@ def wire_context(context: HarnessContext, *, include_environment: bool = True) -
         "home_override_explicit": bool(getattr(context, "home_override_explicit", False)),
         "cwd": cwd,
         "user_home": str(Path.home()),
-        "env": request_environment() if include_environment else {},
+        "env": (request_environment() if deadline is None else request_environment(deadline=deadline))
+        if include_environment
+        else {},
         "executable_overrides": dict(getattr(context, "executable_overrides", {}) or {}),
-        "caller": caller_identity(),
+        "caller": caller_identity() if deadline is None else caller_identity(deadline=deadline),
         "probes": command_probes_enabled(),
     }
 

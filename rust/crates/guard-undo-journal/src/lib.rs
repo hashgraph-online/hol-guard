@@ -34,10 +34,14 @@ mod at;
 #[cfg(unix)]
 pub mod capture;
 #[cfg(unix)]
+pub mod dropped;
+#[cfg(unix)]
 mod expiring;
 
 #[cfg(unix)]
 mod git_seal;
+#[cfg(unix)]
+mod listing;
 #[cfg(unix)]
 pub mod locate;
 #[cfg(unix)]
@@ -46,6 +50,10 @@ mod locks;
 pub mod restore;
 #[cfg(unix)]
 pub mod retention;
+#[cfg(unix)]
+mod settle_trees;
+#[cfg(unix)]
+mod sharing;
 #[cfg(unix)]
 pub mod snapshot;
 #[cfg(unix)]

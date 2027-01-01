@@ -265,12 +265,15 @@ async function openDraft(page: Page, outcome: "acknowledged" | "peer_verified" =
   const recipient = page.getByRole("combobox", { name: "Recipient" });
   await expect(recipient).toHaveAccessibleDescription(/Other members have the group keys/);
   await recipient.selectOption("peer");
-  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  await page.getByRole("combobox", { name: "Send from" }).selectOption("scope");
+  await page.getByText("Test this connection", { exact: true }).click();
   await page.getByRole("button", { name: "Draft a connection check" }).click();
-  const note = page.getByRole("textbox", { name: /^Context/ });
+  const note = page.getByRole("textbox", { name: /^(Question|Context)/ });
   await expect(note).toBeFocused();
-  await expect(note).toHaveValue(/Hello from Guard/);
+  await expect(note).toHaveValue(/^Connection check [0-9]{8}$/);
   await note.fill("Edited check");
+  await expect(page.getByText("A person will need to review this question before replying.")).toBeVisible();
+  await page.getByRole("checkbox", { name: /Ask for a reply/ }).uncheck();
   expect(calls).toEqual([]);
   const send = page.getByRole("button", { name: "Approve and send" });
   return { calls, note, send, envelope, binding };
@@ -481,7 +484,7 @@ async function checkDelivery(page: Page, outcome: "acknowledged" | "peer_verifie
   await expect(device).toHaveText(verified ? "Received on device confirmed" : "Received on device unverified");
   await expect(verified ? context : page.getByRole("heading", { name: "Delivery details" })).toBeFocused();
   await expect(page.getByText(verified ? "Delivery verified" : "Device receipt unverified")).toBeVisible();
-  await expect(page.getByText(verified ? /may still be unread/ : /could not verify a receipt/)).toBeVisible();
+  await expect(page.getByText(verified ? /signed a receipt for this message/ : /could not verify a receipt/)).toBeVisible();
   await expect(page.getByText(/Guard cannot tell whether the app opened/)).toBeVisible();
   await expect(page.getByText(/Delivery deadline/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check delivery" })).toHaveCount(0);

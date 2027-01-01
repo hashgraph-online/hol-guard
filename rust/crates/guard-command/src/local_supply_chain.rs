@@ -118,6 +118,8 @@ pub static MANIFEST_CANDIDATES: &[&str] = &[
     "build.gradle.kts",
     "composer.json",
     "Gemfile",
+    "package.blood",
+    "workspace.blood",
 ];
 
 pub static LOCKFILE_CANDIDATES: &[&str] = &[
@@ -134,6 +136,7 @@ pub static LOCKFILE_CANDIDATES: &[&str] = &[
     "gradle.lockfile",
     "composer.lock",
     "Gemfile.lock",
+    "package.lock",
 ];
 
 pub static WORKSPACE_AUDIT_DISCOVERY_SKIP_DIRS: &[&str] = &[
@@ -3478,8 +3481,12 @@ fn workspace_files(workspace_dir: &Path) -> (Vec<String>, Vec<String>) {
             }
         }
     }
+    lockfiles.retain(|path| !crate::blood_project::is_unrelated(workspace_dir, path));
     if manifests.is_empty() && lockfiles.is_empty() {
-        return discover_workspace_audit_paths(workspace_dir);
+        (manifests, lockfiles) = discover_workspace_audit_paths(workspace_dir);
+        for paths in [&mut manifests, &mut lockfiles] {
+            paths.retain(|path| !crate::blood_project::is_unrelated(workspace_dir, path));
+        }
     }
     (manifests, lockfiles)
 }
@@ -4669,7 +4676,21 @@ pub(crate) fn final_package_protect_authority(
         .map(|c| c.protection_posture == "observe")
         .unwrap_or(false);
 
-    if saved_approval_pending && !config_refresh_failed && !observe_mode {
+    let blood_initial = crate::supply_chain_package_eval::blood_update_intent(&initial.artifact)
+        || crate::supply_chain_package_eval::blood_update_requires_fresh_approval(
+            &initial.evaluation.value,
+        );
+    // The legacy direct authority builder still derives a plain digest. Never
+    // spend a Blood one-shot when this route cannot reproduce a valid token.
+    let can_rebuild_blood = !blood_initial
+        || (stable_digest_hex(
+            format!("{}:{}", initial.artifact.artifact_id, initial.artifact.name).as_bytes(),
+        ) == initial.artifact_hash
+            && approval_context_api
+                .parse_approval_context_token(&json!(initial.artifact_hash))
+                .is_some());
+
+    if saved_approval_pending && !config_refresh_failed && !observe_mode && can_rebuild_blood {
         let claimed_resolution = resolve_stored_package_policy_override(
             initial_saved_evaluation,
             store,
@@ -4793,6 +4814,25 @@ pub(crate) fn final_package_protect_authority(
             )
         };
 
+    let blood_fresh_only = crate::supply_chain_package_eval::blood_update_intent(&current.artifact)
+        || crate::supply_chain_package_eval::blood_update_requires_fresh_approval(
+            &current.evaluation.value,
+        );
+    let passive_observe =
+        current.observe_mode && !saved_approval_claimed && saved_approval_claim_failure.is_none();
+    let reuse_current_action = if blood_fresh_only && !passive_observe {
+        json!(most_restrictive_guard_action(
+            &[
+                current.current_action.clone().unwrap_or(Value::Null),
+                json!(current.evaluation.policy_action()),
+                json!("require-reapproval"),
+            ],
+            GuardAction::Block,
+        )
+        .as_str())
+    } else {
+        current.current_action.clone().unwrap_or(Value::Null)
+    };
     let current_evaluation = PackageRequestEvaluation::new(Value::Object(
         ppo::package_evaluation_with_current_policy_action(
             eval_api,
@@ -4801,10 +4841,7 @@ pub(crate) fn final_package_protect_authority(
                 .value
                 .as_object()
                 .map_or(&*EMPTY_MAP, |m| m),
-            normalize_guard_action(
-                current.current_action.as_ref().unwrap_or(&Value::Null),
-                GuardAction::Block,
-            ),
+            normalize_guard_action(&reuse_current_action, GuardAction::Block),
         ),
     ));
 
@@ -4813,10 +4850,7 @@ pub(crate) fn final_package_protect_authority(
             ppo::package_evaluation_with_current_policy_action(
                 eval_api,
                 failure_eval.value.as_object().map_or(&*EMPTY_MAP, |m| m),
-                normalize_guard_action(
-                    current.current_action.as_ref().unwrap_or(&Value::Null),
-                    GuardAction::Block,
-                ),
+                normalize_guard_action(&reuse_current_action, GuardAction::Block),
             ),
         ));
         if let Some(code) = claim_lookup_error {
@@ -4832,10 +4866,33 @@ pub(crate) fn final_package_protect_authority(
     if saved_approval_claimed {
         if let Some(reason) = validation_reason {
             let reuse = evaluate_approval_reuse(
-                &current.current_action.clone().unwrap_or(Value::Null),
+                &reuse_current_action,
                 Some(&json!("allow")),
                 Some(true),
                 Some(reason.as_str()),
+                false,
+                false,
+            );
+            return Ok((
+                current,
+                PackageRequestEvaluation::new(Value::Object(
+                    ppo::package_evaluation_with_rejected_reuse(
+                        eval_api,
+                        current_evaluation
+                            .value
+                            .as_object()
+                            .map_or(&*EMPTY_MAP, |m| m),
+                        &reuse,
+                    ),
+                )),
+            ));
+        }
+        if blood_fresh_only && saved_approval_claim_disposition.as_deref() != Some("consumed") {
+            let reuse = evaluate_approval_reuse(
+                &reuse_current_action,
+                Some(&json!("allow")),
+                Some(true),
+                None,
                 false,
                 false,
             );
@@ -4885,7 +4942,7 @@ pub(crate) fn final_package_protect_authority(
         }
         if saved_approval_claim_disposition.as_deref() != Some("consumed") {
             let reuse = evaluate_approval_reuse(
-                &current.current_action.clone().unwrap_or(Value::Null),
+                &reuse_current_action,
                 Some(&json!("allow")),
                 Some(true),
                 Some(APPROVAL_REUSE_CONTEXT_CHANGED_AFTER_CLAIM),
@@ -4907,11 +4964,11 @@ pub(crate) fn final_package_protect_authority(
             ));
         }
         let reuse = evaluate_approval_reuse(
-            &current.current_action.clone().unwrap_or(Value::Null),
+            &reuse_current_action,
             Some(&json!("allow")),
             Some(true),
             None,
-            false,
+            blood_fresh_only && saved_approval_claim_disposition.as_deref() == Some("consumed"),
             false,
         );
         if reuse.status == crate::approval_reuse::APPROVAL_REUSE_ACCEPTED
@@ -4957,7 +5014,7 @@ pub(crate) fn final_package_protect_authority(
 
     if let Some(reason) = validation_reason {
         let reuse = evaluate_approval_reuse(
-            &current.current_action.clone().unwrap_or(Value::Null),
+            &reuse_current_action,
             Some(&json!("require-reapproval")),
             Some(true),
             Some(reason.as_str()),
@@ -5003,7 +5060,7 @@ pub(crate) fn final_package_protect_authority(
     let resolved = applied.evaluation;
     if ppo::evaluation_uses_saved_package_approval(&resolved.value) {
         let reuse = evaluate_approval_reuse(
-            &current.current_action.clone().unwrap_or(Value::Null),
+            &reuse_current_action,
             Some(&json!("allow")),
             Some(true),
             Some(APPROVAL_REUSE_CLAIM_FAILED),
@@ -5532,254 +5589,12 @@ fn compose_current_package_policy_action(
     action.map(Value::String)
 }
 
-// ---------------------------------------------------------------------------
-// resolve_stored_package_policy_override + apply_stored_package_policy_override
-// ---------------------------------------------------------------------------
-
-/// How many times one package request reads its saved allow's authority.
-///
-/// Guard settles up to eight Cloud Review jobs at once. Each sibling moves the
-/// revision twice, once when its allow is stored and once when its own install
-/// claims it, so a request can need two reads per job. Keep this in step with
-/// the Python resolver's `_AUTHORITY_READS`.
-const PACKAGE_AUTHORITY_READS: u32 = 16;
-
-/// Whether a fresh read offers the refused saved allow at a newer revision.
-///
-/// Every allow stored or spent moves the shared approval authority revision,
-/// and a claim refuses a row read at an older one. When a reviewer approves
-/// several requests at once, another request's allow can land between this
-/// request reading its saved allow and claiming it. Only then is the claim
-/// tried again, with the row read at the new revision. The fresh read repeats
-/// the ordinary lookup, so a block saved in between still wins, and a row
-/// already spent reads as nothing.
-fn package_authority_moved(refused: &Value, fresh: &Value) -> bool {
-    let revision = |decision: &Value| {
-        decision
-            .get("_approval_authority_revision")
-            .and_then(Value::as_i64)
-    };
-    let Some(fresh_revision) = revision(fresh) else {
-        return false;
-    };
-    if revision(refused) == Some(fresh_revision) {
-        return false;
-    }
-    match refused
-        .get("approval_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-    {
-        Some(id) => fresh.get("approval_id").and_then(Value::as_str) == Some(id),
-        None => {
-            let id = refused.get("decision_id").and_then(Value::as_i64);
-            id.is_some() && fresh.get("decision_id").and_then(Value::as_i64) == id
-        }
-    }
-}
-
-/// Result of `_resolve_stored_package_policy_override`.
-#[allow(dead_code)]
-struct StoredPackagePolicyResolution {
-    evaluation: PackageRequestEvaluation,
-    claim_disposition: Option<String>,
-    lookup_error: Option<String>,
-}
-
-/// `_resolve_stored_package_policy_override` — attempt to claim a saved
-/// approval; on success the evaluation carries the saved-package-approval
-/// evidence. On failure the evaluation is unchanged.
-#[allow(clippy::too_many_arguments)]
-fn resolve_stored_package_policy_override(
-    evaluation: &PackageRequestEvaluation,
-    store: &dyn SupplyChainStore,
-    artifact: &GuardArtifact,
-    artifact_hash: &str,
-    workspace_dir: &Path,
-    now: &str,
-    execution_context: Option<&PackageExecutionContext>,
-    _current_action: Option<&Value>,
-    claim_saved_approval: bool,
-    _intent_parser: &dyn PackageIntentParserApi,
-    _eval_api: &dyn PackageEvalApi,
-    paths_api: &dyn PathSupportApi,
-    approval_context_api: &dyn ApprovalContextApi,
-) -> StoredPackagePolicyResolution {
-    let unchanged = || StoredPackagePolicyResolution {
-        evaluation: evaluation.clone(),
-        claim_disposition: None,
-        lookup_error: None,
-    };
-    // `native_package_policy_resolve._hydrate` — probe the workspace
-    // identities a package-policy lookup may answer for, in order, and take
-    // the first saved decision. The only valid identity is the runtime
-    // workspace scope token, never the workspace path itself.
-    let workspaces = package_policy_workspace_candidates(
-        artifact,
-        artifact_hash,
-        workspace_dir,
-        execution_context,
-        paths_api,
-    );
-    let mut refused: Option<Value> = None;
-    let mut reads = 0;
-    let (did, disposition) = loop {
-        reads += 1;
-        let mut saved_decision: Option<Value> = None;
-        for workspace in &workspaces {
-            let lookup = store.resolve_policy_decision_lookup(
-                &artifact.harness,
-                artifact.artifact_id.as_str(),
-                Some(artifact_hash),
-                workspace,
-                artifact.publisher.as_deref(),
-                now,
-                false,
-            );
-            if let Some(code) = lookup.error.as_deref() {
-                // A store failure is not an empty lookup. The review verdict
-                // stands. The event is written when the store can take it; the
-                // code is also returned, because this same store may be unable
-                // to record the event.
-                store.add_event(
-                    "package_policy_lookup_failed",
-                    &json!({ "code": code }),
-                    now,
-                );
-                return StoredPackagePolicyResolution {
-                    evaluation: evaluation.clone(),
-                    claim_disposition: None,
-                    lookup_error: Some(code.to_string()),
-                };
-            }
-            // A row whose local integrity did not verify stops the probe: Python
-            // hands that case to the daemon authority, which this lane has no seam
-            // for, so the review verdict stands rather than a row being reused on
-            // unverified integrity.
-            if lookup.ignored_local_integrity.is_some() {
-                return unchanged();
-            }
-            if lookup.decision.is_some() {
-                saved_decision = lookup.decision;
-                break;
-            }
-        }
-        let Some(saved) = saved_decision else {
-            return unchanged();
-        };
-        // A refused claim reads the facts again only when the same row is still
-        // offered at a newer authority revision; see `package_authority_moved`.
-        if let Some(previous) = refused.as_ref() {
-            if !package_authority_moved(previous, &saved) {
-                return unchanged();
-            }
-        }
-        if !claim_saved_approval {
-            return unchanged();
-        }
-        // Attempt to claim the saved approval — verify artifact-hash match and
-        // freshness via the approval_context seam.
-        let decision_id = saved.get("decision_id").and_then(Value::as_i64);
-        let Some(did) = decision_id else {
-            return unchanged();
-        };
-        // Only a saved allow is reused. A row recording any other action is read
-        // by the saved-policy lanes that own it, never claimed as an approval.
-        if saved.get("action").and_then(Value::as_str) != Some("allow") {
-            return unchanged();
-        }
-        let saved_hash = saved.get("artifact_hash").and_then(Value::as_str);
-        if saved_hash != Some(artifact_hash) {
-            return unchanged();
-        }
-        // Check freshness — expiry, approval-context token, etc.
-        if approval_context_api
-            .approval_context_tokens_validation_reason(
-                saved.get("artifact_hash").unwrap_or(&Value::Null),
-                &Value::String(artifact_hash.to_string()),
-            )
-            .is_some()
-        {
-            return unchanged();
-        }
-        // The disposition the row reports is the store's, and only the two values
-        // the caller's vocabulary carries: a single-use row reads as `consumed`,
-        // a durable one as `retained`.
-        let disposition = match store.approval_reuse_claim_disposition(&saved).as_deref() {
-            Some(value @ ("consumed" | "retained")) => Some(value.to_owned()),
-            _ => None,
-        };
-        // The store claims the row before the evaluation reports the approval
-        // (`_run_claim`, kind `store`). A refused claim — another caller took the
-        // single-use row, or the row no longer stands — leaves the review verdict
-        // the package lane settled, so an unclaimed row is never read as approved.
-        if store.claim_approval_reuse_decision(&saved, now) {
-            break (did, disposition);
-        }
-        if reads >= PACKAGE_AUTHORITY_READS {
-            return unchanged();
-        }
-        refused = Some(saved);
-    };
-    // Apply the saved approval — rewrite decision fields.
-    let claimed = evaluation.with_fields(&[
-        ("decision", json!("allow")),
-        ("policy_action", json!("allow")),
-        ("saved_approval_applied", Value::Bool(true)),
-        ("saved_approval_decision_id", json!(did)),
-    ]);
-    StoredPackagePolicyResolution {
-        evaluation: claimed,
-        claim_disposition: disposition,
-        lookup_error: None,
-    }
-}
-
-/// A stored package-policy override. `lookup_error` is set when the lookup
-/// could not run; `evaluation` is then the review verdict unchanged.
-pub struct AppliedStoredPackagePolicy {
-    pub evaluation: PackageRequestEvaluation,
-    pub lookup_error: Option<String>,
-}
-
-/// `_apply_stored_package_policy_override` — claim the saved approval when the
-/// content hash still matches; returns the possibly-updated evaluation.
-#[allow(clippy::too_many_arguments)]
-pub fn apply_stored_package_policy_override(
-    evaluation: &PackageRequestEvaluation,
-    store: &dyn SupplyChainStore,
-    artifact: &GuardArtifact,
-    artifact_hash: &str,
-    workspace_dir: &Path,
-    now: &str,
-    execution_context: Option<&PackageExecutionContext>,
-    current_action: Option<&Value>,
-    claim_saved_approval: bool,
-    intent_parser: &dyn PackageIntentParserApi,
-    eval_api: &dyn PackageEvalApi,
-    paths_api: &dyn PathSupportApi,
-    approval_context_api: &dyn ApprovalContextApi,
-) -> AppliedStoredPackagePolicy {
-    let resolved = resolve_stored_package_policy_override(
-        evaluation,
-        store,
-        artifact,
-        artifact_hash,
-        workspace_dir,
-        now,
-        execution_context,
-        current_action,
-        claim_saved_approval,
-        intent_parser,
-        eval_api,
-        paths_api,
-        approval_context_api,
-    );
-    AppliedStoredPackagePolicy {
-        evaluation: resolved.evaluation,
-        lookup_error: resolved.lookup_error,
-    }
-}
+#[path = "local_supply_chain_stored_policy.rs"]
+mod stored_package_policy;
+use stored_package_policy::resolve_stored_package_policy_override;
+pub use stored_package_policy::{
+    apply_stored_package_policy_override, unresolved_blood_update, AppliedStoredPackagePolicy,
+};
 
 // ---------------------------------------------------------------------------
 // PackageExecutionContext helpers — version() accessor.

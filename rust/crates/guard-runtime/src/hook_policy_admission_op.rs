@@ -17,7 +17,7 @@ pub(crate) const DIRECT_WORKSPACE_CONVERGENCE_FEATURE: &str =
     "hook-workspace-direct-convergence-v1";
 pub(crate) const CLI_COMMAND: &str = "hook-policy-admission";
 const REQUEST_SCHEMA: &str = "guard-hook-policy-admission-request.v1";
-const RESULT_SCHEMA: &str = "guard-hook-policy-admission-result.v1";
+pub(crate) const RESULT_SCHEMA: &str = "guard-hook-policy-admission-result.v1";
 const RESIDENT_FAIL_FAST_STREAK: u64 = 4;
 
 const POLICY_SOURCE_FENCE_ERROR: &str = "native_business_source_mutation_in_progress";
@@ -65,8 +65,9 @@ fn resident_class_error(code: &str) -> bool {
         || code == "native_resident_restart_budget_busy"
 }
 
-fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
+pub(crate) fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
     const RETRY: &str = "This is usually temporary. Retry this action.";
+    const UNSURE: &str = "Retry once. If this comes back, ask the user to run `hol-guard doctor`.";
     const REPAIR: &str = "Guard's installed files disagree, so retrying will not clear it. Ask the user to run `hol-guard doctor`.";
     const RESIDENT_DOWN: &str = "Guard's native runtime is not answering. Retry once more; if it still fails, ask the user to run `hol-guard repair` in a terminal.";
 
@@ -81,8 +82,11 @@ fn reason(last_error: Option<&str>, resident_failure_streak: u64) -> String {
             RESIDENT_DOWN
         } else if code == PERSISTENT_ERROR {
             REPAIR
-        } else {
+        } else if waits_for_ack(Some(code), resident_failure_streak) {
             RETRY
+        } else {
+            // Nothing here says that waiting clears it.
+            UNSURE
         };
     format!("{PREFIX} {code}. {advice}")
 }

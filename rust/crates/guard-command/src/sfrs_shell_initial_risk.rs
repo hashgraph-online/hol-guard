@@ -325,6 +325,30 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
             )
         });
     }
+    if let Some(reason) = thorn_review(
+        inputs
+            .raw_command_text
+            .unwrap_or(&inputs.canonical_command.raw_text),
+        cwd,
+        home_dir,
+    ) {
+        let mut request = if assessment.requires_review() || inputs.browser_download().is_some() {
+            let mut script = inputs.reviewed_script(
+                assessment
+                    .requires_review()
+                    .then(|| assessment.identity_sha256()),
+            );
+            script.reason.push(' ');
+            script.reason.push_str(reason);
+            script
+        } else {
+            inputs.request(LOCAL_SCRIPT_ACTION_CLASS, reason)
+        };
+        if let Some(raw) = inputs.raw_command_text {
+            request.command_text = raw.to_owned();
+        }
+        return Some(request);
+    }
     let search_executes_code =
         search_command_executes_unreviewed_code(inputs.canonical_command, ctx);
     if assessment.requires_review() {
@@ -339,6 +363,42 @@ pub(crate) fn direct_shell_risk_match(inputs: &RiskInputs) -> Option<ToolActionR
         return Some(inputs.reviewed_script(None));
     }
     None
+}
+
+use crate::shell_command_wrappers::thorn::review_command as thorn_review;
+
+#[test]
+fn thorn_recipe_review_preserves_outer_source() {
+    for raw in [
+        "thorn restore ./cache digest",
+        "thorn run github.com/example/widget@main -- node --version",
+        "THORN_REGISTRY=./mirror thorn sync",
+        "THORN_REGISTRY=custom /usr/bin/thorn run node -- env -i true",
+        "thorn run node -- thorn run github.com/o/r@main -- node --version",
+        "thorn run node -- command thorn run github.com/o/r@main -- git --version",
+        "thorn run node -- env THORN_REGISTRY=custom thorn sync",
+        "env THORN_REGISTRY_URL=https://example.org thorn registry update",
+        "thorn build profile.js",
+        "echo $(thorn run github.com/example/widget@main -- node --version)",
+        "export THORN_REGISTRY=custom; thorn sync",
+        "declare -x THORN_REGISTRY=custom; thorn sync",
+        "command thorn build profile.js",
+        "nice thorn build profile.js",
+        "sh -c 'thorn build profile.js'",
+        "sh -c 'export THORN_REGISTRY=custom; thorn sync'",
+        "env --chdir=/work/thorn THORN_REGISTRY=custom thorn sync",
+        "env FOLDER=/work/thorn THORN_REGISTRY=custom thorn sync",
+    ] {
+        assert!(thorn_review(raw, None, None).is_some(), "{raw}");
+    }
+    for raw in [
+        "echo thorn restore",
+        "env -u THORN_REGISTRY thorn sync",
+        "thorn run node -- node --version",
+        "thorn install github.com/example/widget@0123456789abcdef0123456789abcdef01234567",
+    ] {
+        assert!(thorn_review(raw, None, None).is_none(), "{raw}");
+    }
 }
 
 /// `_github_shell_risk_match`.

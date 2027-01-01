@@ -259,9 +259,9 @@ def _run_frozen_early_dispatch(requested_argv: list[str]) -> int | None:
     if not bool(getattr(sys, "frozen", False)):
         return None
     if requested_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.bounded_cli_hook_bridge import main_from_argv
+        from .guard.cli.runtime_forward import run_stored_command
 
-        return main_from_argv(requested_argv[1:])
+        return run_stored_command(requested_argv)
     if requested_argv[:1] == ["__guard-cursor-hook"]:
         from .guard.cursor_hook_ops import run_frozen_cursor_hook
 
@@ -301,15 +301,6 @@ def _program_name(argv0: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     argv = _frozen_module_argv(sys.argv[1:] if argv is None else argv)
-    effective_argv = argv
-    if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-bounded-hook"]:
-        from .guard.bounded_cli_hook_bridge import main_from_argv
-
-        return main_from_argv(effective_argv[1:])
-    if bool(getattr(sys, "frozen", False)) and effective_argv[:1] == ["__guard-cursor-hook"]:
-        from .guard.cursor_hook_ops import run_frozen_cursor_hook
-
-        return run_frozen_cursor_hook(effective_argv[1:])
     program_name = _program_name(sys.argv[0])
     requested_argv = argv
     frozen_exit = _run_frozen_early_dispatch(requested_argv)
@@ -337,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
         return plugin_telemetry_main(requested_argv[1:], program_name=f"{program_name} telemetry")
     if _is_guard_program(program_name):
         program_mode = "guard"
+    elif _is_hol_guard_program(program_name) and requested_argv[:1] == ["scanner"]:
+        # Keep Guard's existing scan and plugin verify commands independent.
+        program_mode = "scanner"
+        program_name = f"{program_name} scanner"
+        requested_argv = requested_argv[1:] or ["--help"]
     elif _is_hol_guard_program(program_name):
         program_mode = "hol-guard"
     elif _is_scanner_program(program_name) and (not requested_argv or requested_argv[0] != "guard"):
@@ -354,6 +350,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{program_name} {__version__}")
         return 0
     if program_mode != "scanner":
+        from .guard.cli.contained_launch import is_contained_launch_fast_path_argv, run_contained_launch_cli
+
+        if is_contained_launch_fast_path_argv(requested_argv):
+            # Fast path: a hook starts this child for every sandboxed command
+            # that has no native sink, and the user waits for it.
+            try:
+                return run_contained_launch_cli(requested_argv)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            except Exception as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
         from .guard.cli.daemon_serve import is_daemon_serve_fast_path_argv, run_daemon_serve_cli
         from .guard.cli.desktop_bootstrap import (
             is_desktop_bootstrap_fast_path_argv,

@@ -107,8 +107,24 @@ fn a_listed_python_keeps_its_evaluation_route() {
     std::fs::create_dir_all(ws.join(".venv/bin")).unwrap();
     std::fs::write(ws.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
     std::os::unix::fs::symlink("/usr/bin/python3", ws.join(".venv/bin/python")).unwrap();
-    for command in ["python3 -c 'print(1)'", ".venv/bin/python -c 'print(1)'"] {
+    for command in [
+        "python3 -c 'print(1)'",
+        "'python3' '-c' 'print(1)'",
+        ".venv/bin/python -c 'print(1)'",
+        "'.venv/bin/python' '-c' 'print(1)'",
+    ] {
         assert!(plans(eval, command, &ws, home, system), "{command}");
+    }
+    let path = path_with(home, "unlisted/python", "python3");
+    let outside = home.join("unlisted/python/python3");
+    std::fs::create_dir_all(ws.join(".untrusted/bin")).unwrap();
+    std::os::unix::fs::symlink(&outside, ws.join(".untrusted/bin/python3")).unwrap();
+    for command in [
+        "'python3' '-c' 'print(1)'".to_owned(),
+        "'./.untrusted/bin/python3' '-c' 'print(1)'".to_owned(),
+        format!("'{}' '-c' 'print(1)'", outside.display()),
+    ] {
+        assert!(!plans(eval, &command, &ws, home, &path), "{command}");
     }
     if host() {
         // A program that only prints a constant is proven read-only and runs
@@ -419,5 +435,63 @@ fn a_run_in_a_plain_folder_is_boxed_however_the_folder_is_spelled() {
         let decided = decide(&command, &ws, home, "/usr/bin:/bin", on);
         assert_ne!(decided.minimum_action, "allow", "{command}, {on:?}");
         assert_ne!(decided.reason_code, CONTAINED, "{command}, {on:?}");
+    }
+}
+
+/// The sink asks again from the project a leading `cd` enters. A Python of the
+/// session's own project is outside that one, so the profile would refuse it
+/// after the call was let through, with nothing for the user to approve.
+#[test]
+fn a_program_is_judged_from_the_project_the_run_enters() {
+    let ws = workspace("entered-program", true);
+    let home = tempfile::tempdir().unwrap();
+    // macOS reaches its temporary folder through a link.
+    let home = home.path().canonicalize().unwrap();
+    let home = home.as_path();
+    let other = home.join("projects/other");
+    std::fs::create_dir_all(other.join(".git")).unwrap();
+    std::fs::write(other.join("pyproject.toml"), "[project]\n").unwrap();
+    let spaced = ws.join("my tools");
+    for project in [&ws, &other, &spaced] {
+        path_with(project, ".venv/bin", "python");
+    }
+    let (root, entered) = (ws.display(), other.display());
+    let pytest = "native_pytest_readonly_containment_required";
+    let system = "/usr/bin:/bin";
+    let session_python = format!("{root}/.venv/bin/python -m pytest");
+    for (command, planned) in [
+        (session_python.clone(), true),
+        (format!("cd {root} && .venv/bin/python -m pytest"), true),
+        (format!("cd {entered} && {session_python}"), false),
+        (format!("cd ~/projects/other; {session_python}"), false),
+        // A space in a quoted path does not hide the program.
+        (
+            format!("cd {entered} && \"{root}/my tools/.venv/bin/python\" -m pytest"),
+            false,
+        ),
+        (
+            format!("cd {entered} && PYTHONPATH=src {session_python}"),
+            false,
+        ),
+        // The entered project's own, and one of the system, still run there.
+        (format!("cd {entered} && .venv/bin/python -m pytest"), true),
+        (
+            format!("cd {entered} && {entered}/.venv/bin/python -m pytest"),
+            true,
+        ),
+        (format!("cd {entered} && python3 -m pytest"), true),
+    ] {
+        assert_eq!(
+            plans(pytest, &command, &ws, home, system),
+            planned,
+            "{command}"
+        );
+    }
+    if host() {
+        let command = format!("cd {entered} && {session_python}");
+        for on in [&[][..], &["claude-code"]] {
+            let decided = decide(&command, &ws, home, system, on);
+            assert_eq!(decided.minimum_action, "review", "{}", decided.reason_code);
+        }
     }
 }

@@ -42,15 +42,33 @@ pub(super) fn plan(call: &mut Call<'_>) -> Step<Value> {
 /// Bind the retained authority receipt to the plan while the before
 /// generation still holds. Return only the checked plan and the check result.
 pub(super) fn verify_before(args: &Map<String, Value>, ask: &Ask) -> Value {
-    match checked_before(
+    match check_capture(args, ask) {
+        Ok((value, _)) => json!({"ok": true, "events": [], "value": value}),
+        Err(fault) => json!({"error": fault.to_json(), "events": []}),
+    }
+}
+
+/// Verify a captured plan without relying on the resident's protocol version.
+/// No file contents or authority leave the verifier.
+pub(crate) fn verify_captured_repair(args: &Map<String, Value>) -> Result<Value, String> {
+    Ok(match checked_capture(args)? {
+        Ok(_) => json!({"before_verified": true}),
+        Err(fault) => json!({"artifact_error": fault.to_json()}),
+    })
+}
+
+pub(crate) fn checked_capture(args: &Map<String, Value>) -> Result<Step<Value>, String> {
+    let ask = Ask::parse(args).map_err(str::to_owned)?;
+    Ok(check_capture(args, &ask).map(|(plan, _)| plan))
+}
+
+fn check_capture(args: &Map<String, Value>, ask: &Ask) -> Step<(Value, Value)> {
+    checked_before(
         args,
         ask,
         "authority_repair_request_plan_invalid",
         super::publication_receipt::load,
-    ) {
-        Ok((value, _)) => json!({"ok": true, "events": [], "value": value}),
-        Err(fault) => json!({"error": fault.to_json(), "events": []}),
-    }
+    )
 }
 
 pub(super) fn checked_before(

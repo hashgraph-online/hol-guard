@@ -33,6 +33,8 @@ enum Heading {
 
 #[derive(Debug, Default)]
 struct Target {
+    /// It can never show a page.
+    pageless: bool,
     /// The main frame's origin, `None` while unknown or opaque.
     origin: Option<String>,
     navigating: bool,
@@ -51,6 +53,8 @@ struct Target {
     scripts: BTreeSet<String>,
     /// More scripts ran than the cap: the inventory is not reported.
     scripts_overflowed: bool,
+    /// How many documents with content it and its frames came to show.
+    documents: u64,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +71,9 @@ pub struct Scope<'a> {
     pub frame_id: Option<&'a str>,
     pub context_id: Option<i64>,
 }
+
+#[path = "targets_pages.rs"]
+mod pages;
 
 /// Target and frame state for one relayed connection.
 #[derive(Debug, Default)]
@@ -251,6 +258,7 @@ impl Tracker {
                 let (Some(frame_id), Some(url)) = (text(frame, "id"), text(frame, "url")) else {
                     return;
                 };
+                target.documents += u64::from(url != "about:blank");
                 if frame.get("parentId").is_none() {
                     target.main_frame = Some(frame_id.to_owned());
                     target.origin = origin(url);
@@ -329,6 +337,7 @@ impl Tracker {
             return;
         }
         let target = self.targets.entry(target_id.to_owned()).or_default();
+        target.pageless = text(info, "type").is_some_and(crate::turn::is_pageless);
         let reported = text(info, "url").and_then(origin);
         if target.main_frame.is_none() {
             // Before the first committed navigation the target's own URL is all there is.

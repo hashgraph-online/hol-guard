@@ -17,12 +17,23 @@ use serde_json::{json, Value};
 use super::{answer, is_absolute, is_within, Request, SystemStore};
 
 pub(crate) const FEATURE: &str = "native-windows-private-state-resident-v1";
-#[cfg(windows)]
 pub(crate) const ACK_RETIREMENT_FEATURE: &str = "native-windows-evidence-ack-retirement-v1";
-#[cfg(windows)]
 pub(crate) const LEGACY_ACK_DRIVER_FEATURE: &str = "native-windows-evidence-ack-legacy-driver-v1";
-#[cfg(windows)]
 pub(crate) const LEGACY_ACK_DRIVER_COMMAND: &str = "windows-evidence-ack-retirement";
+const REQUEST_LIMIT: u64 = 512 * 1024;
+const ANSWER_LIMIT: u64 = 4096;
+const REQUEST_FIELD: &str = "request";
+const ANSWER_FIELD: &str = "answer";
+
+pub(crate) fn retirement_transport() -> Value {
+    json!({
+        "resident": ACK_RETIREMENT_FEATURE, "feature": LEGACY_ACK_DRIVER_FEATURE,
+        "command": [LEGACY_ACK_DRIVER_COMMAND, "--stdio"],
+        "max_frame": REQUEST_LIMIT, "reply_limit": ANSWER_LIMIT,
+        "request": REQUEST_FIELD, "result": ANSWER_FIELD
+    })
+}
+
 const SCHEMA: &str = "windows-private-state-resident.v1";
 
 #[derive(Debug, Deserialize)]
@@ -256,13 +267,13 @@ pub(crate) fn run_legacy_ack_driver(
             .map_err(|_| super::invalid())
     }
 
-    let request: ResidentRequest = read_frame(&mut input, 512 * 1024)?;
+    let request: ResidentRequest = read_frame(&mut input, REQUEST_LIMIT)?;
     let answer = retire_ack_with(&request.guard_home, &request.state, |state| {
-        write_frame(&mut output, &json!({"request": state}))?;
-        read_frame(&mut input, 4096)
+        write_frame(&mut output, &json!({(REQUEST_FIELD): state}))?;
+        read_frame(&mut input, ANSWER_LIMIT)
     })
     .unwrap_or_else(|error| json!({"error": error}));
-    write_frame(&mut output, &json!({"answer": answer}))
+    write_frame(&mut output, &json!({(ANSWER_FIELD): answer}))
 }
 
 #[cfg(windows)]

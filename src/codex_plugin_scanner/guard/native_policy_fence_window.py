@@ -14,21 +14,19 @@ from typing import cast, final
 
 from .mdm.runtime_request import runtime_answer
 from .native_execution import _resident_request
+from .native_guard_store import NativeGuardStoreUnavailable
+from .native_hook_availability import offline_availability, projected_route
 from .native_hook_review_binding import native_hook_review_binding
-from .native_hook_review_lease import hold_review_lease
+from .native_process_stop_scope import native_stdio_lease
 
-_WRITE_FEATURE = "hook-policy-fence-window-write-v1"
-_WAIT_FEATURE = "hook-policy-fence-window-wait-v1"
-_REVIEW_FEATURE = "hook-review-fence-v1"
-_POST_TOOL_REFRESH_FEATURE = "hook-post-tool-review-refresh-v1"
-_REQUEST_SCHEMA = "guard-hook-policy-fence-window-request.v1"
-_RESULT_SCHEMA = "guard-hook-policy-fence-window-result.v1"
-_TIMEOUT_SECONDS = 0.1
+_TRANSPORT = offline_availability()["review_refresh"]["transport"]
+_PLANNER = _TRANSPORT["planner"]
+_TIMEOUT_SECONDS = _TRANSPORT["timeout_ms"] / 1000
 _REFRESH_PLAN_SLOT = Lock()
 
-POLICY_SOURCE_FENCE_ERROR = "native_business_source_mutation_in_progress"
-POLICY_UPDATE_PENDING_REASON_CODE = "native_policy_update_in_progress"
-POLICY_UPDATE_PENDING_REASON = "Guard is finishing a policy update; this action was not run. Retry after 8 seconds."
+POLICY_SOURCE_FENCE_ERROR = _TRANSPORT["busy"]
+POLICY_UPDATE_PENDING_REASON_CODE = _TRANSPORT["pending"]
+POLICY_UPDATE_PENDING_REASON = _TRANSPORT["reason"]
 
 
 class PolicySourceFenceBusyError(RuntimeError):
@@ -45,7 +43,7 @@ def _fence_request(
 ) -> dict[str, object] | None:
     canonical_home = guard_home
     request: dict[str, object] = {
-        "schema": _REQUEST_SCHEMA,
+        "schema": _TRANSPORT["request"],
         "request_id": request_id,
         "guard_home": str(canonical_home),
         "action": action,
@@ -57,39 +55,31 @@ def _fence_request(
         # budget even when the hook's decision deadline has elapsed so the
         # resident registration cannot be stranded.
         timeout_seconds = _TIMEOUT_SECONDS
-        if action != "leave" and deadline is not None:
+        if action not in _TRANSPORT["cleanup"] and deadline is not None:
             timeout_seconds = min(timeout_seconds, deadline - time.monotonic())
         if timeout_seconds <= 0:
             return None
-        required_feature = _WRITE_FEATURE
-        if action == "wait":
-            required_feature = _WAIT_FEATURE
-        elif action == "review_post_tool_decide":
-            required_feature = _POST_TOOL_REFRESH_FEATURE
-        elif action.startswith("review_"):
-            required_feature = _REVIEW_FEATURE
         reply = _resident_request(
             operation="hook_policy_fence_window",
             request=request,
             guard_home=canonical_home,
             timeout_seconds=timeout_seconds,
-            required_feature=required_feature,
-            response_schema=_RESULT_SCHEMA,
+            required_feature=_TRANSPORT["features"][action],
+            response_schema=_TRANSPORT["result"],
             record_resilience=False,
-            diagnostic=action == "review_post_tool_decide",
+            diagnostic=action in _TRANSPORT["diagnostic"],
         )
     except (OSError, RuntimeError, TypeError, ValueError):
         reply = None
     result = _bound_fence_result(reply, request_id)
     decision = result.get("decision") if result is not None else None
-    legacy_refresh = (
-        isinstance(decision, dict) and decision.get("decision") == "refresh" and "replacement_mode" not in decision
-    )
-    if result is not None and not legacy_refresh:
+    kind = decision.get("decision") if isinstance(decision, dict) else None
+    required = _PLANNER["required"].get(kind) if isinstance(kind, str) else None
+    if result is not None and (required is None or (isinstance(decision, dict) and required in decision)):
         return result
     if (
         deadline is not None
-        and action in {"review_decide", "review_post_tool_decide"}
+        and action in _PLANNER["actions"]
         and fields.get("failure_code") != POLICY_SOURCE_FENCE_ERROR
     ):
         # Limit this read-only planner to one short call. The hook still
@@ -97,7 +87,7 @@ def _fence_request(
         # An earlier resident may omit the mode. Only a Rust plan can supply it.
         # Fence waits still use the resident, which registers the resulting attempt.
         fallback = _standalone_refresh(request, deadline)
-        if fallback is not None and fallback.get("schema") == _RESULT_SCHEMA:
+        if fallback is not None and fallback.get("schema") == _TRANSPORT["result"]:
             return _bound_fence_result(fallback, request_id)
     return None
 
@@ -113,11 +103,11 @@ def _standalone_refresh(request: Mapping[str, object], hook_deadline: float) -> 
         nonlocal answer
         try:
             answer = runtime_answer(
-                "hook-review-refresh-v1",
-                "hook-review-refresh",
+                _PLANNER["feature"],
+                _PLANNER["command"],
                 lambda: {**request, "remaining_ms": _remaining_ms(hook_deadline, time.monotonic())},
                 deadline=deadline,
-                output_limit=4096,
+                output_limit=_PLANNER["limit"],
                 allow_bundled_helper=True,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
@@ -171,7 +161,7 @@ def native_review_retry_decision(
 
     result = _fence_request(
         guard_home,
-        action="review_post_tool_decide" if event_name == "PostToolUse" else "review_decide",
+        action=_TRANSPORT["actions"].get(event_name, _TRANSPORT["default"]),
         request_id=request_id,
         deadline=deadline,
         failure_code=failure_code,
@@ -271,7 +261,7 @@ def _reader(publisher: object, name: str) -> Callable[[], object] | None:
     return reader if callable(reader) else None
 
 
-def published_binding_token(publisher: object, *, deadline: float | None = None) -> tuple[object, ...] | None:
+def published_binding_token(publisher: object, *, deadline: float | None = None) -> str | None:
     """Read the committed policy binding used to compare an unleased review."""
 
     authority = _reader(publisher, "_committed_control_authority")
@@ -290,7 +280,9 @@ def published_binding_token(publisher: object, *, deadline: float | None = None)
         if not isinstance(guard_home, Path):
             return None
         return native_hook_review_binding(marker, identity, cli_revision, guard_home, deadline=deadline)
-    except (OSError, RuntimeError, TypeError, ValueError, KeyError, IndexError):
+    except (NativeGuardStoreUnavailable, OSError, RuntimeError, TypeError, ValueError, KeyError, IndexError):
+        # A lost revision read leaves the unleased review without binding
+        # proof. The native handoff refuses it before the final spend.
         return None
 
 
@@ -329,10 +321,12 @@ def _resident_review_fence(
     if fenced is not True:
         if deadline is not None and time.monotonic() >= deadline:
             raise TimeoutError("native_review_fence_deadline")
-        yield None if fenced is None else False, True
+        # Eligible callers need a binding comparison on every refusal.
+        yield None, True
         return
     try:
-        yield True, True
+        # Older residents could acknowledge a zero-duration lease.
+        yield (True if remaining_ms > 0 else None), True
     finally:
         _ = _fence_request(
             guard_home,
@@ -357,7 +351,8 @@ def native_review_fence(
         policy_snapshot.get("command_extensions_bound") is True
         or isinstance(policy_snapshot.get("command_extensions"), Mapping)
     )
-    if not bound or event_name not in {"PreToolUse", "UserPromptSubmit"} or recording_only:
+    facts = {"bound": bound, "recording": recording_only, "event": event_name}
+    if projected_route(_TRANSPORT["admission"], facts, {}) != "review_enter":
         yield False
         return
     with _resident_review_fence(
@@ -370,7 +365,7 @@ def native_review_fence(
         if native:
             yield fenced
             return
-        with hold_review_lease(guard_home, deadline=deadline) as acquired:
+        with native_stdio_lease(_TRANSPORT["lease"], {"guard_home": str(guard_home)}, deadline=deadline) as acquired:
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError("native_review_fence_deadline")
             yield acquired

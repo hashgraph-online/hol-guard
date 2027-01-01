@@ -104,15 +104,22 @@ pub(super) fn owner_only_directory(folder: &Path, home: &Path) -> bool {
     crate::pretool::search::owner_only_home_folder(folder, home)
 }
 
-/// Windows does not admit this fallback.
-#[cfg(not(unix))]
-fn owner_only_directory(_folder: &Path, _home: &Path) -> bool {
-    false
+/// Whether `folder` is a directory the signed-in user owns and nobody but that
+/// user, the system or an administrator may change. A junction or link has its
+/// own access list, which does not answer for the folder it leads to, so it is
+/// refused.
+#[cfg(windows)]
+pub(super) fn owner_only_directory(folder: &Path, _home: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    std::fs::symlink_metadata(folder).is_ok_and(|metadata| {
+        metadata.is_dir() && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0
+    }) && guard_runtime_windows_process::owned_by_current_user(folder)
+        && guard_runtime_windows_process::writable_only_by_trusted(folder)
 }
 
 /// Whether every directory from the entered folder down to `canonical` is
 /// one only the home folder's owner may change.
-#[cfg(unix)]
 fn descendant_directories_owner_only(base: &Path, canonical: &Path, home: &Path) -> bool {
     let Ok(relative) = canonical.strip_prefix(base) else {
         return false;
@@ -128,10 +135,4 @@ fn descendant_directories_owner_only(base: &Path, canonical: &Path, home: &Path)
         }
         owner_only_directory(&folder, home)
     })
-}
-
-/// Windows does not admit this fallback, so no descendant chain is proved.
-#[cfg(not(unix))]
-fn descendant_directories_owner_only(_base: &Path, _canonical: &Path, _home: &Path) -> bool {
-    false
 }

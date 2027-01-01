@@ -46,6 +46,8 @@ pub(in crate::pretool) fn contained(
     context: PathContext<'_>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
 ) -> Option<PreToolResultV1> {
+    // A home skill script is found under the session's home, not the runtime's.
+    let _home = workspace_contained::SessionHome::enter(context.home_dir);
     let here = super::contained_here(
         harness,
         event,

@@ -13,7 +13,8 @@ use crate::restricted_pytest::git_folders;
 
 #[path = "workspace_profile_control.rs"]
 mod control;
-use control::{guard_home_paths, served_ports};
+pub use control::{carries_server_setting, server_setting};
+use control::{guard_home_paths, port_rules};
 #[path = "workspace_profile_git_seal.rs"]
 mod git_seal;
 #[path = "workspace_profile_links.rs"]
@@ -330,8 +331,8 @@ pub(super) fn denial_patterns(
 /// only on literal loopback ports, derived again from the exact command
 /// about to run: each port may be bound and accepted on, and connected to on
 /// the loopback address. macOS does not limit binding and accepting to
-/// loopback (see `workspace_grant::loopback_any_port`), so a server that binds
-/// a wildcard address on its port also answers the machine's other addresses.
+/// loopback (see `workspace_grant::loopback_any_port`), so the run's
+/// `server_setting` gives a server that names no loopback host one.
 pub(super) fn loopback_rules(ports: &[u16]) -> Vec<String> {
     ports
         .iter()
@@ -342,6 +343,15 @@ pub(super) fn loopback_rules(ports: &[u16]) -> Vec<String> {
                 format!("(allow network-outbound (remote ip \"localhost:{port}\"))"),
             ]
         })
+        .collect()
+}
+
+/// The line for a program that only connects to its port. No server in the box
+/// can answer there, so nothing beside the program has to be read for one.
+pub(super) fn connect_rules(ports: &[u16]) -> Vec<String> {
+    ports
+        .iter()
+        .map(|port| format!("(allow network-outbound (remote ip \"localhost:{port}\"))"))
         .collect()
 }
 
@@ -654,11 +664,13 @@ pub(super) fn compose_with(
     // The daemon's state is read again here, at launch: the port it settled
     // on may have changed since the command was judged.
     let home = std::env::var("HOME").ok();
-    lines.extend(loopback_rules(&served_ports(
-        &input.command,
-        input.cwd.to_str(),
-        home.as_deref(),
-    )));
+    if !input.withhold_served_ports {
+        lines.extend(port_rules(
+            &input.command,
+            input.cwd.to_str(),
+            home.as_deref(),
+        ));
+    }
     lines.extend(grant.network.iter().cloned());
     // The egress broker, when the run has a session: its port is the one
     // route out of the box, and only by address (GSB-T066).

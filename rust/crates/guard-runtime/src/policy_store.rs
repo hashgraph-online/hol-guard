@@ -90,7 +90,9 @@ use approval_authority::ApprovalAuthority;
 use approval_v4_authority::ApprovalV4Authority;
 pub(crate) use policy_store_approval::ApprovalPolicyFence;
 use policy_store_authority::*;
-pub(crate) use policy_store_command_floor::read_hook_acked_snapshot;
+pub(crate) use policy_store_command_floor::{
+    authenticate_acked_record, read_acked_record, read_hook_acked_snapshot,
+};
 use policy_store_persistence::*;
 pub(crate) use policy_store_persistence::{persist_private_bytes, read_private_file};
 pub(crate) use policy_store_validation::{read_verifier_key, validate_private_directory};
@@ -184,6 +186,9 @@ struct GenerationFloorV1 {
 }
 
 struct PolicyState {
+    // First generation of this uninterrupted encrypted delivery policy.
+    #[cfg(feature = "agent_network_mls")]
+    context_generation: u64,
     pub(super) snapshot: Option<Arc<AdmittedPolicySnapshot>>,
     pub(super) canonical_bytes: Vec<u8>,
     pub(super) generation_floor: u64,
@@ -393,6 +398,8 @@ impl PolicySnapshotStore {
             authority_observed,
             authority_changed,
             state: Mutex::new(PolicyState {
+                #[cfg(feature = "agent_network_mls")]
+                context_generation: loaded.generation_floor,
                 snapshot: admitted_snapshot,
                 canonical_bytes: loaded.canonical_bytes,
                 generation_floor: loaded.generation_floor,

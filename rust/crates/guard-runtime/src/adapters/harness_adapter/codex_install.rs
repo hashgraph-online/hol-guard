@@ -25,6 +25,9 @@ use super::codex_publish::publish_hooks;
 use super::{Ctx, Failure, Step};
 use crate::codex_hook_key;
 
+const GUARD_NOT_WRITTEN: &str =
+    "Guard could not write the file that stops Codex when its hook cannot run. Nothing was changed.";
+
 /// `record_codex_mutation` journals the key's removal as empty bytes.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -137,8 +140,30 @@ pub(super) fn stopped(mut answer: Value, events: Vec<Value>) -> Step<Value> {
     Ok(answer)
 }
 
+/// Puts the file the stopping hooks run behind on Windows in place before any
+/// hook names it. A hook without it would let a call through when Guard cannot
+/// run, so a file that cannot be written stops the install and leaves the
+/// earlier one as it was.
+fn publish_guard(ctx: &Ctx, fields: &Map<String, Value>) -> Step<()> {
+    if !ctx.windows {
+        return Ok(());
+    }
+    let groups: Value =
+        serde_json::from_str(text(fields, "managed")?).map_err(|_| Failure::Invalid)?;
+    let written = ["PreToolUse", "PermissionRequest"].iter().all(|event| {
+        groups[event]["hooks"][0]["command"]
+            .as_str()
+            .is_none_or(crate::codex_hook_fail_closed::publish_windows)
+    });
+    match written {
+        true => Ok(()),
+        false => Err(Failure::Runtime(GUARD_NOT_WRITTEN.to_owned())),
+    }
+}
+
 /// `install`.
 pub(super) fn install(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
+    publish_guard(ctx, fields)?;
     let mut events = Vec::new();
     let mut request = Map::new();
     request.insert("op".into(), json!("publication_target"));

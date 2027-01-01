@@ -165,6 +165,11 @@ pub(crate) fn request_with_wrapper_context(
     wrapper_chain: &[String],
 ) -> ToolActionRequestMatch {
     ToolActionRequestMatch {
+        command_text: if wrapper_chain.iter().any(|w| w == "thorn") {
+            raw_command_text.to_owned()
+        } else {
+            request.command_text
+        },
         raw_command_text: Some(raw_command_text.to_owned()),
         wrapper_chain: wrapper_chain.to_vec(),
         ..request

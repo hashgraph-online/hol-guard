@@ -21,7 +21,47 @@ fn program_ports(sources: &[String]) -> Option<BTreeSet<u16>> {
 }
 
 fn launch_ports(command: &[String]) -> Vec<u16> {
-    super::launch_loopback_ports(command, None, None)
+    super::launch_loopback_ports(command, None, None).0
+}
+
+/// The same in a project with one test file and one server, which are read.
+fn project_ports(text: &str) -> Vec<u16> {
+    let folder = tempfile::Builder::new()
+        .prefix("loopback-")
+        .tempdir()
+        .unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    // Node looks for no tests behind such a link.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("installed", root.join("node_modules")).unwrap();
+    #[cfg(unix)]
+    std::fs::create_dir(root.join("installed")).unwrap();
+    std::fs::write(
+        root.join("page.test.js"),
+        "require('node:test')('ok', () => {});\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("smoke.js"),
+        "fetch('http://127.0.0.1:3000/').then((page) => console.log(page.status));\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("starts.js"),
+        "const { spawn } = require('child_process');\nspawn('node', ['server.js']);\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("starts-other.js"),
+        "const { spawn } = require('child_process');\nspawn('node', ['server.js']);\nfetch('http://127.0.0.1:3001/');\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("server.js"),
+        "require('node:http').createServer().listen(3000, '127.0.0.1');\n",
+    )
+    .unwrap();
+    super::launch_loopback_ports(&shell(text), root.to_str(), root.to_str()).0
 }
 
 fn set(ports: &[u16]) -> Option<BTreeSet<u16>> {
@@ -147,15 +187,11 @@ fn shell(text: &str) -> Vec<String> {
 #[test]
 fn the_sandbox_reads_the_ports_from_the_command_it_runs() {
     assert_eq!(
-        launch_ports(&shell(&format!(
-            "node --test && node -e \"{STATIC_SERVER}\""
-        ))),
+        project_ports(&format!("node --test && node -e \"{STATIC_SERVER}\"")),
         vec![4173]
     );
     assert_eq!(
-        launch_ports(&shell(&format!(
-            "node --input-type=module -e '{SPAWNED_SERVER}'"
-        ))),
+        project_ports(&format!("node --input-type=module -e '{SPAWNED_SERVER}'")),
         vec![3000]
     );
     assert_eq!(
@@ -175,6 +211,40 @@ fn the_sandbox_reads_the_ports_from_the_command_it_runs() {
     let mut other = shell("node -e \"fetch('http://127.0.0.1:3000/')\"");
     other[0] = "/bin/zsh".into();
     assert!(launch_ports(&other).is_empty());
+}
+
+/// A script file that uses no network does not take the port from the program
+/// beside it, and a started script brings its own.
+#[cfg(unix)]
+#[test]
+fn a_script_beside_the_server_leaves_it_its_port() {
+    const SERVES: &str =
+        "node -e \"require('node:http').createServer().listen(8765, '127.0.0.1')\"";
+    for (text, expected) in [
+        (format!("node --test page.test.js && {SERVES}"), vec![8765]),
+        (format!("node page.test.js && {SERVES}"), vec![8765]),
+        ("node smoke.js".to_owned(), vec![3000]),
+        ("node smoke.js && npm test".to_owned(), vec![3000]),
+        ("node starts.js".to_owned(), vec![3000]),
+        ("node starts-other.js".to_owned(), vec![3000, 3001]),
+        // One that may be replaced first, or serves beside a step not read.
+        ("npm test && node smoke.js".to_owned(), vec![]),
+        (
+            "cp page.test.js smoke.js && node smoke.js".to_owned(),
+            vec![],
+        ),
+        ("node smoke.js && npm test > smoke.js".to_owned(), vec![]),
+        ("node smoke.js; npm test".to_owned(), vec![3000]),
+        // A step of the same pipeline, or beside a background job, runs while
+        // the script does.
+        ("node smoke.js | npm test".to_owned(), vec![]),
+        ("node smoke.js & npm test".to_owned(), vec![]),
+        ("node smoke.js && npm test &".to_owned(), vec![]),
+        ("node smoke.js && npm start".to_owned(), vec![]),
+        ("node server.js && npm test".to_owned(), vec![]),
+    ] {
+        assert_eq!(project_ports(&text), expected, "{text}");
+    }
 }
 
 /// A smoke test of a todo API that fetches every route off one loopback base.
@@ -283,6 +353,53 @@ fn a_dev_port_in_the_daemon_range_follows_the_daemon_state() {
     std::fs::write(guard.join("daemon-state.json"), r#"{"port": 5173}"#).unwrap();
     assert_eq!(node_loopback_ports(&vite, home_dir), None, "daemon on 5173");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// A step that runs first, or beside it, could replace the file it loads.
+#[test]
+fn a_typed_client_that_loads_a_file_is_read_as_it_runs() {
+    let project = tempfile::Builder::new()
+        .prefix("loopback-")
+        .tempdir()
+        .unwrap();
+    std::fs::write(project.path().join("helper.js"), "exports.route = '/';\n").unwrap();
+    let cwd = project.path().to_str();
+    let context = crate::pretool::PathContext {
+        home_dir: cwd,
+        cwd,
+        ..crate::pretool::PathContext::default()
+    };
+    let alone = "node -e \"fetch('http://127.0.0.1:3000/')\"";
+    let loads = "node -e \"require('./helper.js'); fetch('http://127.0.0.1:3000/')\"";
+    let writes = "node -e \"require('fs').copyFileSync('next.txt', 'helper.js'); ";
+    let saves = "node -e \"require('fs').writeFileSync('seen.txt', 'one'); ";
+    let send = "require('./helper.js'); fetch('http://127.0.0.1:3000/')\"";
+    for (command, granted) in [
+        (format!("npm test && {alone}"), true),
+        (format!("{alone} | npm test"), true),
+        (loads.to_owned(), true),
+        (format!("{loads} && npm test"), true),
+        (format!("npm test && {loads}"), false),
+        (format!("{loads} | npm test"), false),
+        (format!("{loads} & npm test"), false),
+        (format!("{writes}{send}"), false),
+        (format!("{saves}{send}"), true),
+    ] {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.clone(),
+            dialect: "posix".into(),
+            transport: "shell_string".into(),
+            extraction_provenance: "pre-tool-generic".into(),
+        })
+        .unwrap();
+        let found = super::super::assess(&model, context)
+            .into_iter()
+            .find_map(|found| found.loopback);
+        // The Linux box has a loopback of its own, so no step there can answer
+        // another machine.
+        let granted = granted || !cfg!(target_os = "macos");
+        assert_eq!(found, set(&[3000]).filter(|_| granted), "{command}");
+    }
 }
 
 #[test]
@@ -495,8 +612,9 @@ fn a_workspace_script_earns_the_ports_it_serves_on() {
             .into_iter()
             .find_map(|found| found.loopback)
     };
-    let launch =
-        |command: &str| super::launch_loopback_ports(&shell(command), Some(&cwd), Some(&home_dir));
+    let launch = |command: &str| {
+        super::launch_loopback_ports(&shell(command), Some(&cwd), Some(&home_dir)).0
+    };
     for (command, expected) in [
         ("node server.js", vec![3000]),
         ("node src/server.js", vec![4173]),
@@ -548,6 +666,10 @@ fn a_workspace_script_earns_the_ports_it_serves_on() {
         assert!(launch(command).is_empty(), "{command}");
     }
     // Without a working directory to read it from, a script earns nothing.
-    assert!(super::launch_loopback_ports(&shell("node server.js"), None, None).is_empty());
+    assert!(
+        super::launch_loopback_ports(&shell("node server.js"), None, None)
+            .0
+            .is_empty()
+    );
     let _ = std::fs::remove_dir_all(&home);
 }

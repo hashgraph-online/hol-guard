@@ -22,7 +22,7 @@ from codex_plugin_scanner.guard.native_owned import owner_request
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from codex_plugin_scanner.guard.codex_hook_manifest import CodexHookManifestSpec
+    from tests.codex_manifest_support import CodexHookManifestSpec
 
 
 def claude_argv(which: str, context: HarnessContext) -> tuple[str, ...]:

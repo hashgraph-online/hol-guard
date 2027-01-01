@@ -63,8 +63,9 @@ def runtime_session_over_urllib(
 
 
 def _post_runtime_session(guard_home: Path, auth_context: dict[str, object], session: dict[str, object]) -> object:
+    from tests.support.cloud_transport_error_oracles import parse_retry_after_header
+
     from codex_plugin_scanner.guard.runtime import runner
-    from codex_plugin_scanner.guard.runtime.sync_retry_delay import parse_retry_after_header
     from codex_plugin_scanner.guard.store import GuardStore
     from tests.support import cloud_sync_transport
 

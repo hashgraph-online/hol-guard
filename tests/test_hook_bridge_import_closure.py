@@ -16,7 +16,7 @@ HEAVY_MODULES = (
 )
 
 
-BRIDGES = ("bounded_cli_hook_bridge",)
+BRIDGES = ("cli.runtime_forward",)
 
 
 @pytest.mark.parametrize("bridge", BRIDGES)
@@ -24,7 +24,7 @@ def test_hook_bridge_import_stays_off_heavy_modules(bridge: str) -> None:
     source_root = Path(__file__).resolve().parents[1] / "src"
     program = (
         "import sys\n"
-        f"from codex_plugin_scanner.guard import {bridge}\n"
+        f"import codex_plugin_scanner.guard.{bridge}\n"
         f"print([name for name in {HEAVY_MODULES!r} if name in sys.modules])\n"
     )
     result = subprocess.run(

@@ -12,14 +12,21 @@ mod pending;
 #[path = "daemon_edge_library_evidence_writer.rs"]
 mod writer;
 
-const MAX_PENDING: usize = 1024;
+pub(super) const MAX_PENDING: usize = 1024;
+pub(super) const REFUSAL: &str = "evidence_not_admitted";
 // A split submission can make multiple five-second writer calls.
 pub(super) const DISPATCH_TIMEOUT: Duration = Duration::from_secs(30);
 // Receipt and activity may each fit the writer limit while their combined
 // envelope needs the existing split-before-send path.
 const MAX_CALL_BYTES: usize = 2 * crate::hook_evidence_writer_op::MAX_REQUEST_BYTES;
 const FRAME_PREFIX: &[u8] = b"{\"hook_evidence\":";
-const CALL_PREFIX: &[u8] = b"\"call\":\"hook.dispatch_evidence\",\"args\":";
+macro_rules! dispatch_name {
+    () => {
+        "hook.dispatch_evidence"
+    };
+}
+pub(super) const DISPATCH: &str = dispatch_name!();
+const CALL_PREFIX: &[u8] = concat!("\"call\":\"", dispatch_name!(), "\",\"args\":").as_bytes();
 
 #[derive(Clone)]
 pub(in crate::daemon_edge) struct Dispatch {
@@ -201,7 +208,7 @@ pub(super) fn start_writer(guard_home: &str, source: &str) {
 /// admission. The fixed error carries neither request text nor evidence data.
 pub(super) fn refusal_line(id: u64) -> Vec<u8> {
     format!(
-        "{{\"id\":{id},\"error\":{{\"kind\":\"library_worker\",\"type\":\"LibraryWorkerError\",\"message\":\"evidence_not_admitted\"}}}}\n"
+        "{{\"id\":{id},\"error\":{{\"kind\":\"library_worker\",\"type\":\"LibraryWorkerError\",\"message\":\"{REFUSAL}\"}}}}\n"
     ).into_bytes()
 }
 
@@ -223,14 +230,14 @@ fn split_post_tool(call: &[u8]) -> Option<[Vec<u8>; 2]> {
     }
     let harness = fields.get("harness")?.as_str()?;
     let receipt = super::call_body(
-        "hook.dispatch_evidence",
+        DISPATCH,
         &serde_json::json!({
             "method": "submit_post_tool_edge_evidence",
             "fields": {"harness": harness, "receipt": fields.get("receipt")?, "payload": null},
         }),
     )?;
     fields.insert("receipt".to_owned(), serde_json::Value::Null);
-    let activity = super::call_body("hook.dispatch_evidence", &effect)?;
+    let activity = super::call_body(DISPATCH, &effect)?;
     Some([receipt, activity])
 }
 

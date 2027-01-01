@@ -21,10 +21,25 @@ pub(super) enum Action {
     /// A version request's input.
     Versions(Map<String, Value>),
     Usage,
-    Lean {
-        action: &'static str,
-        limit: Option<i64>,
-    },
+    Lean(Lean),
+}
+
+/// A lean-session request: which app, and what to do with its switch.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Lean {
+    pub(super) app: LeanApp,
+    pub(super) action: &'static str,
+    pub(super) limit: Option<i64>,
+    /// Claude Code only: whether its sub-agent tools stay available.
+    pub(super) subagents: bool,
+    /// Claude Code only: whether its workflow tool stays available.
+    pub(super) workflows: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LeanApp {
+    Codex,
+    ClaudeCode,
 }
 
 const SUBCOMMANDS: [(&str, &str); 13] = [
@@ -34,7 +49,7 @@ const SUBCOMMANDS: [(&str, &str); 13] = [
     ("start", "Start the saved, explicitly enabled runtime after native verification"),
     ("off", "Cancel context work and persist opt-out; retain Guard approvals"),
     ("usage", "Show model usage per AI tool, read from each tool's own records on this computer"),
-    ("lean", "Make Codex sum up older turns of a long session sooner (on, off or status)"),
+    ("lean", "Make Codex or Claude Code sum up older turns of a long session sooner (on, off or status)"),
     ("jobs", "List built-in engine setup progress without starting CIGAR"),
     ("job", "Inspect one setup job"),
     ("switch", "Prepare a replacement while preserving the current running or off state; commit separately"),
@@ -67,15 +82,7 @@ fn help() -> String {
 }
 
 fn lean_help() -> String {
-    "usage: hol-guard context lean [-h] [--limit LIMIT] [{on,off,status}]\n\n\
-     Sets Codex's model_auto_compact_token_limit. Unless you pick a size, Guard takes 60,000, or \
-     more when your own recent chats already hold a lot at the start or right after a summary. \
-     Every request sends the whole chat again, so a long chat costs less when Codex sums up \
-     older turns sooner. After a summary Codex knows those turns only from the summary. Short chats do not \
-     change. Guard never turns this on by itself.\n\n\
-     options:\n  --limit LIMIT  with on: sum up once a session passes this many tokens \
-     (10,000 to 10,000,000)\n"
-        .to_owned()
+    include_str!("context_cli_lean_help.txt").to_owned()
 }
 
 /// Read `argv`, the arguments after `context`.
@@ -94,7 +101,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
         match name {
             "-h" | "--help" => help_asked = true,
             "--json" if inline.is_none() => json = true,
-            "--guard-home" | "--job-id" | "--generation" | "--limit" => {
+            "--guard-home" | "--job-id" | "--generation" | "--limit" | "--app" => {
                 let value = match inline {
                     Some(value) => value,
                     None => items
@@ -108,7 +115,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
                     options.push((name.to_owned(), Some(value)));
                 }
             }
-            "--acknowledge-reconnect" if inline.is_none() => {
+            "--acknowledge-reconnect" | "--no-subagents" | "--no-workflows" if inline.is_none() => {
                 options.push((name.to_owned(), None));
             }
             _ if name.starts_with('-') && name.len() > 1 => {
@@ -187,7 +194,7 @@ fn action(
             Ok(Action::Usage)
         }
         "lean" => {
-            allow(&["--limit"])?;
+            allow(&["--limit", "--app", "--no-subagents", "--no-workflows"])?;
             if rest.len() > 1 {
                 return Err(format!("unrecognized arguments: {}", rest[1..].join(" ")));
             }
@@ -208,7 +215,29 @@ fn action(
                         .map_err(|_| format!("argument --limit: invalid int value: '{value}'"))
                 })
                 .transpose()?;
-            Ok(Action::Lean { action, limit })
+            let app = match option("--app").as_deref() {
+                None | Some("codex") => LeanApp::Codex,
+                Some("claude-code") => LeanApp::ClaudeCode,
+                Some(other) => {
+                    return Err(format!(
+                        "argument --app: invalid choice: '{other}' (choose from 'codex', 'claude-code')"
+                    ))
+                }
+            };
+            for name in ["--no-subagents", "--no-workflows"] {
+                if flag(name) && (action, app) != ("enable", LeanApp::ClaudeCode) {
+                    return Err(format!(
+                        "argument {name}: only with 'on' and --app claude-code"
+                    ));
+                }
+            }
+            Ok(Action::Lean(Lean {
+                app,
+                action,
+                limit,
+                subagents: !flag("--no-subagents"),
+                workflows: !flag("--no-workflows"),
+            }))
         }
         "jobs" => {
             allow(&[])?;

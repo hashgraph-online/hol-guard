@@ -40,12 +40,35 @@ def native_binding(prepared_repair, tmp_path):  # noqa: F811
 
 
 def _prepare(plan, identity, workspace):
-    return repair.prepare_codex_hook_repair_verification(
-        plan,
-        expected_runtime=identity,
-        workspace=workspace.resolve(),
-        deadline_monotonic=time.monotonic() + 5,
+    from codex_plugin_scanner.guard.codex_hook_authority_record import _review_request_call
+    from codex_plugin_scanner.guard.codex_hook_manifest import _repair_answer, transition_file
+    from codex_plugin_scanner.guard.codex_publication_inverse_plan import native_runtime_wire
+    from codex_plugin_scanner.guard.native_transition_files import transition_context
+
+    deadline = time.monotonic() + 5
+
+    def bind(arguments, limit):
+        return _review_request_call(
+            "codex-hook-repair-verification-bind-v1",
+            lambda: {"op": "bind_repair_verification", "payload": arguments()},
+            limit,
+        )
+
+    workspace = workspace.resolve()
+    answer = _repair_answer(
+        bind,
+        lambda: {
+            **transition_context(),
+            "plan": {"home": os.path.abspath(plan.guard_home), **plan._fields()},
+            "native_runtime": native_runtime_wire(identity),
+            "verification_workspace": str(workspace),
+            "deadline": deadline,
+            "now": time.monotonic(),
+        },
+        deadline,
     )
+    files = tuple(transition_file(item) for item in answer["payload"]["files"])
+    return replace(plan, files=files, native_runtime=identity, verification_workspace=workspace)
 
 
 @pytest.mark.parametrize("refused", [False, True])
@@ -81,7 +104,6 @@ def test_repair_binding_negotiates_the_launcher_without_falling_back(tmp_path, m
         return {"payload": {"files": [change.payload(), dependency.payload()]}}
 
     monkeypatch.setattr(runtime_request, "runtime_answer", answer)
-    monkeypatch.setattr(repair, "require_deadline", lambda _deadline: None)
     if refused:
         with pytest.raises(TransitionError, match="native_runtime_generation_changed"):
             _prepare(plan, identity, tmp_path)
@@ -181,6 +203,7 @@ def test_unpinned_native_identity_is_not_a_valid_repair_plan(native_binding):
     [
         "commit",
         "legacy-commit-cleanup-crash",
+        "legacy-commit-null",
         "wrong-native",
         "tampered-proof",
         "record-cap",
@@ -196,6 +219,7 @@ def test_real_configured_hook_native_protection_commits_repair(
 ):
     from ci.guard_daemon_harness import GuardDaemonServer
     from codex_plugin_scanner.guard import codex_hook_recovery as recovery
+    from codex_plugin_scanner.guard import native_transition_files
     from codex_plugin_scanner.guard.native_resident_client import close_native_residents
     from codex_plugin_scanner.guard.native_runtime import native_runtime_status
     from codex_plugin_scanner.guard.runtime_transition_admission import verified_admission_payload
@@ -204,6 +228,14 @@ def test_real_configured_hook_native_protection_commits_repair(
     context, config, manifest, plan = prepared_repair
     identity = native_runtime_status().identity
     assert identity is not None
+    send = native_transition_files._ask
+
+    def check_dispatch(request, **kwargs):
+        if request.get("op") == "publication_remove":
+            pytest.fail("only the runtime may retire the committed repair record")
+        return send(request, **kwargs)
+
+    monkeypatch.setattr(native_transition_files, "_ask", check_dispatch)
     if boundary == "wrong-native":
         comparison = tmp_path / "wrong-native-comparison"
         content = b"#!/bin/sh\nexit 99\n"
@@ -272,7 +304,7 @@ def test_real_configured_hook_native_protection_commits_repair(
                 monkeypatch.setattr(recovery, "_publication", capped)
             if boundary == "stale-proof":
                 pass
-            elif boundary == "legacy-commit-cleanup-crash":
+            elif boundary in {"legacy-commit-cleanup-crash", "legacy-commit-null"}:
 
                 class CleanupCrash(BaseException):
                     pass
@@ -284,17 +316,23 @@ def test_real_configured_hook_native_protection_commits_repair(
                     # through the separate retirement operation.
                     if op == "commit_repair":
                         assert fields.pop("retire_committed") is True
+                        assert native_publication(op, home, **fields) is None
+                        if boundary == "legacy-commit-cleanup-crash":
+                            raise CleanupCrash
+                        return None
                     return native_publication(op, home, **fields)
-
-                def crash_cleanup(_home):
-                    raise CleanupCrash
 
                 with monkeypatch.context() as crash_patch:
                     crash_patch.setattr(recovery, "_publication", commit_without_cleanup)
-                    crash_patch.setattr(recovery, "_remove_record", crash_cleanup)
-                    with pytest.raises(CleanupCrash):
-                        repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
-                assert recovery.hook_publication_pending(context.guard_home)
+                    if boundary == "legacy-commit-cleanup-crash":
+                        with pytest.raises(CleanupCrash):
+                            repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
+                        assert recovery.hook_publication_pending(context.guard_home)
+                    else:
+                        with pytest.raises(CodexHookIntegrityError) as refused:
+                            repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
+                        assert refused.value.reason == "codex_hook_recovery_invalid"
+                        assert not recovery.hook_publication_pending(context.guard_home)
             elif boundary in {"wrong-native", "tampered-proof", "record-cap", "revoked-proof"}:
                 tampered_proof_observed = False
                 if boundary in {"tampered-proof", "revoked-proof"}:
@@ -345,11 +383,6 @@ def test_real_configured_hook_native_protection_commits_repair(
                     if boundary == "tampered-proof":
                         assert tampered_proof_observed
             else:
-
-                def unexpected_cleanup(_home):
-                    pytest.fail("the current runtime must retire its own committed record")
-
-                monkeypatch.setattr(recovery, "_remove_record", unexpected_cleanup)
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
                 assert observation["allow_receipt"]["decision"] == "allow"

@@ -23,6 +23,10 @@ pub struct EvaluationDraft {
     pub policy_version: String,
     pub external_archive_downloads: Vec<RestrictedArchiveDownload>,
     pub external_archive_source_hashes: Vec<String>,
+    /// The package manager and command the request used, for the suggested fix
+    /// only. Package entries feed saved approvals and evidence ids, so results
+    /// that arrive without these must not gain them there.
+    pub fix_context: Map<String, Value>,
 }
 
 /// Aggregated dependency seams for the evaluator — one injection point so
@@ -95,7 +99,22 @@ pub fn evaluate_package_request_artifact(
         retain_external_archive_blob,
     );
     match (result, error) {
-        (Some(result), _) => {
+        (Some(mut result), _) => {
+            if artifact.metadata["package_manager"] == "blood"
+                && super::source_review::blood_source_review(
+                    &super::targets::targets_from_artifact(artifact),
+                    &mut result,
+                )
+            {
+                result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
+            }
+            let result = super::blood_findings::apply_blood_findings(
+                deps,
+                artifact,
+                store,
+                workspace_dir,
+                result,
+            );
             let triggers = ReviewTriggers::load(deps, store, artifact, workspace_dir);
             let result = match triggers.as_ref() {
                 Some(triggers) => apply_review_triggers(deps, artifact, triggers, result),
@@ -109,13 +128,17 @@ pub fn evaluate_package_request_artifact(
                 triggers.as_ref(),
                 &mut result,
             );
-            Ok(connected_driver::apply_connected_drivers(
+            let mut result = connected_driver::apply_connected_drivers(
                 deps,
                 store,
                 artifact,
                 workspace_dir,
                 result,
-            ))
+            );
+            if super::source_review::blood_update_review(artifact, &mut result) {
+                result = super::review_triggers::refinalize(deps, artifact, result, "ask".into());
+            }
+            Ok(result)
         }
         (None, Some(error)) => Err(error),
         (None, None) => Err(EvalError::Internal(
@@ -307,6 +330,7 @@ pub(super) fn empty_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 
@@ -350,6 +374,7 @@ pub(super) fn no_change_evaluation(
         evidence_ids: Vec::new(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: Vec::new(),
+        uv_copy_witness: None,
     }
 }
 

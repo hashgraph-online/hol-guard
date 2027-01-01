@@ -155,7 +155,7 @@ function PersistentSidebar(
               <p className="guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only">
                 {group.label}
               </p>
-              {visibleNavigationItems(props.networkAvailable).filter(item => item.group === group.id).map((item) => (
+              {visibleNavigationItems(props.networkAvailable, props.networkUnknown).filter(item => item.group === group.id).map((item) => (
                 <NavigationLink
                   key={item.href}
                   item={item}

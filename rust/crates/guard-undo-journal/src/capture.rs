@@ -99,6 +99,22 @@ fn keep_each(
     Ok(())
 }
 
+/// When a capture's time is over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Deadline {
+    started: Instant,
+    time: std::time::Duration,
+}
+
+impl Deadline {
+    pub(crate) fn check(self) -> Result<()> {
+        if self.started.elapsed() > self.time {
+            return Err(JournalError::OverBudget(Limit::Time));
+        }
+        Ok(())
+    }
+}
+
 /// One capture's progress against its budget.
 pub(crate) struct Capture<'a> {
     pub(crate) writer: &'a mut CallWriter,
@@ -136,17 +152,18 @@ impl<'a> Capture<'a> {
         if self.entries > self.budget.entries {
             return Err(JournalError::OverBudget(Limit::Entries));
         }
-        if self.started.elapsed() > self.budget.time {
-            return Err(JournalError::OverBudget(Limit::Time));
-        }
-        Ok(())
+        self.check_time()
     }
 
     pub(crate) fn check_time(&self) -> Result<()> {
-        if self.started.elapsed() > self.budget.time {
-            return Err(JournalError::OverBudget(Limit::Time));
+        self.deadline().check()
+    }
+
+    pub(crate) fn deadline(&self) -> Deadline {
+        Deadline {
+            started: self.started,
+            time: self.budget.time,
         }
-        Ok(())
     }
 
     /// Whether files can be cloned into the journal, not copied.
@@ -196,8 +213,9 @@ impl<'a> Capture<'a> {
         };
         match at::kind(&stat) {
             Kind::File => {
-                let prior = self.keep_file(dir, path, at::mode(&stat))?;
-                self.writer.keep(path, prior);
+                let place = self.writer.new_blob();
+                let prior = self.keep_file(dir, path, at::mode(&stat), place)?;
+                self.writer.keep(path, prior.unwrap_or(Prior::Absent));
             }
             Kind::Link => {
                 let target = at::read_link(dir, leaf).map_err(unavailable("cannot read a link"))?;
@@ -248,27 +266,20 @@ impl<'a> Capture<'a> {
         Ok(())
     }
 
-    /// Copies a regular file into a blob. Clones where the volume allows;
-    /// a clone costs no bytes against the budget.
+    /// Copies a regular file into the blob given, by name and path. Clones where the volume allows;
+    /// a clone costs no bytes against the budget. `None` when the file is no
+    /// longer there.
     pub(crate) fn keep_file(
         &mut self,
         dir: BorrowedFd<'_>,
         path: &[u8],
         mode: u32,
-    ) -> Result<Prior> {
-        let mut source =
-            at::open_file(dir, leaf_of(path)).map_err(unavailable("cannot read a changed file"))?;
-        let meta = source
-            .metadata()
-            .map_err(unavailable("cannot read a changed file"))?;
-        if !meta.is_file() {
-            return Err(JournalError::Unavailable(
-                "a changed file is not a regular file",
-            ));
-        }
-        let len = meta.len();
-        let (blob, target) = self.writer.new_blob();
-        let cloned = self.clones && clone_file(&source, &target);
+        (blob, target): (String, PathBuf),
+    ) -> Result<Option<Prior>> {
+        let Some((mut source, len)) = open_source(dir, leaf_of(path))? else {
+            return Ok(None);
+        };
+        let cloned = self.clones && clone_open_file(&source, &target);
         if !cloned {
             self.bytes = self.bytes.saturating_add(len);
             if self.bytes > self.budget.bytes {
@@ -282,8 +293,27 @@ impl<'a> Capture<'a> {
                 .map_err(unavailable("cannot write a blob"))?;
             io::copy(&mut source, &mut out).map_err(unavailable("cannot write a blob"))?;
         }
-        Ok(Prior::File { mode, len, blob })
+        Ok(Some(Prior::File { mode, len, blob }))
     }
+}
+
+/// The regular file `leaf` of `dir`, open, and its size. `None` when it is
+/// no longer there.
+pub(crate) fn open_source(dir: BorrowedFd<'_>, leaf: &[u8]) -> Result<Option<(File, u64)>> {
+    let source = match at::open_file(dir, leaf) {
+        Ok(source) => source,
+        Err(nix::errno::Errno::ENOENT) => return Ok(None),
+        Err(error) => return Err(unavailable("cannot read a changed file")(error)),
+    };
+    let meta = source
+        .metadata()
+        .map_err(unavailable("cannot read a changed file"))?;
+    if !meta.is_file() {
+        return Err(JournalError::Unavailable(
+            "a changed file is not a regular file",
+        ));
+    }
+    Ok(Some((source, meta.len())))
 }
 
 /// Clones the file the capture opened and checked to `target`. The clone
@@ -292,7 +322,7 @@ impl<'a> Capture<'a> {
 /// call, so its bytes go through the bounded copy instead. `false` leaves
 /// `target` absent.
 #[cfg(target_os = "macos")]
-fn clone_file(source: &File, target: &Path) -> bool {
+pub(crate) fn clone_open_file(source: &File, target: &Path) -> bool {
     rustix::fs::fclonefileat(
         source,
         rustix::fs::CWD,
@@ -303,7 +333,7 @@ fn clone_file(source: &File, target: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn clone_file(_source: &File, _target: &Path) -> bool {
+pub(crate) fn clone_open_file(_source: &File, _target: &Path) -> bool {
     false
 }
 
@@ -331,10 +361,18 @@ pub(crate) fn leaf_of(path: &[u8]) -> &[u8] {
 }
 
 pub(crate) fn list(dir: &OwnedFd) -> Result<Vec<Vec<u8>>> {
+    list_within(dir, None)
+}
+
+/// [`list`], given up once `deadline` is over.
+pub(crate) fn list_within(dir: &OwnedFd, deadline: Option<Deadline>) -> Result<Vec<Vec<u8>>> {
     let dup = nix::unistd::dup(dir.as_fd()).map_err(unavailable("cannot read a directory"))?;
     let mut listing = Dir::from_fd(dup).map_err(unavailable("cannot read a directory"))?;
     let mut names = Vec::new();
     for entry in listing.iter() {
+        if let Some(deadline) = deadline {
+            deadline.check()?;
+        }
         let entry = entry.map_err(unavailable("cannot read a directory"))?;
         let name = entry.file_name().to_bytes();
         if name != b"." && name != b".." {

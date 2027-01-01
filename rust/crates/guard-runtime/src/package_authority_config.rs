@@ -188,6 +188,12 @@ pub(crate) fn load_workspace_config_parts(
             continue;
         };
         table.retain(|key, _| !WORKSPACE_BLOCKED_POLICY_KEYS.contains(&key.as_str()));
+        if let Some(wait) = table.get_mut("approval_wait_timeout_seconds") {
+            let limit = crate::guard_config_coerce::MAX_APPROVAL_WAIT_TIMEOUT_SECONDS;
+            if wait.as_i64().is_some_and(|seconds| seconds > limit) {
+                *wait = Value::from(limit);
+            }
+        }
         if let Some(restriction) = table.get("context_assistance") {
             assistance_restrictions.push(restriction.clone());
         }

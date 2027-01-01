@@ -23,13 +23,13 @@ from uuid import uuid4
 
 from codex_plugin_scanner.guard.native_context import _resolve_digest_home, ensure_resident_prerequisite
 from codex_plugin_scanner.guard.native_execution import _resident_request
-from codex_plugin_scanner.guard.native_hook_artifact_compose import HOOK_ARTIFACT_COMPOSE_POLICY_TAIL_FEATURE
+from codex_plugin_scanner.guard.native_resident_wire import _TRANSPORT
 from codex_plugin_scanner.guard.native_store_policy import _payload
 
 # The facts answer ``skip_native_floor`` only once the policy-stack tail is
 # served, so the facts are asked for under that feature: a runtime without it
 # omits the fact the hook now reads. It ships with ``hook-artifact-facts-v1``.
-HOOK_ARTIFACT_FACTS_FEATURE = HOOK_ARTIFACT_COMPOSE_POLICY_TAIL_FEATURE
+HOOK_ARTIFACT_FACTS_FEATURE = _TRANSPORT["artifact"]["policy_tail"]
 # A request that asks for ``content_sha256`` is asked under the feature that
 # answers it, so a runtime that would return the facts without the digest is
 # unavailable to the caller that needs one rather than silently quiet. A

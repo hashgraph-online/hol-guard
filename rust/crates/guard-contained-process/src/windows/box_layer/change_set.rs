@@ -94,6 +94,14 @@ impl Tree {
         )
     }
 
+    /// Whether `path` is a folder here, in any letter case.
+    pub(super) fn holds_directory(&self, path: &Path) -> bool {
+        self.names
+            .get(&folded(path))
+            .and_then(|path| self.nodes.get(path))
+            .is_some_and(|state| matches!(state, State::Directory))
+    }
+
     /// A folder can be set to tell letter case apart. Two names that differ
     /// only in case are one file almost everywhere, so they are refused.
     fn insert(&mut self, path: PathBuf, state: State) -> Result<()> {

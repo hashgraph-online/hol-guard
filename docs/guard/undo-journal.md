@@ -35,6 +35,11 @@ the local dashboard.
 
 Records are kept for 14 days and within a size budget; the oldest go first.
 
+Copies of files a command left unchanged are dropped when it ends. In a large project that is many
+files, so Guard moves them aside (`journal/v1/dropped/` in its home) and a low-priority background
+process deletes them. They still take up disk space until it has finished. When less than 2 GiB is
+free, the next sandboxed command deletes them before it makes new copies.
+
 ### Git objects on macOS
 
 A repository's object store can hold tens of thousands of files and gigabytes of packs, more than

@@ -29,6 +29,7 @@ use crate::typescript_launch_evidence::*;
 
 #[path = "package_intent_parser/routine_local_runner.rs"]
 mod routine_local_runner;
+pub(crate) use routine_local_runner::read_bounded;
 use routine_local_runner::*;
 
 #[path = "package_intent_parser/npm_exec_config.rs"]
@@ -49,6 +50,8 @@ use execution_intent::*;
 mod managers_python;
 use managers_python::*;
 
+#[path = "package_intent_parser/blood.rs"]
+pub(crate) mod blood;
 #[path = "package_intent_parser/managers_other.rs"]
 mod managers_other;
 use managers_other::*;
@@ -314,6 +317,120 @@ fn is_install_help(name: &str, tokens: &[String]) -> bool {
     )
 }
 
+/// Every Blood step of a command that adds or updates a package, each read in
+/// the folder it runs in and returned with it. The folder is missing when Guard
+/// cannot tell. A removal installs nothing and is left out.
+pub(crate) fn blood_installs(
+    command_text: &str,
+    workspace: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Vec<(PackageIntent, Option<PathBuf>)> {
+    blood_installs_below(command_text, workspace, home_dir, 0)
+}
+
+/// Each shell inside a shell doubles the quoting, so a command that a machine
+/// can run stays far below this. It only protects the stack.
+const MAX_SHELLS: usize = 64;
+
+fn blood_installs_below(
+    command_text: &str,
+    workspace: Option<&Path>,
+    home_dir: Option<&Path>,
+    depth: usize,
+) -> Vec<(PackageIntent, Option<PathBuf>)> {
+    normalized_command_segments(command_text, workspace, home_dir, None)
+        .iter_mut()
+        .flat_map(|segment| {
+            segment.tokens = started_program(std::mem::take(&mut segment.tokens));
+            let name = segment.tokens.first().map(|word| command_name(word));
+            let name = name.as_deref().unwrap_or_default();
+            if matches!(name, "sh" | "bash" | "dash" | "ash" | "zsh") && depth < MAX_SHELLS {
+                let folder = segment
+                    .effective_cwd
+                    .as_deref()
+                    .filter(|_| segment.context_complete);
+                return shell_script(&segment.tokens)
+                    .map(|script| blood_installs_below(script, folder, home_dir, depth + 1))
+                    .unwrap_or_default();
+            }
+            if name != "blood" {
+                return Vec::new();
+            }
+            blood_install(segment, workspace).into_iter().collect()
+        })
+        .collect()
+}
+
+/// The program behind words such as `exec` and `timeout 60`, which only start it.
+fn started_program(mut tokens: Vec<String>) -> Vec<String> {
+    loop {
+        tokens = shell_normalization::strip_wrapper_tokens(tokens);
+        let name = tokens.first().map(|word| command_name(word));
+        let valued: &[&str] = match name.as_deref().unwrap_or_default() {
+            "exec" => &["-a"],
+            "nice" => &["-n", "--adjustment"],
+            "timeout" => &["-k", "-s", "--kill-after", "--signal"],
+            "stdbuf" => &["-i", "-o", "-e", "--input", "--output", "--error"],
+            "nohup" | "setsid" => &[],
+            _ => return tokens,
+        };
+        let mut next = 1;
+        while let Some(flag) = tokens.get(next).filter(|word| word.starts_with('-')) {
+            next += 1 + usize::from(valued.contains(&flag.as_str()));
+            if flag == "--" {
+                break;
+            }
+        }
+        // The first word after the options of `timeout` is its duration.
+        next += usize::from(name.as_deref() == Some("timeout"));
+        tokens.drain(..next.min(tokens.len()));
+    }
+}
+
+/// The text a shell runs for `-c`, also as part of a group such as `-lc`. After
+/// the name of a script file, everything is an argument of that script.
+fn shell_script(tokens: &[String]) -> Option<&str> {
+    let bash = command_name(tokens.first()?) == "bash";
+    let mut words = tokens.iter().skip(1).map(String::as_str);
+    let mut inline = false;
+    while let Some(word) = words.next() {
+        match word {
+            "--" | "-" => return words.next().filter(|_| inline),
+            "--rcfile" | "--init-file" => {
+                words.next();
+            }
+            _ if word.starts_with("--") => {}
+            _ if word.starts_with(['-', '+']) => {
+                inline |= word.starts_with('-') && word.contains('c');
+                // Each `o` takes the name of an option from the next words.
+                for _ in word.chars().filter(|c| *c == 'o' || bash && *c == 'O') {
+                    words.next();
+                }
+            }
+            _ => return inline.then_some(word),
+        }
+    }
+    None
+}
+
+fn blood_install(
+    segment: &CommandSegment,
+    workspace: Option<&Path>,
+) -> Option<(PackageIntent, Option<PathBuf>)> {
+    let folder = segment
+        .effective_cwd
+        .as_deref()
+        .filter(|_| segment.context_complete);
+    // A step in a folder below the project uses the project's files.
+    let root = folder.and_then(|dir| blood::enclosing_projects(dir).pop());
+    let intent = blood::parse(&segment.tokens, folder, root.as_deref().or(workspace))?;
+    intent
+        .notes
+        .iter()
+        .all(|note| note != "blood pkg remove")
+        .then(|| (intent, folder.map(Path::to_owned)))
+}
+
 /// `parse_package_intent`  (package_intent_parser.py :147-…).
 pub fn parse_package_intent(
     command_text: &str,
@@ -361,6 +478,8 @@ pub fn parse_package_intent(
                 &segment.context_hash,
                 segment.context_complete,
             )
+        } else if name == "blood" {
+            blood::parse(&segment.tokens, discovery_workspace, workspace)
         } else {
             dispatch_intent(&name, &segment.tokens, discovery_workspace)
         };
@@ -382,6 +501,7 @@ pub fn parse_package_intent(
                 ManagerCwd::Inside(directory) => {
                     i = rebase_intent_paths(i, directory, workspace);
                 }
+                ManagerCwd::NotDeclared if name == "blood" && segment.context_complete => {}
                 ManagerCwd::NotDeclared => {
                     if segment.context_complete && segment_workspace.is_some() {
                         i = rebase_intent_paths(

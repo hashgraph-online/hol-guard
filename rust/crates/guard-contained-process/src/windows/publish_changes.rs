@@ -39,9 +39,10 @@ pub struct WorkspaceWrites {
     pub max_entries: usize,
     /// Bytes of file content the snapshot may hold and a publish may write.
     pub max_bytes: usize,
-    /// Refuse the whole publish when the run left a withheld name, instead of
-    /// dropping that name (`withheld_left`).
+    /// Refuse a run that left a withheld name, not just drop it.
     pub refuse_withheld: bool,
+    /// The names a run may read but not make, change or remove.
+    pub protected: fn(&Path) -> bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -227,7 +228,7 @@ fn missing(error: &io::Error) -> bool {
 /// from. A change in a withheld path never reaches this point, because the
 /// walk of the snapshot skips withheld names.
 pub(super) fn publish_changes(
-    workspace: &Path,
+    live: &Directory,
     snapshot: &Path,
     before: &Manifest,
     withhold: &dyn Fn(&Path) -> bool,
@@ -235,9 +236,9 @@ pub(super) fn publish_changes(
 ) -> io::Result<()> {
     let after = survey(snapshot, withhold, writes)?;
     let changes = changes(&before.nodes, &after);
-    let live = Directory::open(workspace)?;
+    live.verify()?;
     let staged = Directory::open(snapshot)?;
-    apply(&live, &staged, &changes, &after, withhold, writes)
+    apply(live, &staged, &changes, &after, withhold, writes)
 }
 
 fn apply(
@@ -278,6 +279,7 @@ fn apply(
         if withhold(path) {
             return Err(bound_fs::changed());
         }
+        super::withheld_left::refuse_protected(path, writes.protected)?;
     }
     // Check the live side for everything that could conflict.
     for (path, digest) in &changes.removed_files {

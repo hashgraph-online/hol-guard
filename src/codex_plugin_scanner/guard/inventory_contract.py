@@ -72,7 +72,7 @@ from .inventory_contract_models import InventorySeverity as InventorySeverity
 from .inventory_contract_redaction import (
     _assert_serialized_inventory_payload_safe as _assert_serialized_inventory_payload_safe,
 )
-from .inventory_contract_redaction import _prefetch_export_redactions
+from .inventory_contract_redaction import _prefetch_export_redactions, serialize_native_inventory_contract
 from .inventory_contract_redaction import _redact_command_value as _redact_command_value
 from .inventory_contract_redaction import _redact_known_path as _redact_known_path
 from .inventory_contract_redaction import _safe_artifact_metadata as _safe_artifact_metadata
@@ -82,6 +82,7 @@ from .inventory_contract_redaction import _safe_source_detail as _safe_source_de
 from .inventory_contract_redaction import redact_headers as redact_headers
 from .inventory_contract_redaction import redact_local_path as redact_local_path
 from .inventory_contract_redaction import redact_url as redact_url
+from .native_aibom_attribution import project_attributions
 from .native_inventory_item_classification import native_inventory_item_classification
 from .native_inventory_scan_findings import (
     InventoryScanFindingsUnavailableError,
@@ -157,7 +158,11 @@ def _inventory_contract_json(value: object) -> object:
 
 def serialize_inventory_snapshot(snapshot: GuardAgentInventorySnapshot) -> dict[str, object]:
     """Emit the inventory wire contract after applying final redaction checks."""
-    payload = _safe_json(asdict(snapshot))
+    raw = asdict(snapshot)
+    native, encoded_text = serialize_native_inventory_contract(raw)
+    if native is not None:
+        return native
+    payload = _safe_json(raw, encoded_text=encoded_text)
     if not isinstance(payload, dict):
         raise TypeError("Inventory snapshot serialization produced invalid payload.")
     contract = _inventory_contract_json(payload)
@@ -347,6 +352,9 @@ def inventory_snapshot_from_detection(
         include_symlinks=include_symlinks,
         follow_unsafe_symlinks=follow_unsafe_symlinks,
     )
+    attributions = project_attributions(
+        artifact_tuple, source_evidence, cisco_runs=cisco_runs, workspace_dir=workspace_dir
+    )
     classification_entries = [
         _artifact_classification_entry(
             harness,
@@ -356,12 +364,15 @@ def inventory_snapshot_from_detection(
             workspace_dir=workspace_dir,
             source_evidence=evidence,
             cisco_runs=cisco_runs,
+            attribution=attribution,
         )
-        for artifact, evidence in zip(artifact_tuple, source_evidence, strict=True)
+        for artifact, evidence, attribution in zip(artifact_tuple, source_evidence, attributions, strict=True)
     ]
     classifications = native_inventory_item_classification(classification_entries)
     items: list[GuardAgentInventoryItem] = []
-    for artifact, entry, classification in zip(artifact_tuple, classification_entries, classifications, strict=True):
+    for artifact, entry, classification, attribution in zip(
+        artifact_tuple, classification_entries, classifications, attributions, strict=True
+    ):
         item = _item_from_artifact(
             harness,
             artifact,
@@ -382,6 +393,7 @@ def inventory_snapshot_from_detection(
                 workspace_dir=workspace_dir,
                 cisco_runs=cisco_runs,
                 trust_attestation_context=trust_attestation_context,
+                attribution=attribution,
             )
         )
     config_paths = tuple(dict.fromkeys(str(path) for path in getattr(detection, "config_paths", ())))

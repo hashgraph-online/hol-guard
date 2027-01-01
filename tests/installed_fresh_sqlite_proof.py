@@ -13,7 +13,9 @@ import os
 import sqlite3
 import sys
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
+from uuid import UUID
 
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.store import GuardStore
@@ -52,6 +54,25 @@ def observed_legacy(self, **kwargs):
     return legacy(self, **kwargs)
 
 GuardStore._initialize_schema = observed_legacy
+
+def schema_facts(db):
+    assert db.execute("pragma integrity_check").fetchone() == ("ok",)
+    assert db.execute("pragma auto_vacuum").fetchone() == (2,)
+    assert db.execute("pragma journal_mode").fetchone() == ("wal",)
+    versions = db.execute("select version, applied_at from schema_migrations order by version").fetchall()
+    for _, timestamp in versions:
+        parsed = datetime.fromisoformat(timestamp)
+        assert parsed.tzinfo is not None
+        assert abs((datetime.now(timezone.utc) - parsed).total_seconds()) < 300
+    # Absent and zero sequence rows both assign 1 to the first insert.
+    # Neither path may advance a counter for a row that does not exist.
+    sequences = db.execute("select name, seq from sqlite_sequence order by name").fetchall()
+    assert all(seq == 0 for _, seq in sequences)
+    device = db.execute("select device_key, installation_id from guard_devices").fetchall()
+    assert len(device) == 1 and device[0][0] == "local-device"
+    assert UUID(device[0][1]).version == 4
+    return [version for version, _ in versions]
+
 fresh = GuardStore(root / "fresh", prime_policy_integrity=False)
 assert legacy_calls == ([] if expected_native else [fresh.path])
 assert len(native_calls) == int(expected_native)
@@ -63,7 +84,7 @@ with closing(sqlite3.connect(fresh.path)) as db:
     objects = db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()
-    versions = db.execute("select version from schema_migrations order by version").fetchall()
+    versions = schema_facts(db)
     marker = db.execute("select version, checksum from local_cli_schema_migration").fetchall()
 
 actual_fresh = GuardStore._initialize_fresh_schema_natively
@@ -74,7 +95,7 @@ with closing(sqlite3.connect(reference.path)) as db:
     assert objects == db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()
-    assert versions == db.execute("select version from schema_migrations order by version").fetchall()
+    assert versions == schema_facts(db)
     assert marker == db.execute("select version, checksum from local_cli_schema_migration").fetchall()
     db.execute("create table initialization_proof_sentinel (value integer)")
     db.execute("insert into initialization_proof_sentinel values (12)")

@@ -81,10 +81,17 @@ impl From<FetchError> for SyncError {
 
 /// Run `sync` until every exchange it makes has an answer, performing each
 /// round's needs under the managed network policy.
-pub(crate) fn brokered<T>(mut sync: impl FnMut() -> Result<T, SyncError>) -> Result<T, SyncError> {
+pub(crate) fn brokered<T>(sync: impl FnMut() -> Result<T, SyncError>) -> Result<T, SyncError> {
     let policy = CallerEgressFulfilment::resolve_policy(&ManagedPolicySource::native())
         .map_err(|reason| SyncError::Failed(format!("Guard sync failed: {reason}")))?;
-    let mut caller = CallerEgressFulfilment::new(&policy);
+    brokered_with_policy(sync, &policy)
+}
+
+pub(crate) fn brokered_with_policy<T>(
+    mut sync: impl FnMut() -> Result<T, SyncError>,
+    policy: &dyn guard_command::egress_caller::EgressPolicy,
+) -> Result<T, SyncError> {
+    let mut caller = CallerEgressFulfilment::new(policy);
     // One more run than fulfilments, so the run after the last fulfilment
     // still reads its answer.
     for round in 0..=MAX_ROUNDS {
@@ -126,7 +133,7 @@ pub(crate) fn resolve_auth(
 }
 
 /// Classify a failed sign-in resolution.
-fn auth_error(error: EvalError) -> SyncError {
+pub(crate) fn auth_error(error: EvalError) -> SyncError {
     match error {
         _ if egress_broker::needs_pending() => SyncError::Pending,
         EvalError::NotFound(message) => SyncError::NotConfigured(message),
@@ -144,6 +151,47 @@ fn auth_error(error: EvalError) -> SyncError {
             }
         }
         other => SyncError::Failed(other.to_string()),
+    }
+}
+
+/// A public Blood file at a fixed address. The request carries no workspace
+/// credentials and no package names. `None` means the saved copy is current.
+pub(crate) fn fetch_blood_file(
+    url: &'static str,
+    etag: Option<&str>,
+) -> Result<Option<Value>, SyncError> {
+    let mut headers =
+        std::collections::BTreeMap::from([("Accept-Encoding".to_owned(), "identity".to_owned())]);
+    if let Some(hash) = etag {
+        headers.insert("If-None-Match".to_owned(), format!("W/\"{hash}\""));
+    }
+    let request = guard_command::supply_chain_package_eval::GuardSyncRequest {
+        url: url.to_owned(),
+        method: "GET".to_owned(),
+        headers,
+        body: None,
+        dpop_nonce: None,
+        retry_context: None,
+    };
+    let budget = SyncBudget::new(FETCH_BUDGET_SECONDS);
+    let response = gst::urlopen_raw_detailed(
+        &request,
+        SYNC_HTTP_TIMEOUT_SECONDS,
+        SYNC_HTTP_RETRY_TIMEOUT_SECONDS,
+        &budget,
+    );
+    if egress_broker::needs_pending() {
+        return Err(SyncError::Pending);
+    }
+    match response {
+        Ok((200, body)) if body.len() <= MAX_INFLATED_BUNDLE_BYTES as usize => {
+            parse_bundle_response(200, &body)
+                .map(Some)
+                .map_err(|_| SyncError::Failed("Invalid Blood download".into()))
+        }
+        Ok((304, _)) if etag.is_some() => Ok(None),
+        Err(SyncFetchError::Http(failure)) if failure.status == 304 && etag.is_some() => Ok(None),
+        _ => Err(SyncError::Failed("Blood download failed".into())),
     }
 }
 

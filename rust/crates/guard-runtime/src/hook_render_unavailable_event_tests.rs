@@ -1,6 +1,25 @@
 use serde_json::{json, Map, Value};
 
 #[test]
+fn structured_outage_cannot_overwrite_a_settled_verdict() {
+    let mut document = Map::from_iter([("response".into(), json!({"decision": "deny"}))]);
+    let original = document.clone();
+    for extra in [
+        json!({"decision":"allow"}),
+        json!({"structured_content_mediation":{"action":"forward"}}),
+    ] {
+        assert!(
+            super::attach_structured_outage(&mut document, extra.as_object().unwrap().clone())
+                .is_err()
+        );
+        assert_eq!(document, original);
+    }
+    let overlay = crate::hook_direct::pi::outage_overlay("pi", "PostToolUse", None);
+    super::attach_structured_outage(&mut document, overlay).unwrap();
+    assert_eq!(document["structured_outage_response"]["decision"], "deny");
+}
+
+#[test]
 fn standalone_verdict_denies_and_redacts_unsigned_approval_links() {
     let url = "http://127.0.0.1:8080/approval";
     for (verdict, expected_reason) in [

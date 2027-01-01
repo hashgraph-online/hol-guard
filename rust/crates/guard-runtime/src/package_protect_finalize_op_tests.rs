@@ -213,3 +213,203 @@ fn no_rebuilt_intent_rejects_the_saved_approval_without_artifact_facts() {
     let reasons = vector["expected"]["reasons"].as_array().unwrap();
     assert_eq!(reasons[0]["code"], json!("approval_reuse_identity_changed"));
 }
+
+#[test]
+fn blood_resolution_only_revalidates_a_consumed_claim() {
+    for (name, expected) in [
+        ("claimed_consumed_nothing_saved_require-reapproval", "allow"),
+        (
+            "claimed_retained_nothing_saved_require-reapproval",
+            "require-reapproval",
+        ),
+        ("claimed_consumed_nothing_saved_block", "block"),
+        ("claimed_consumed_durable_allow_require_reapproval", "allow"),
+        (
+            "claimed_retained_durable_allow_require_reapproval",
+            "require-reapproval",
+        ),
+        ("claimed_retained_nothing_saved_block", "block"),
+        ("claimed_consumed_content_changed", "require-reapproval"),
+    ] {
+        // Derive the retained variant from the frozen consumed vector.
+        let mut v = if name == "claimed_retained_durable_allow_require_reapproval" {
+            let mut v = vector("claimed_consumed_durable_allow_require_reapproval");
+            v["request"]["claim_disposition"] = json!("retained");
+            v
+        } else {
+            vector(name)
+        };
+        v["request"]["evaluation"]["reasons"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "code": "blood_update_resolution",
+                "message": "Review the new resolution.",
+                "severity": "high",
+                "source": "guard-local"
+            }));
+        let payload = run(&v["request"]).unwrap();
+        assert_eq!(
+            applied(&v, &payload)["policy_action"],
+            json!(expected),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn blood_resolution_respects_only_passive_observe_and_the_stronger_base() {
+    let marker = json!({"code": "blood_update_resolution"});
+    let mut observed = vector("observe_same_action");
+    observed["request"]["evaluation"]["reasons"]
+        .as_array_mut()
+        .unwrap()
+        .push(marker.clone());
+    let payload = run(&observed["request"]).unwrap();
+    assert_eq!(applied(&observed, &payload)["policy_action"], "review");
+
+    // A passive explicitly observing request has no claim to turn into authority.
+    observed["request"]["current_action"] = json!("allow");
+    let payload = run(&observed["request"]).unwrap();
+    assert_eq!(applied(&observed, &payload)["policy_action"], "allow");
+
+    observed["request"]["saved_approval_claimed"] = json!(true);
+    observed["request"]["claim_disposition"] = json!("retained");
+    let payload = run(&observed["request"]).unwrap();
+    assert_eq!(
+        applied(&observed, &payload)["policy_action"],
+        "require-reapproval"
+    );
+
+    let mut blocked = vector("claimed_consumed_nothing_saved_require-reapproval");
+    blocked["request"]["evaluation"]["policy_action"] = json!("block");
+    blocked["base"]["policy_action"] = json!("block");
+    blocked["request"]["evaluation"]["reasons"]
+        .as_array_mut()
+        .unwrap()
+        .push(marker);
+    blocked["base"]["reasons"] = blocked["request"]["evaluation"]["reasons"].clone();
+    let payload = run(&blocked["request"]).unwrap();
+    assert_eq!(applied(&blocked, &payload)["policy_action"], "block");
+}
+
+#[test]
+fn blood_consumed_claim_never_erases_other_reuse_rejections() {
+    let mut v = vector("claimed_consumed_durable_allow_require_reapproval");
+    v["request"]["evaluation"]["reasons"]
+        .as_array_mut()
+        .unwrap()
+        .extend([
+            json!({"code": "blood_update_resolution"}),
+            json!({"code": "approval_reuse_integrity_failure", "approval_reuse": {
+                "action": "require-reapproval", "current_action": "require-reapproval",
+                "original_current_type": "str", "should_claim": false,
+                "status": "rejected", "saved_action": "allow",
+                "reason_code": "approval_reuse_integrity_failure"
+            }}),
+        ]);
+    let payload = run(&v["request"]).unwrap();
+    assert_eq!(applied(&v, &payload)["policy_action"], "require-reapproval");
+}
+
+#[test]
+fn blood_consumed_claim_never_erases_malformed_fresh_evidence() {
+    for malformed in [
+        Value::Null,
+        json!(true),
+        json!({}),
+        json!({
+            "status": "rejected", "reason_code": "approval_reuse_reapproval_required", "saved_action": "allow"
+        }),
+    ] {
+        let mut v = vector("claimed_consumed_durable_allow_require_reapproval");
+        v["request"]["evaluation"]["reasons"]
+            .as_array_mut()
+            .unwrap()
+            .extend([
+                json!({"code": "blood_update_resolution"}),
+                json!({"code": "saved_package_approval", "approval_reuse": malformed}),
+            ]);
+        let payload = run(&v["request"]).unwrap();
+        assert_eq!(applied(&v, &payload)["policy_action"], "require-reapproval");
+    }
+}
+
+#[test]
+fn blood_consumed_claim_preserves_contradictory_nested_restrictions() {
+    for field in ["current_action", "saved_action"] {
+        for floor in ["block", "sandbox-required"] {
+            let mut v = vector("claimed_consumed_durable_allow_require_reapproval");
+            let mut contradiction = json!({
+                "action": "allow", "current_action": "review", "original_current_type": "str",
+                "reason_code": "approval_reuse_accepted", "saved_action": "allow",
+                "should_claim": true, "status": "accepted"
+            });
+            contradiction[field] = json!(floor);
+            v["request"]["evaluation"]["reasons"]
+                .as_array_mut()
+                .unwrap()
+                .extend([
+                    json!({"code": "blood_update_resolution"}),
+                    json!({"code": "saved_package_approval", "approval_reuse": contradiction}),
+                ]);
+            let payload = run(&v["request"]).unwrap();
+            assert_eq!(applied(&v, &payload)["policy_action"], floor);
+        }
+    }
+}
+
+#[test]
+fn blood_update_finalizer_keeps_review_without_a_consumed_grant() {
+    let mut item = vector("claimed_consumed_durable_allow_claim_ok");
+    let reasons = json!([{"code":"blood_update_resolution"}]);
+    item["base"]["reasons"] = reasons.clone();
+    let req = &mut item["request"];
+    req["evaluation"]["reasons"] = reasons;
+    req["saved_approval_claimed"] = json!(false);
+    req.as_object_mut().unwrap().remove("claim_disposition");
+    let result = applied(&item, &run(&item["request"]).unwrap());
+    assert_eq!(result["policy_action"], "require-reapproval");
+    assert!(result["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|reason| { reason["code"] == "blood_update_resolution" }));
+}
+
+#[cfg(unix)]
+pub(crate) fn check_update_finalizer(
+    id: &str,
+    digest: &str,
+    current: &Map<String, Value>,
+    disposition: &str,
+) {
+    let mut item = vector("claimed_consumed_durable_allow_claim_ok");
+    item["base"] = Value::Object(current.clone());
+    let req = &mut item["request"];
+    req["current_action"] = current["policy_action"].clone();
+    req["initial_artifact_id"] = json!(id);
+    req["current_artifact_id"] = json!(id);
+    req["initial_artifact_hash"] = json!(digest);
+    req["current_artifact_hash"] = json!(digest);
+    req["evaluation"] = Value::Object(
+        EVALUATION_KEYS
+            .iter()
+            .map(|k| ((*k).to_owned(), current[*k].clone()))
+            .collect(),
+    );
+    req["stored_policy"] = stored_policy(req, None);
+    req["claim_disposition"] = json!(disposition);
+    let result = applied(&item, &run(&item["request"]).unwrap());
+    assert_eq!(result["policy_action"], "allow");
+    item["request"]["saved_approval_claimed"] = json!(false);
+    item["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("claim_disposition");
+    let retry = applied(&item, &run(&item["request"]).unwrap());
+    assert_ne!(retry["policy_action"], "allow");
+    assert!(guard_command::local_supply_chain::unresolved_blood_update(
+        retry.get("reasons")
+    ));
+}

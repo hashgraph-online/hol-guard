@@ -10,12 +10,14 @@ from typing import cast
 
 from .artifact_graph import ArtifactGraphUnavailableError, public_capability_groups
 from .capability_snapshot import valid_snapshot
-from .guard.mdm.runtime_request import runtime_answer
+from .guard.mdm.runtime_request import RequestWithFeatures, runtime_answer
 from .release_diff_batch import collect_findings, finding_frames
 from .release_diff_native_reply import valid_reply
+from .task_coverage import TASK_LABEL, project_task_comparison, task_absence_measured
 
 SCHEMA_VERSION = "release-diff.v1"
 _FEATURE = "native-scanner-release-diff-v1"
+_TASK_FEATURE = "native-scanner-release-task-coverage-v1"
 _WIRE_SCHEMA = "guard.scanner-release-diff.v1"
 _MAX_WIRE = 512 * 1024
 _MAX_ROWS = 4096
@@ -212,12 +214,49 @@ def _side(
     )
 
 
+def _task_coverage_facts(
+    current: Mapping[str, object],
+    baseline: Mapping[str, object],
+    now: Mapping[str, object],
+    old: Mapping[str, object],
+) -> dict[str, bool]:
+    """Keep receipt hashing and consistency checks local; send only measured absence."""
+
+    def measured(
+        absent_report: Mapping[str, object], absent: Mapping[str, object], positive: Mapping[str, object]
+    ) -> bool:
+        labels = (positive.get("observed"), positive.get("declared"), absent.get("observed"), absent.get("declared"))
+        if not all(isinstance(group, list) for group in labels):
+            return False
+        positive_observed, _, absent_observed, absent_declared = cast(tuple[list[str], ...], labels)
+        if (
+            TASK_LABEL not in positive_observed
+            or "transport:stdio" not in positive_observed
+            or TASK_LABEL in absent_observed
+            or TASK_LABEL in absent_declared
+            or bool(positive_observed) != bool(absent_observed)
+        ):
+            return False
+        universal = _mapping(absent_report.get("universal"))
+        return task_absence_measured(
+            _mapping(universal.get("capabilitySnapshot")),
+            universal.get("evidence"),
+            _mapping(universal.get("artifact")),
+        )
+
+    return {
+        "current_absence": measured(current, now, old),
+        "baseline_absence": measured(baseline, old, now),
+    }
+
+
 def _wire(
     current: Mapping[str, object],
     baseline: Mapping[str, object],
     *,
     deadline: float | None = None,
     with_findings: bool = True,
+    native_task_coverage: bool = False,
 ) -> str | None:
     try:
         # Both headers must be acceptable before inspecting any findings or evidence.
@@ -264,6 +303,8 @@ def _wire(
                     # Use the artifact graph as the sole public-label authority.
                     for side, source, filtered in zip((now, old), (now_labels, old_labels), public, strict=True):
                         side["declared"] = filtered if set(filtered) == set(source) else None
+        if native_task_coverage:
+            payload["task_coverage"] = _task_coverage_facts(current, baseline, now, old)
         return _bounded_json(payload)
     except (_UnrepresentableError, UnicodeEncodeError):
         pass
@@ -291,7 +332,10 @@ def _unavailable() -> dict[str, object]:
 
 
 def _native_request(
-    request: str | Callable[[], str | None], deadline: float, *, on_dispatch: Callable[[], None] | None = None
+    request: str | Callable[[], str | None] | RequestWithFeatures,
+    deadline: float,
+    *,
+    on_dispatch: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     reply = runtime_answer(
         _FEATURE,
@@ -326,28 +370,32 @@ def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, obj
     """Compare two reports without transferring raw scan envelopes to the runtime."""
     selected = False
     batched = False
+    native_task_coverage = False
     start = time.monotonic()
     deadline = start + _COMPARE_TIMEOUT
 
-    def prepare() -> str | None:
+    def prepare(features: tuple[str, ...]) -> str | None:
         # Only a compatible runtime calls this. Even invalid facts do not fall back.
-        nonlocal selected, batched
+        nonlocal selected, batched, native_task_coverage
         selected = True
-        wire = _wire(current, baseline, deadline=deadline)
+        native_task_coverage = _TASK_FEATURE in features
+        wire = _wire(current, baseline, deadline=deadline, native_task_coverage=native_task_coverage)
         if wire is not None:
             return wire
         batched = True
-        return _wire(current, baseline, deadline=deadline, with_findings=False)
+        return _wire(
+            current, baseline, deadline=deadline, with_findings=False, native_task_coverage=native_task_coverage
+        )
 
     def mark_dispatched() -> None:
         nonlocal selected
         selected = True
 
     try:
-        reply = _native_request(prepare, deadline, on_dispatch=mark_dispatched)
+        reply = _native_request(RequestWithFeatures(prepare), deadline, on_dispatch=mark_dispatched)
         if reply is not None:
             if not batched or reply.get("reason") == "invalid_universal_result":
-                return reply
+                return reply if native_task_coverage else project_task_comparison(reply, current, baseline)
             batch_deadline = start + _BATCH_TIMEOUT
             if collect_findings(
                 reply,
@@ -355,7 +403,7 @@ def build_release_diff(current: Mapping[str, object], baseline: Mapping[str, obj
                 lambda request: _native_request(request, batch_deadline),
                 deadline=batch_deadline,
             ):
-                return reply
+                return reply if native_task_coverage else project_task_comparison(reply, current, baseline)
             return _unavailable()
     except (RecursionError, ValueError):
         return _unavailable()

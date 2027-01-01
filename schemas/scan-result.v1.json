@@ -23,6 +23,27 @@
     "universal"
   ],
   "properties": {
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage", "findings"],
+      "properties": {
+        "coverage": { "enum": ["complete", "partial", "unavailable"] },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule_id", "path", "title"],
+            "properties": {
+              "rule_id": { "type": "string" },
+              "path": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "schema_version": {
       "const": "scan-result.v1"
     },

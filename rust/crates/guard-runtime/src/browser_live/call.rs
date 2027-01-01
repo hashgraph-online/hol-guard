@@ -44,6 +44,8 @@ pub(crate) struct Call {
 /// What the recorder writes for a call.
 pub(super) enum Record {
     Acted(Call),
+    /// Guard typed a saved password in this call itself, so the agent never held it.
+    Filled(Call),
     Blocked(Call),
     Refused(Call),
     Used(Use),
@@ -92,7 +94,9 @@ impl Record {
     /// ended since then is not listed again.
     pub(super) fn write(self, at_ms: i64) {
         let guard_home = match &self {
-            Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
+            Self::Acted(call) | Self::Filled(call) | Self::Blocked(call) | Self::Refused(call) => {
+                &call.guard_home
+            }
             Self::Used(used) => &used.guard_home,
             Self::Answered(answer) => &answer.guard_home,
             Self::Barrier(done) => {
@@ -123,6 +127,8 @@ impl Record {
                     _ => {}
                 }
             }
+            Self::Filled(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
+            Self::Filled(call) => call.filled_in(&write)?,
             Self::Refused(call) if kept => call.refused_in(&write, at)?,
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
@@ -234,6 +240,13 @@ impl Call {
         })
     }
 
+    fn filled_in(&self, connection: &Connection) -> rusqlite::Result<()> {
+        match self.relay_answer(false) {
+            Some(answer) => answer.named().made_safe_in(connection),
+            None => Ok(()),
+        }
+    }
+
     fn session(&self) -> Session<'_> {
         Session {
             key: &self.key,
@@ -305,6 +318,11 @@ impl Call {
     /// does not wait for it, and a claim still holding its transaction commits first.
     pub(crate) fn acted_soon(&self) {
         record_soon(Record::Acted(self.clone()));
+    }
+
+    /// Counts as made safe the step `acted_soon` recorded, once Guard has typed its password.
+    pub(crate) fn filled_soon(&self) {
+        record_soon(Record::Filled(self.clone()));
     }
 
     /// The record that this call's page moved to `site`.
@@ -399,7 +417,10 @@ impl Call {
             site: site.as_deref(),
         };
         let _ = self.seen(&write, now_unix);
-        let _ = control::apply(&write, &self.key, &self.harness, change, now_unix);
+        let paused = control::apply(&write, &self.key, &self.harness, change, now_unix);
+        if paused.is_ok() {
+            let _ = crate::browser_notices::owe_paused(&write, now_unix);
+        }
         let _ = write.commit();
         Ok(Err((control::PAUSED_REASON, control::CAP_LINE)))
     }

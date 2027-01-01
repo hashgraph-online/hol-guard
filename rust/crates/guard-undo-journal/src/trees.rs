@@ -10,13 +10,16 @@
 //! a directory swapped for a link before the clone cannot make a restore read
 //! a file outside the tree.
 //!
-//! Trees a settled record no longer names are renamed out of the call into a
-//! staging name, which expiry already removes, and removed in the background,
-//! so a run does not wait for thousands of unlinks.
+//! Files no cloned directory covers are cloned one at a time. Many of them go
+//! together into one tree blob as well, so that they can be dropped together.
+//!
+//! Trees a settled record no longer names are moved aside and removed in the
+//! background (see [`crate::dropped`]), so a run does not wait for thousands of
+//! unlinks.
 
-use std::fs::{self, File};
+use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use nix::fcntl::{openat, OFlag, AT_FDCWD};
 use nix::sys::stat::Mode;
@@ -24,7 +27,6 @@ use nix::unistd::{unlinkat, UnlinkatFlags};
 
 use crate::at;
 use crate::record::{components, decode, encode};
-use crate::store::{new_call_id, STAGING_PREFIX};
 
 const TREE_PREFIX: char = 't';
 const TREE_SEPARATOR: char = ':';
@@ -136,30 +138,6 @@ pub(crate) fn open_same_dir(root: BorrowedFd<'_>, path: &[u8], ino: u64) -> Opti
     };
     let stat = nix::sys::stat::fstat(dir.as_fd()).ok()?;
     (stat.st_ino == ino).then_some(dir)
-}
-
-/// Moves `path`, a directory under `session`, to a staging name in it, which
-/// expiry removes, and removes it in the background. When the rename fails,
-/// it is removed here.
-pub(crate) fn discard_dir(path: &Path, session: &Path) {
-    let staging: Option<PathBuf> = new_call_id()
-        .ok()
-        .map(|id| session.join(format!("{STAGING_PREFIX}{id}")));
-    let Some(staging) = staging.filter(|staging| fs::rename(path, staging).is_ok()) else {
-        let _ = fs::remove_dir_all(path);
-        return;
-    };
-    let spawned = std::thread::Builder::new()
-        .name("undo-journal-discard".to_owned())
-        .spawn({
-            let staging = staging.clone();
-            move || {
-                let _ = fs::remove_dir_all(staging);
-            }
-        });
-    if spawned.is_err() {
-        let _ = fs::remove_dir_all(staging);
-    }
 }
 
 #[cfg(test)]

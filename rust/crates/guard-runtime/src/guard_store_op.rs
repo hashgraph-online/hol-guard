@@ -31,6 +31,8 @@ use crate::guard_store_receipt_rollups as receipt_rollups;
 
 #[path = "guard_store_op_transaction.rs"]
 mod transaction;
+#[cfg(test)]
+pub(crate) use transaction::finalize_payload_hashes;
 pub(crate) use transaction::outbox_generation;
 
 pub(crate) const MAX_BUSY_TIMEOUT_MS: u64 = 600_000;
@@ -422,7 +424,9 @@ fn evaluate_mode(
                     name,
                 );
             }
-            delegated.with_response(payload, &request.guard_home)
+            let compact = effect.is_some()
+                && request.args.get("hook_reply").and_then(Value::as_str) == Some("v1");
+            delegated.store_response(payload, &request.guard_home, compact)
         }
         None => payload,
     };

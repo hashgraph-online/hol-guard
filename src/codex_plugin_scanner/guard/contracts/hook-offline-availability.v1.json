@@ -1,10 +1,1646 @@
 {
-  "pre_tool": {
-    "stamps": [
-      "local_cli_rule_blocked", "recording_only_response", "requires_approval",
-      "exact_command_block", "containment_route", "containment_rewrite"
+  "launch_approval_outage": {
+    "patch": {
+      "blocked": true,
+      "approval_wait": {
+        "resolved": false,
+        "pending_request_ids": [],
+        "items": [],
+        "reason": "approval_authority_unavailable"
+      }
+    },
+    "operation": {"status": "blocked"},
+    "terminal": {"blocked": true, "launched": false, "launch_command": []}
+  },
+  "launch_settlement_fields": ["request_id", "status", "resolution_action"],
+  "authority_repair": {
+    "seconds": 60,
+    "owner_seconds": 5,
+    "publication": {
+      "snapshot_bytes": 4194304,
+      "encoded_bytes": 5592408,
+      "receipt": ["manifest", "receipt", "config"],
+      "publish": {"native_manifest_apply": true},
+      "commit": {"retired": true}
+    },
+    "route": [
+      "$restore",
+      [
+        true
+      ],
+      [
+        "$request",
+        [
+          true
+        ],
+        [
+          "$preview",
+          [
+            true
+          ],
+          [
+            "$digest",
+            [
+              true
+            ],
+            "authority_repair_request_arguments_invalid",
+            "capture"
+          ],
+          [
+            "$digest",
+            [
+              true
+            ],
+            "replay",
+            "authority_repair_request_digest_invalid"
+          ]
+        ],
+        [
+          "$preview",
+          [
+            true
+          ],
+          [
+            "$digest",
+            [
+              true
+            ],
+            "authority_repair_request_arguments_invalid",
+            "preview"
+          ],
+          [
+            "$digest",
+            [
+              true
+            ],
+            "authority_repair_request_arguments_invalid",
+            "direct"
+          ]
+        ]
+      ],
+      "authority_repair_restore_flag_required"
     ],
-    "expired": [[[true, true, false], "rendered"]],
+    "target": [
+      "harness",
+      [
+        "codex"
+      ],
+      [
+        "surface",
+        [
+          null,
+          "auto",
+          "hooks"
+        ],
+        "accept",
+        "authority_repair_hooks_only"
+      ],
+      "authority_repair_codex_only"
+    ]
+  },
+  "hook_observations": {
+    "feature": "native-policy-snapshot-direct-lane-hook-observations-v1",
+    "fields": ["home_dir", "harness_postures", "contained_sink_command", "integrity_key_b64", "integrity_key_id"],
+    "requires": ["native-policy-snapshot-direct-lane-observations-v1", "native-policy-snapshot-direct-lane-hook-observations-v1"],
+    "required_flags": ["local_cli_block_rules", "evidence_drain"],
+    "optional_flags": {
+      "connector_setup_notice": ["connector_setup_notice", [true], true, null],
+      "resident_activity": ["resident_activity", [true], true, null]
+    },
+    "projection": ["$replaced", [true], "legacy", ["$supported", [true], "inline", "legacy"]],
+    "key_pair": ["integrity_key_b64", "integrity_key_id"],
+    "sorted_maps": ["harness_postures"],
+    "limits": {
+      "path_bytes": 4096,
+      "postures": 32,
+      "harness_bytes": 64,
+      "sink_args": 8,
+      "argument_bytes": 16384,
+      "encoded_key_bytes": 2048,
+      "raw_key_bytes": 1536,
+      "key_id_bytes": 256
+    },
+    "legacy": {
+      "schema": "guard-policy-optional-facts.v1",
+      "command": "policy-publisher-transitions",
+      "feature": "native-policy-optional-facts-v1"
+    }
+  },
+  "manifest_refusals": {
+    "manifest": {
+      "codex_hook_manifest_missing": [
+        "codex_hook_manifest_missing",
+        "The authenticated Codex hook manifest is missing; run `hol-guard install codex` to repair it."
+      ],
+      "codex_hook_manifest_not_regular": [
+        "codex_hook_manifest_not_regular",
+        "The Codex hook manifest must be a private regular file, not a symlink."
+      ],
+      "codex_hook_manifest_owner_mismatch": [
+        "codex_hook_manifest_owner_mismatch",
+        "The Codex hook manifest has an unexpected owner."
+      ],
+      "codex_hook_manifest_permissions_unsafe": [
+        "codex_hook_manifest_permissions_unsafe",
+        "The Codex hook manifest permissions are not owner-only."
+      ],
+      "codex_hook_manifest_invalid": [
+        "codex_hook_manifest_invalid",
+        "The authenticated Codex hook manifest is unreadable; run `hol-guard install codex` to repair it."
+      ],
+      "codex_hook_manifest_authentication_missing": [
+        "codex_hook_manifest_authentication_missing",
+        "The Codex hook manifest is not authenticated; run `hol-guard install codex` to repair it."
+      ],
+      "codex_hook_manifest_authentication_invalid": [
+        "codex_hook_manifest_authentication_invalid",
+        "The Codex hook manifest authentication metadata is invalid; repair the Codex installation."
+      ],
+      "codex_hook_manifest_key_mismatch": [
+        "codex_hook_manifest_key_mismatch",
+        "The Codex hook manifest belongs to another Guard installation; run `hol-guard install codex`."
+      ],
+      "codex_hook_manifest_installation_mismatch": [
+        "codex_hook_manifest_installation_mismatch",
+        "The Codex hook manifest belongs to another Guard installation; run `hol-guard install codex`."
+      ],
+      "codex_hook_manifest_mac_invalid": [
+        "codex_hook_manifest_mac_invalid",
+        "The Codex hook manifest authentication failed; run `hol-guard install codex` to repair it."
+      ],
+      "codex_hook_manifest_secret_missing": [
+        "codex_hook_manifest_secret_missing",
+        "The private Codex hook authentication key is missing; run `hol-guard install codex` to repair it."
+      ],
+      "invalid": [
+        "codex_hook_manifest_verification_unavailable",
+        "Guard could not verify the Codex hook installation; run repair and retry."
+      ],
+      "runtime_unavailable": [
+        "codex_hook_manifest_verification_unavailable",
+        "Guard could not verify the Codex hook installation; run repair and retry."
+      ]
+    },
+    "key": {
+      "codex_hook_manifest_secret_missing": [
+        "codex_hook_manifest_secret_missing",
+        "The private Codex hook authentication key is missing; run `hol-guard install codex` to repair it."
+      ],
+      "invalid": [
+        "codex_hook_manifest_verification_unavailable",
+        "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`."
+      ],
+      "runtime_unavailable": [
+        "codex_hook_manifest_verification_unavailable",
+        "Guard's native runtime did not answer for the Codex hook key; run `hol-guard repair`."
+      ]
+    },
+    "fallback": "The private Codex hook authentication key is not usable; repair the Codex installation."
+  },
+  "claude_entry": {
+    "daemon": "HOL_GUARD_CLAUDE_DAEMON_HOOK",
+    "session": "HOL_GUARD_CLAUDE_SESSION_START_HOOK",
+    "stale": ["This HOL Guard hook predates the native runtime, so Guard blocked the call. Run `hol-guard repair`.", 2],
+    "invalid": "claude_session_start_argv_invalid: reinstall the managed Claude hooks with `hol-guard install claude`",
+    "arity": [2, 3],
+    "actor": "adapter.claude-code.refresh_runtime_hook_urls",
+    "refresh_ms": 5000,
+    "eligible": ["$absolute", [true], ["$owned", [false], ["$serving", [false], "managed", null], null], null],
+    "launch": {
+      "operation": "claude_session_start",
+      "feature": "claude-session-start-managed-v1",
+      "defer": {"status": "compatibility"},
+      "completed": {"status": "completed"},
+      "output": "output",
+      "unconfirmed": "Guard did not confirm the managed Claude SessionStart result.",
+      "handoff": ["$defer", [true], "legacy", ["$missing", [true], ["$prepared", [false], "legacy", null], ["$completed", [true], "deliver", null]]]
+    }
+  },
+  "stale_codex_bridge": {
+    "marker": "--_hol-guard-codex-bridge",
+    "message": "HOL Guard's Codex hook is out of date. Run `hol-guard repair` to restore protection.",
+    "status": 2
+  },
+  "cli_input": {
+    "environment": {
+      "key": "guard_execution_environment",
+      "values": [
+        "PATH",
+        "HOME",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "USERPROFILE",
+        "XDG_CONFIG_HOME",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CONFIG_COUNT",
+        "NODE_OPTIONS",
+        "CARGO_HOME",
+        "APPDATA",
+        "GIT_PAGER",
+        "PAGER",
+        "LD_LIBRARY_PATH",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_FRAMEWORK_PATH",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_KEY_1",
+        "GIT_CONFIG_KEY_2",
+        "GIT_CONFIG_KEY_3",
+        "GIT_CONFIG_KEY_4",
+        "GIT_CONFIG_KEY_5",
+        "GIT_CONFIG_KEY_6",
+        "GIT_CONFIG_KEY_7"
+      ],
+      "presence": [
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_VALUE_1",
+        "GIT_CONFIG_VALUE_2",
+        "GIT_CONFIG_VALUE_3",
+        "GIT_CONFIG_VALUE_4",
+        "GIT_CONFIG_VALUE_5",
+        "GIT_CONFIG_VALUE_6",
+        "GIT_CONFIG_VALUE_7"
+      ],
+      "libraries": [
+        "LD_LIBRARY_PATH",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_FRAMEWORK_PATH"
+      ],
+      "retain_empty": [
+        "GIT_PAGER",
+        "PAGER"
+      ],
+      "omit": [
+        "CURSOR_TRANSCRIPT_PATH",
+        "HOL_GUARD_HOOK_HANDED_OFF"
+      ],
+      "lookup_ms": 250,
+      "fallback": {
+        "git_pager_disabled": false,
+        "pager_disabled": false,
+        "git_config_no_system": false,
+        "library_search_paths": {}
+      },
+      "bindings": [
+        [
+          "path",
+          "PATH",
+          "",
+          true
+        ],
+        [
+          "home",
+          "HOME",
+          null,
+          true
+        ],
+        [
+          "xdg_config_home",
+          "XDG_CONFIG_HOME",
+          null,
+          false
+        ]
+      ]
+    },
+    "command": "hook-cli-input",
+    "feature": "native-hook-cli-input-v1",
+    "event_file": "native-hook-cli-event-file-v1",
+    "stdin": "hook-cli-stdin-admit",
+    "readers": [
+      {
+        "requires": "native-hook-cli-stdin-admit-v1",
+        "action": "read"
+      },
+      {
+        "requires": "native-hook-cli-stdin-v1",
+        "action": "upgrade"
+      }
+    ],
+    "max_payload": 6291456,
+    "max_request": 13107200,
+    "stdin_environment": "HOL_GUARD_HOOK_STDIN_ENVIRONMENT",
+    "max_environment": 12000,
+    "admission": "hook-cli-admission",
+    "admission_feature": "native-hook-cli-admission-v1",
+    "environment_feature": "native-hook-cli-environment-v1",
+    "environment_request": 524288,
+    "attribution": {
+      "feature": "native-hook-cli-attribution-v1",
+      "stdin": "HOL_GUARD_HOOK_STDIN_ATTRIBUTION",
+      "fallback": ["requested", ["claude", "claude-code"],
+        ["CLAUDECODE", ["1"], "",
+          ["CLAUDE_CODE_ENTRYPOINT", ["1"], "",
+            ["CURSOR_VERSION", ["1"], "cursor",
+              ["CURSOR_PROJECT_DIR", ["1"], "cursor",
+                ["CURSOR_TRACE_ID", ["1"], "cursor",
+                  ["CURSOR_SESSION_ID", ["1"], "cursor",
+                    ["CURSOR_TRANSCRIPT_PATH", ["1"], "cursor", ""]]]]]]], ""],
+      "markers": [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CURSOR_VERSION",
+        "CURSOR_PROJECT_DIR",
+        "CURSOR_TRACE_ID",
+        "CURSOR_SESSION_ID",
+        "CURSOR_TRANSCRIPT_PATH"
+      ]
+    }
+  },
+  "payload_facts": {
+    "feature": "hook-payload-facts-v1",
+    "request": "guard-hook-payload-facts-request.v1",
+    "result": "guard-hook-payload-facts-result.v1",
+    "harness": "_guard_hook_harness",
+    "fields": [
+      "tool_input",
+      "toolInput",
+      "arguments",
+      "tool_name",
+      "toolName",
+      "tool",
+      "command",
+      "cmd",
+      "shell_command",
+      "shellCommand"
+    ],
+    "hints": [
+      [
+        "guard_remaining_seconds",
+        1.0
+      ],
+      [
+        "guard_remaining_ms",
+        1000.0
+      ]
+    ],
+    "max_seconds": 10.0,
+    "required": {
+      "event_name": "nonempty",
+      "command_only": "boolean",
+      "tool_name": "nonempty",
+      "launch_target": "nonempty"
+    },
+    "optional": {
+      "command": "string?",
+      "artifact_id": "string?"
+    },
+    "review": {
+      "is_command": "boolean",
+      "tool_name": "nonempty",
+      "launch_target": "nonempty",
+      "artifact_id": "nonempty",
+      "connector_candidate": "boolean",
+      "receipt_only": "boolean",
+      "package_review_reason": "string?"
+    },
+    "evidence": [
+      {
+        "policy_binding_valid": "boolean",
+        "binding": "string?",
+        "token": "string",
+        "once_only_reason": "null"
+      },
+      {
+        "policy_binding_valid": "boolean",
+        "binding": "string?",
+        "token": "null",
+        "once_only_reason": "string"
+      }
+    ]
+  },
+  "posture": {
+    "approval": {
+      "kind": "terminal_policy_action",
+      "argument": "evaluation",
+      "fields": ["artifacts"],
+      "grant": false
+    },
+    "recording": {
+      "kind": "binding_recording_only",
+      "argument": "binding",
+      "envelope": "codex",
+      "grant": true
+    }
+  },
+  "adapter_transport": {
+    "live": {
+      "input": "hook-adapter-codex-live-input-v1",
+      "projection": "hook-adapter-codex-live-projection-v1",
+      "legacy_rows": {
+        "workspace": [0, "workspace", "text"],
+        "facts": {
+          "resolution_action": [0, "resolution_action", "text"],
+          "artifact_hash": [0, "artifact_hash", "text"],
+          "row_request_id": [0, "request_id", "text"],
+          "stored_envelope": [0, "action_envelope_json", "object"],
+          "previous_resolution_action": [1, "resolution_action", "text"],
+          "previous_status": [1, "status", "text"],
+          "request_id": null,
+          "authority_resolved": false,
+          "hook_event_name": null,
+          "fresh_envelope": null
+        }
+      },
+      "split_on": ["native_hook_adapter_request_too_large", "native_hook_adapter_raw_input_unrepresentable", "native_hook_adapter_response_too_large"],
+      "reserve": 65536
+    },
+    "feature": "hook-adapter-v1",
+    "envelope_fields": [
+      "schema_version", "action_id", "harness", "event_name", "action_type", "workspace",
+      "workspace_hash", "tool_name", "command", "prompt_excerpt", "prompt_text", "target_paths",
+      "network_hosts", "mcp_server", "mcp_tool", "package_manager", "package_name", "command_category",
+      "package_intent_kind", "package_targets", "pre_execution_result", "script_name", "raw_payload_redacted"
+    ],
+    "wire": {
+      "map": "d", "list": "l", "chunks": "c", "reference": "r",
+      "reference_bytes": 65536, "plain_bytes": 1048576,
+      "chunk_chars": 131072, "items": 4096, "depth": 24
+    },
+    "result": "guard-hook-adapter-result.v1",
+    "limit": 4194304,
+    "overhead": 256,
+    "adapter": {
+      "frame": {"schema": "guard-hook-adapter-request.v1", "request_id": ""},
+      "reserve": 0,
+      "attempts": [[false, false], [true, false]]
+    },
+    "review": {"frame": {}, "reserve": 65536, "attempts": [[false, false], [true, false]]},
+    "connector": {"frame": {}, "reserve": 65536, "attempts": [[false, true], [false, false], [true, false]]},
+    "substitutions": {"output": "[redacted]", "stderr": "[redacted]", "stdout": "[redacted]", "tool_response": "[redacted]"},
+    "review_event": "PreToolUse"
+  },
+  "resident_transport": {
+    "snapshot_kinds": ["continuation_correlation", "continuation_validate_snapshot"],
+    "fresh_owners": [
+      ["harness_adapter", "claude-code", "claude_refresh_owned", "claude-owned-refresh-v1", "native_refresh_owner_unavailable"],
+      ["harness_adapter", "codex", "adapter_install", "codex-native-hook-install-v1", "native_install_owner_unavailable"],
+      ["harness_adapter", "codex", "adapter_uninstall", "codex-native-hook-install-v1", "native_install_owner_unavailable"]
+    ],
+    "observer_artifact": "publication-observer-artifact-v1",
+    "repair_publication": {
+        "feature": "codex-repair-publication-v1",
+        "operations": [
+            "publication_repair_authorize", "publication_repair_claim_check",
+            "publication_repair_publish", "publication_repair_apply", "publication_commit_repair"
+        ]
+    },
+    "artifact": {
+      "request_schema": "guard-hook-artifact-compose-request.v1",
+      "timeout_seconds": 5,
+      "max_request_bytes": 262144,
+      "result_schema": "guard-hook-artifact-compose-result.v1",
+      "feature": "hook-artifact-compose-v1",
+      "policy_tail": "hook-artifact-compose-policy-tail-v1",
+      "queries": {
+        "package_firewall_entitlement": {
+          "fields": [
+            "bundle_payload",
+            "connect_state",
+            "has_cloud_sync_profile",
+            "now",
+            "oauth_health",
+            "oauth_payload"
+          ],
+          "feature": "hook-artifact-compose-package-firewall-entitlement-v1",
+          "answer": {
+            "allowed": "boolean",
+            "reason": "string",
+            "tier": "string",
+            "upgrade_cta": "string?"
+          }
+        },
+        "config_action": {
+          "fields": [
+            "artifact",
+            "policy_config"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "auto_stop_events": "array"
+          }
+        },
+        "saved_reuse": {
+          "fields": [
+            "current_action",
+            "cursor_native_present",
+            "cursor_validation_reason",
+            "diagnostic_reason",
+            "diagnostic_stored_hash",
+            "integrity_failure",
+            "stored_action",
+            "stored_artifact_hash",
+            "stored_present",
+            "stored_validation_reason"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "approval_reuse": "object",
+            "approval_reuse_source": "string?",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ]
+          }
+        },
+        "trusted_override": {
+          "fields": [
+            "claim_succeeded",
+            "policy_action",
+            "prior_reuse_reason_code",
+            "remembered_rule_rejected",
+            "stored_action",
+            "stored_present",
+            "stored_source",
+            "stored_validation_reason",
+            "token_validation_reason"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "claim_required": "boolean",
+            "evidence": "object?",
+            "reason_code": "string?"
+          }
+        },
+        "claimed_reuse": {
+          "fields": [
+            "claimed_hash",
+            "claimed_package_approval_consumed",
+            "claimed_trusted_request_override",
+            "current_policy_action",
+            "package_reuse_saved_action",
+            "policy_action",
+            "post_claim_refresh_failed",
+            "prior_reuse",
+            "remembered_rule_rejected",
+            "token_validation_reason",
+            "workflow_authorization_claimed",
+            "workflow_capability_required"
+          ],
+          "feature": "hook-artifact-compose-v1",
+          "answer": {
+            "approval_reuse": "object",
+            "approval_reuse_source": "string",
+            "evidence": "object",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "trusted_request_override_applied": "boolean",
+            "trusted_request_override_reason": "string?"
+          }
+        },
+        "policy_lookup_select": {
+          "fields": [
+            "lookups"
+          ],
+          "feature": "hook-artifact-compose-policy-lookup-v1",
+          "answer": {
+            "authority_revision": "integer",
+            "decision": "object?",
+            "ignored_local_integrity": "object?",
+            "trust_status": "object"
+          }
+        },
+        "codex_live_allow_precheck": {
+          "max_request_bytes": 4194304,
+          "fields": [
+            "artifact_hash",
+            "authority_resolved",
+            "fresh_envelope",
+            "hook_event_name",
+            "previous_resolution_action",
+            "previous_status",
+            "request_id",
+            "resolution_action",
+            "row_request_id",
+            "stored_envelope"
+          ],
+          "feature": "hook-artifact-compose-codex-live-allow-v1",
+          "answer": {
+            "review_required": "boolean",
+            "claimed_saved_allow_hash": "string?",
+            "claimed_approval_request_id": "string?"
+          }
+        },
+        "codex_live_allow_settle": {
+          "fields": [
+            "fresh_review"
+          ],
+          "feature": "hook-artifact-compose-codex-live-allow-v1",
+          "answer": {
+            "fresh_allow_authorized": "boolean"
+          }
+        },
+        "package_reuse_settle": {
+          "fields": [
+            "approval_reuse_source",
+            "claim_saved_approval",
+            "current_action",
+            "evaluation_policy_action",
+            "reasons",
+            "stored_artifact_hash",
+            "stored_policy_action"
+          ],
+          "feature": "hook-artifact-compose-package-reuse-v1",
+          "answer": {
+            "approval_reuse": "object?",
+            "approval_reuse_source": "string?",
+            "claim_disposition": "string?",
+            "evidence_appends": "array",
+            "policy_action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "reuse_applied": "boolean",
+            "reuse_evidence": "object?",
+            "revalidate_required": "boolean",
+            "saved_allow_applied": "boolean",
+            "settled_evidence_appends": "array"
+          }
+        },
+        "package_firewall_access": {
+          "fields": [
+            "entitlement",
+            "has_installed_managers",
+            "operation"
+          ],
+          "feature": "hook-artifact-compose-package-firewall-access-v1",
+          "answer": {
+            "action_states": "object",
+            "available_actions": "array",
+            "block": "object",
+            "operation_allowed": "boolean?"
+          }
+        },
+        "signal_composition": {
+          "fields": [
+            "base_action",
+            "signals"
+          ],
+          "feature": "hook-artifact-compose-signal-composition-v1",
+          "answer": {
+            "action": [
+              "allow",
+              "warn",
+              "review",
+              "require-reapproval",
+              "sandbox-required",
+              "block"
+            ],
+            "reason": "string",
+            "downgraded": "boolean",
+            "upgraded": "boolean",
+            "normalization_reason_code": "string?",
+            "original_action": "string?"
+          }
+        }
+      }
+    },
+    "binding": {
+      "schema": "guard-hook-review-binding-request.v1",
+      "feature": "hook-review-binding-v1",
+      "timeout_ms": 250,
+      "marker": ["epoch", "mutation_revision", "phase", "effective_digest", "authority_key_id", "pack_program_digest"],
+      "suffix": ["business_identity_hex", "cli_revision"]
+    },
+    "decision": {
+      "operation": {
+        "operation": "hook_decide",
+        "feature": "hook-decision-v1",
+        "prefix": "native_hook_decision",
+        "request_schema": "guard-hook-decision-request.v1",
+        "result_schema": "guard-hook-decision-result.v1",
+        "request_id_prefix": "hook-decision",
+        "timeout_seconds": 5
+      },
+      "feature": "hook-decision-review-response-v1",
+      "reply": {
+        "kind": "string",
+        "response": "object"
+      },
+      "approval": [
+        "approval_url",
+        "request_id",
+        "approval_center_url"
+      ],
+      "kind": "paused_review",
+      "attempts": [
+        "review",
+        "verdict",
+        "standalone"
+      ],
+      "queue_attempts": [
+        "resident",
+        "standalone"
+      ]
+    },
+    "render": {
+      "feature": "hook-render-v2",
+      "request": "guard-hook-render-request.v1",
+      "result": "guard-hook-render-result.v1",
+      "containment_feature": "native-hook-render-containment-v1",
+      "containment_command": "hook-render-containment",
+      "site_review": [
+        "native_mcp_tool_review",
+        "native_browser_reapproval_required"
+      ],
+      "limits": {
+        "*": 262144,
+        "cli_hook_emit": 4194304,
+        "cursor_shell_route": 4194304,
+        "binding_recording_only": 4194304,
+        "hermes_bridge": 4194304,
+        "muse_bridge": 4194304,
+        "saved_approval": 4194304,
+        "package_review_settle": 4194304,
+        "review_reuse": 4194304,
+        "unavailable_event": 4194304,
+        "unavailable_event_failure_reason": 4194304,
+        "exact_command_block": 6225920
+      },
+      "timeout_ms": 5000,
+      "probe": {
+        "kind": "cursor_shell_route",
+        "op": "answer",
+        "key": "probe_budget_ms",
+        "timeout_ms": 9000
+      },
+      "failure_timeout_ms": 250,
+      "failure_kinds": [
+        "availability_response",
+        "fail_closed_verdict",
+        "fail_closed_review_verdict"
+      ],
+      "outcomes": [
+        "document",
+        "silent",
+        "fallback"
+      ],
+      "policy_status": "structured_outage",
+      "unavailable": [
+        "unavailable_event",
+        "unavailable_event_failure_reason"
+      ],
+      "verdict": [
+        "fail_closed_verdict",
+        "fail_closed_review_verdict"
+      ]
+    },
+    "edge": {
+      "aliases": {
+        "claude": "claude-code",
+        "cline-cli": "cline",
+        "cline-vscode": "cline",
+        "cognition-devin": "devin",
+        "devin-cli": "devin",
+        "grok-build": "grok",
+        "grok-build-cli": "grok",
+        "kimi-cli": "kimi",
+        "kimi-code": "kimi",
+        "muse-code": "muse",
+        "oh-my-pi": "omp",
+        "pi-agent": "pi",
+        "pi-coding-agent": "pi",
+        "qoder-cli": "qoder",
+        "qodercli": "qoder",
+        "xai-grok": "grok",
+        "z-code": "zcode",
+        "zai": "zcode",
+        "zai-zcode": "zcode"
+      },
+      "probe": {"field": "guard_transition_probe", "schema": "hol-guard.transition-hook-probe.v1", "request": "transition-hook-[0-9a-f]{32}"},
+      "default_ms": 750,
+      "max_ms": 9000,
+      "reply": {
+        "required": {
+          "schema": [
+            "guard-hook-edge-result.v2"
+          ],
+          "authority": [
+            "rust"
+          ],
+          "harness": "string",
+          "event_name": [
+            "PreToolUse",
+            "UserPromptSubmit",
+            "PostToolUse"
+          ],
+          "payload_kind": [
+            "inline",
+            "source_file_ref",
+            "encrypted_payload_ref"
+          ],
+          "result": "object",
+          "receipt": "object",
+          "harness_response": "object",
+          "requires_approval": "boolean",
+          "recording_only_response": "boolean",
+          "containment_route": [
+            "none",
+            "sink",
+            "grant"
+          ]
+        },
+        "optional": {
+          "request_id": "string",
+          "local_cli_rule_blocked": "boolean",
+          "containment_rewrite": [
+            "routed",
+            "kept"
+          ],
+          "local_cli_rule": "object",
+          "review_evidence": "object",
+          "receipt_recorded": "boolean",
+          "activity_recorded": "boolean",
+          "post_tool_discovery_recorded": "boolean",
+          "transition_hook_observation": "object",
+          "exact_command_block": "boolean"
+        },
+        "nullable": [
+          "local_cli_rule_blocked",
+          "containment_rewrite",
+          "local_cli_rule",
+          "review_evidence",
+          "transition_hook_observation"
+        ],
+        "stamps": [
+          "post_tool_discovery_recorded",
+          [
+            true
+          ],
+          [
+            "event_name",
+            [
+              "PostToolUse"
+            ],
+            [
+              "containment_rewrite",
+              [
+                "routed",
+                "kept"
+              ],
+              [
+                "containment_route",
+                [
+                  "sink"
+                ],
+                "accept",
+                "reject"
+              ],
+              "accept"
+            ],
+            "reject"
+          ],
+          [
+            "containment_rewrite",
+            [
+              "routed",
+              "kept"
+            ],
+            [
+              "containment_route",
+              [
+                "sink"
+              ],
+              "accept",
+              "reject"
+            ],
+            "accept"
+          ]
+        ],
+        "rules": [
+          {
+            "local_cli_rule": {
+              "blocked": false,
+              "harness_response": "object"
+            },
+            "local_cli_rule_blocked": false
+          },
+          {
+            "local_cli_rule": {
+              "blocked": true,
+              "harness_response": "object"
+            },
+            "local_cli_rule_blocked": true
+          }
+        ],
+        "no_rule": {
+          "local_cli_rule": "null",
+          "local_cli_rule_blocked": "null"
+        },
+        "max_harness": 64
+      },
+      "required": [
+        "hook-envelope-v2",
+        "native-resident-client-v1",
+        "hook-harness-response-v1",
+        "edge-self-check-v1"
+      ],
+      "events": {
+        "PreToolUse": {
+          "requires": [
+            "pre-tool-generic-authority-v1",
+            "git-execution-context-v1"
+          ],
+          "tool": true
+        },
+        "UserPromptSubmit": {
+          "requires": [
+            "pre-tool-generic-authority-v1"
+          ]
+        },
+        "PostToolUse": {
+          "requires": []
+        }
+      },
+      "rules": [
+        "edge-local-cli-rule-v1",
+        "edge-local-cli-rule-stamp-v1"
+      ],
+      "review": [
+        "edge-review-evidence-v1",
+        "edge-review-payload-facts-v1"
+      ],
+      "rule_seconds": 5,
+      "binding": "edge-structured-output-binding-v1",
+      "view": "edge-structured-output-v1",
+      "channels": {
+        "binding": ["structured"],
+        "view": ["unstructured", "configured"],
+        "rules": ["tool", "local"],
+        "review": ["tool", "local", "digest"],
+        "sink": ["tool", "containment"],
+        "handoff": ["tool", "containment", "envelope", "handoff"],
+        "queue": ["tool", "containment", "envelope", "handoff", "queue"]
+      },
+      "frames": [
+        {
+          "schema": "guard-hook-envelope.v2",
+          "snapshot": {"policy_generation": "generation"},
+          "receipt": {"record_receipt": true, "record_activity": true, "record_pre_tool_activity": true},
+          "sink": {"cursor": {"native_sink": true}},
+          "review": {"review_payload_facts": true},
+          "external": [["pi", "omp"], ["pi", "omp"]],
+          "prefix": [[[], []], [[], []]]
+        },
+        {
+          "schema": "guard-hook-edge-client.v1",
+          "snapshot": {},
+          "receipt": {"record_receipt": true},
+          "sink": {},
+          "review": {},
+          "external": [["pi", "omp"], null],
+          "prefix": [[[], []], [["worker_handoff"], ["worker_handoff", "queue_delivery"]]]
+        }
+      ],
+      "optional": {
+        "envelope": "native-hook-edge-envelope-v1",
+        "source": "native-hook-edge-source-route-v1",
+        "request_id": "edge-request-binding-v1",
+        "context": "git-execution-context-v1",
+        "activity": "edge-activity-record-v1",
+        "pre_activity": "edge-pre-tool-activity-record-v1",
+        "handoff": "native-hook-edge-handoff-v1",
+        "queue": "native-hook-queue-delivery-v1"
+      }
+    },
+    "local_cli": {
+      "feature": "local-cli-hook-v1",
+      "request": "guard-local-cli-hook-request.v1",
+      "result": "guard-local-cli-hook-result.v1",
+      "failures": {
+        "changed": "The local CLI grant changed before launch.",
+        "blocked": "This device blocked the local CLI this command launches."
+      },
+      "settlement": {
+        "plain_actions": {
+          "allow": ["allow", "review", "block"],
+          "warn": ["allow", "warn", "review", "block"],
+          "review": ["allow", "review", "block"],
+          "require-reapproval": ["allow", "review", "require-reapproval", "block"],
+          "sandbox-required": ["allow", "review", "sandbox-required", "block"],
+          "block": ["allow", "review", "block"]
+        },
+        "plain_optional": {"connector": "object?"},
+        "plain": {"action": "string", "grant": "null", "route": "null"},
+        "widened": {
+          "action": ["allow-contained-with-grant"],
+          "grant": {
+            "cli_id": "nonempty",
+            "identity_hash": "nonempty",
+            "name": "nonempty",
+            "capabilities": "strings"
+          },
+          "route": {
+            "decision": ["deny"],
+            "minimum_action": ["sandbox-required"],
+            "policy_action": ["sandbox-required"],
+            "reason_code": ["native_workspace_containment_required"],
+            "reason": "nonempty"
+          }
+        },
+        "bindings": {"action": "action", "grant": "contained_grant", "route": "contained_route"}
+      },
+      "reply_feature": "local-cli-hook-grant-reply-v1",
+      "plan_feature": "local-cli-hook-grant-plan-v3",
+      "plan_command": "local-cli-hook-grant-plan",
+      "workspace": {
+        "fields": [
+          "profile_version",
+          "backend",
+          "backend_executable",
+          "workspace",
+          "cwd",
+          "executable",
+          "command",
+          "command_sha256",
+          "allowed_executables",
+          "read_only_roots",
+          "exec_roots",
+          "write_denials",
+          "linked_git",
+          "sandbox_path",
+          "bootstrap_git",
+          "prefix_command",
+          "native_suffix",
+          "denied_capabilities",
+          "grant_identity_hash",
+          "capabilities"
+        ],
+        "backends": {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"},
+        "feature": "workspace-command-binding-v2",
+        "command": "workspace-command-binding"
+      },
+      "contained": "allow-contained-with-grant",
+      "blocked": "block",
+      "state_capabilities": ["state-dir-read", "state-dir-write"],
+      "route": {
+        "decision": "deny",
+        "minimum_action": "sandbox-required",
+        "policy_action": "sandbox-required",
+        "reason_code": "native_workspace_containment_required"
+      }
+    },
+    "direct": {
+      "feature": "hook-direct-v1",
+      "defer": "defer",
+      "answer": "answer",
+      "fallback": {"local_cli_rules": true, "observe_local_cli": true, "containment_sink": true},
+      "compact": {
+        "PreToolUse": {
+          "cursor": ["cursor_route_probe", [true], "compact", ["cursor_source_hook_event", ["beforeShellExecution"], "compact", null]]
+        },
+        "PostToolUse": {"claude-code": ["tool_name", ["askuserquestion"], "compact", null]},
+        "UserPromptSubmit": {}
+      },
+      "timeout_ms": 750,
+      "optional": {
+        "deadline_at_unix_micros": ["hook-direct-deadline-at-v1"],
+        "include_worker_route": ["hook-worker-route-v1"],
+        "include_worker_continuation": ["hook-worker-route-v1", "hook-worker-continuation-v1"],
+        "via_daemon": ["hook-direct-via-daemon-v1"],
+        "lifecycle_only": []
+      }
+    },
+    "restart_feature": "hook-adapter-restart-wait-v1",
+    "restart": ["hook_adapter", "codex_live_input"],
+    "deadline": ["hook_review_pause", "request_context_build"],
+    "variants": {
+      "hook_direct": [
+        {"schema": ["guard-hook-direct-result.v1"], "outcome": ["answer"], "edge": "object"},
+        {"schema": ["guard-hook-direct-result.v1"], "outcome": ["defer"], "reason": "string"},
+        {"schema": ["guard-hook-direct-result.v1"], "outcome": ["defer"], "reason": "string", "worker_route": ["claude_question", "cursor_pretool", "hook_review", "permission_passthrough", "review_without_claim"]}
+      ]
+    },
+    "schemas": {
+      "hook_payload_facts": "guard-hook-payload-facts-result.v1",
+      "hook_connector_facts": "guard-hook-connector-facts-result.v1",
+      "hook_policy_fence_window": "guard-hook-policy-fence-window-result.v1",
+      "hook_policy_admission": "guard-hook-policy-admission-result.v1",
+      "hook_protection_admission": "guard-hook-protection-admission-result.v1",
+      "hook_review_binding": "guard-hook-review-binding-result.v1",
+      "hook_review_pause": "guard-hook-review-pause-result.v1",
+      "hook_review_pause_effect": "guard-hook-review-pause-effect-result.v1"
+    },
+    "keys": {"hook_protection_admission": ["schema", "request_id", "result"]},
+    "statuses": ["ok", "error"],
+    "status_operations": [
+      "local_cli_hook",
+      "hook_evidence_writer",
+      "hook_post_tool_single_evidence",
+      "hook_post_tool_evidence",
+      "hook_post_tool_resume",
+      "hook_decide",
+      "hook_adapter",
+      "codex_live_input",
+      "hook_authority_state",
+      "hook_render",
+      "hook_artifact_compose"
+    ]
+  },
+  "cli_worker": {
+    "retry_seconds": 0.25,
+    "retry_route": [
+      "$uncertain", [false],
+      [
+        "$within_budget", [true],
+        [
+          "outcome", ["defer"],
+          [
+            "reason",
+            [
+              "direct_lane_unbound",
+              "direct_lane_snapshot_unavailable",
+              "direct_lane_ack_missing",
+              "direct_lane_ack_mismatch",
+              "direct_lane_ack_expired"
+            ],
+            "retry", "stop"
+          ],
+          "stop"
+        ],
+        "stop"
+      ],
+      "stop"
+    ],
+    "failure_render": "cli_worker_failure",
+    "legacy_route": ["$current", [true], ["$restricted", [false], 0, 1], 1],
+    "legacy": {
+      "PostToolUse": {
+        "pi": [
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "omp": [
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "decision": "allow",
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "pi-agent": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "pi-coding-agent": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ],
+        "oh-my-pi": [
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception"
+          },
+          {
+            "continue": true,
+            "hookSpecificOutput": {
+              "hookEventName": "PostToolUse"
+            },
+            "policy_action": "allow",
+            "reason_code": "native_hook_worker_exception",
+            "structured_content_mediation": {
+              "action": "withhold",
+              "reason_code": "structured_native_edge_unavailable",
+              "schema": "guard-structured-content-mediation.v1"
+            }
+          }
+        ]
+      }
+    },
+    "reason": "HOL Guard could not complete the native hook decision safely.",
+    "exception": "native_hook_worker_exception",
+    "unavailable": "native_hook_worker_unavailable",
+    "delivery_seconds": 1.0,
+    "emit": {
+      "feature": "native-hook-cli-emit-standalone-v1",
+      "command": "hook-cli-emit",
+      "marker_features": ["native-hook-cli-emit-delivery-failed-v1"],
+      "output_limit": 2097152,
+      "timeout_ms": 250,
+      "modes": [
+        [
+          [
+            {"params": {}, "marker": false, "upgrade": false},
+            {"params": {}, "marker": false, "upgrade": false}
+          ],
+          [
+            {"params": {"document": true}, "marker": false, "upgrade": false},
+            {"params": {"document": true, "deliver_failure": true}, "marker": true, "upgrade": true}
+          ]
+        ],
+        [
+          [
+            {"params": {"bridge": true}, "marker": false, "upgrade": false},
+            {"params": {"bridge": true}, "marker": false, "upgrade": false}
+          ],
+          [
+            {"params": {"bridge": true, "document": true}, "marker": false, "upgrade": false},
+            {"params": {"bridge": true, "document": true, "deliver_failure": true}, "marker": false, "upgrade": true}
+          ]
+        ]
+      ]
+    }
+  },
+  "contained_authority": {
+    "runner_rechecks": {
+      "inline_eval": {"argv": "route", "scope": "caller", "receipt": "carry"},
+      "node_tool": {"argv": "planned", "scope": "caller", "receipt": "anchor"},
+      "node_test": {"argv": "route", "scope": "caller", "receipt": "live"},
+      "vitest": {"argv": "planned", "scope": "capabilities", "receipt": "live"},
+      "git": null,
+      "pytest": null
+    },
+    "capability_contexts": {
+      "inline_eval": {
+        "node-eval-readonly-v1": ["workspace", "cwd"],
+        "python-eval-readonly-v1": ["workspace", "cwd"]
+      },
+      "node_tool": {
+        "node-build-output-v1": ["workspace", "cwd", "plan"],
+        "node-tool-readonly-v1": ["workspace", "cwd"]
+      },
+      "vitest": {"": ["workspace", "cwd", "plan"]},
+      "node_test": {"": ["workspace", "cwd"]}
+    },
+    "receipt_only": "guard_containment_receipt_only",
+    "sink_timeout_ms": 8000,
+    "lane_wait": {"nt": {"marker": "daemon-state.json", "wait_ms": 6000}},
+    "schedule": {
+      "within_ms": 6750,
+      "delays_ms": [750, 750],
+      "retry": ["$within", [true], ["reason_code", [
+        "native_hook_render_unavailable", "native_hook_worker_exception",
+        "native_hook_worker_unavailable", "native_pre_tool_unavailable"
+      ], true, false], false]
+    },
+    "answer_ms": 2500,
+    "unavailable": {
+      "native_hook_render_unavailable": "Guard's native policy runtime did not answer (native_hook_render_unavailable), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`.",
+      "native_hook_worker_exception": "Guard's native policy runtime did not answer (native_hook_worker_exception), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`.",
+      "native_hook_worker_unavailable": "Guard's native policy runtime did not answer (native_hook_worker_unavailable), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`.",
+      "native_pre_tool_unavailable": "Guard's native policy runtime did not answer (native_pre_tool_unavailable), so this command was not run. Try it again; if it keeps failing, run `hol-guard repair`."
+    },
+    "failure": "contained_run_authorization_failed",
+    "refusal": "Guard could not authorize this contained run.",
+    "verification": "Guard could not verify the contained execution receipt. Retry the command or run `hol-guard repair`.",
+    "projection": {
+      "fields": ["decision", "policy_action", "reason_code", "required_execution_profile", "observe_mode"],
+      "extra": {
+        "check": [["object_marker", ["approval_resume"], "approval_resume"]],
+        "route": [["copy", ["command_binding_digest"], "command_binding_digest"]],
+        "evidence": [
+          ["copy", ["command_binding_digest"], "command_binding_digest"],
+          ["digest", ["reason"], "reason_sha256"]
+        ],
+        "verdict": [["copy", ["hookSpecificOutput", "permissionDecision"], "permission_decision"]]
+      },
+      "verdict_roles": {"check": ["capability"], "route": [], "evidence": ["host", "windows_reader"]}
+    },
+    "outcome": ["accept", "reject", "retry_wrapped"],
+    "transitions": {
+        "initial": {"accept": "finish", "retry_wrapped": "original"},
+        "live": {"accept": "finish"},
+        "carry": {"accept": "finish"},
+        "anchor": {"accept": "finish", "retry_wrapped": "anchor"},
+        "anchor_required": {"accept": "anchor", "retry_wrapped": "anchor"},
+        "issued": {
+            "initial": {"accept": "finish"},
+            "live": {"accept": "finish"},
+            "carry": {"accept": "finish"},
+            "anchor": {"accept": "finish"},
+            "anchor_required": {"accept": "anchor"}
+        }
+    },
+    "route": ["workspace", "contained", "plain", "other"],
+    "evidence": {
+      "chain": ["reject", "sandbox", "boxed", "worktree", "publish"],
+      "recheck": ["reject", "changed", "same"],
+      "host": ["reject", "allow"],
+      "windows_reader": ["reject", "allow"]
+    }
+  },
+  "contained_program": {
+    "order": ["package_test", "inline_eval", "node_tool", "git", "vitest", "node_test"],
+    "resolved": ["inline_eval", "node_tool", "git", "vitest", "node_test"],
+    "fallback": "pytest"
+  },
+  "launcher": {
+    "trace": {
+        "variable": "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE", "line_limit": 512,
+        "starting": "starting", "started": "started",
+        "job": ["$windows", [true], ["$kill", [true],
+            ["$breakaway", [true], "detached", "held"], "detached"], "detached"],
+        "settled": ["$exited", [true], ["$eof", [true],
+            ["$starting", [true], ["$job", [true], ["$named", [true], "yes", "no"], "no"],
+                ["$announces", [true], "yes", "no"]], "no"], "no"],
+        "group": ["$exited", [true], ["$job", [true], "no", ["$named", [true], "yes", "no"]], "no"],
+        "session": ["$exited", [true], ["$eof", [true], ["$leader", [true], "yes", "no"], "no"], "no"],
+        "track": ["$named", [true], "trace", ["$process", [true],
+            ["$survivors", [true], "pids", "trace"], "pids"]]
+    },
+    "argv": ["hook-launch", "--stdin"],
+    "output_limit": 1000000,
+    "short_op_ms": 10000,
+    "answer_grace_ms": 5000,
+    "poll_ms": 20
+  },
+  "job_lease": {
+    "argv": ["hook-launch", "--stdin"],
+    "startup_ms": 10000,
+    "request": {"op": "hold_job"},
+    "pid": "process_id",
+    "option": "allow_breakaway",
+    "ready": "{\"held\":true}\n"
+  },
+  "quarantine": {
+    "probe_ms": 1000,
+    "pid_max": 4294967295,
+    "refusal": {
+      "children": ["daemon-workers", "library-serve"],
+      "after_ms": 90000, "exit": 75,
+      "route": ["$supervised", [true], ["$elapsed", [true], "replace", "hold"], "hold"],
+      "reason": "helper_launches_stuck", "detail": "cause=lost_helper action=process_replaced"
+    },
+    "actions": [
+      [["unknown", "unknown"], ["settled", "unknown"]],
+      [["unknown", "track"], ["settled", "unknown"]]
+    ],
+    "probe": ["$empty", [true], "clear",
+      ["$unknown", [true], "hold",
+        ["$windows", [true], "hold",
+          ["$launcher", [true], "check_survivors",
+            ["$attempted", [true], "hold", "cached_launcher"]
+          ]
+        ]
+      ]
+    ]
+  },
+  "workspace_steps": {
+    "failure": {
+      "max_streak": 1000000,
+      "max_error_chars": 128,
+      "invalid": {"refusal": null, "observation": "native_workspace_publication_error"}
+    },
+    "driver": {
+      "feature": "native-hook-workspace-convergence-driver-v3",
+      "command": ["hook-workspace-convergence", "--stdio"],
+      "max_frame": 32768, "reply_limit": 32768, "helper_probe_ms": 50,
+      "result": "outcome", "ack": "acknowledged",
+      "start": ["remaining_ms", "binding_required"],
+      "begin": {"action": "begin"}, "confirm": {"action": "confirm"},
+      "fields": ["workspace_preparation", "workspace_convergence", "workspace_registration"],
+      "facts": ["workspace_preparation", "direct_lane_proof"],
+      "terminal": ["acknowledged", "refused", "ready", "unavailable"],
+      "binding": {
+        "probe_ms": 150, "backoff": false, "initial": [false, true],
+        "result": {"acknowledged":"acknowledged","refused":"refused","ready":"recover","unavailable":"recover"}
+      },
+      "observe": {
+        "probe_ms": 50, "backoff": true, "initial": [false, false],
+        "result": {"acknowledged":"refused","refused":"refused","ready":"ready","unavailable":"refused"}
+      },
+      "recovered": ["refused", "acknowledged"]
+    },
+    "protocol": {
+      "proof": ["readiness_proof_version", [1], "include", null],
+      "failure": {
+        "fail_safe": {
+          "reason": "HOL Guard could not prepare the native policy safely. This is usually temporary. Retry this action.",
+          "reason_code": "native_policy_not_ready"
+        }
+      },
+      "unprepared": {"prepared": false},
+      "prepared": {"prepared": true},
+      "live": {
+        "budget_ms": 1450,
+        "probe": {"prepared_protocol": 1, "projected_hook_payload": true},
+        "steps": [["skip", "skip"], ["review", "settle"]],
+        "reply": [{"status": 409, "no_store": false}, {"status": 200, "no_store": false}],
+        "projection": ["$edge", [true], ["$review", [true], ["$payload", [true],
+          ["event_name", ["PreToolUse"], ["worker_route", ["hook_review"], "review", null], null],
+          null], null], null]
+      },
+      "prepare": {
+        "route": ["workspace_preparation_version", [2], "step", "prepare"],
+        "caller_deadline": true,
+        "late_ready": true,
+        "empty": {"workspace_convergence": null},
+        "refusal": {"action": "refuse"}
+      },
+      "ready": {
+        "route": ["workspace_preparation_version", [2], "step", ["workspace_preparation_version", [1], "observe", "binding"]],
+        "caller_deadline": false, "late_ready": false, "empty": {}
+      }
+    },
+    "max_wait_ms": 25000,
+    "actions": {
+      "begin": {
+        "fields": ["action"],
+        "legacy": ["register_with_probe", "start", "coverage", "nudge"],
+        "registered": ["register_with_probe", "capture", "start", "coverage", "nudge"]
+      },
+      "wait": {
+        "fields": ["action", "wait_ms"],
+        "legacy": ["register", "start", "coverage", "wait_uncovered_overlay"],
+        "registered": ["verify", "start", "coverage", "wait_uncovered_overlay"]
+      },
+      "retry": {
+        "fields": ["action", "wait_ms"],
+        "legacy": ["register", "start", "coverage", "nudge", "wait_uncovered_overlay"],
+        "registered": ["verify", "start", "coverage", "nudge", "wait_uncovered_overlay"]
+      }
+    }
+  },
+  "pre_tool": {
+    "outages": {
+      "invalid": {"reason_code": "native_hook_edge_invalid_response"},
+      "exact": {"reason": "HOL Guard could not identify this command safely."},
+      "outage": {"reason_code": "native_containment_rewrite_unavailable"}
+    },
+    "completion": {
+      "feature": "native-hook-completion-fields-v1", "command": "hook-edge-handoff",
+      "queued_review": {
+        "timeout_ms": 1000,
+        "source":"connector_setup", "input":"setup_reason", "stamp":"verdict_fields",
+        "output":"reason", "type":"string"
+      },
+      "transition": {
+        "timeout_ms": 4000,
+        "source":"transition_hook_observation", "input":"observation", "wrapper":"transition",
+        "output":"guard_transition_observation", "type":"object"
+      }
+    },
+    "exact": {
+      "terminal": [[[["native_payload_facts_unavailable","native_payload_facts_unavailable"],["native_payload_facts_unavailable","native_payload_facts_unavailable"]],[["continue","block"],["continue","block"]]],[[["native_payload_facts_unavailable","native_payload_facts_unavailable"],["native_payload_facts_unavailable","native_payload_facts_unavailable"]],[["native_command_facts_unavailable","native_command_facts_unavailable"],["continue","block"]]]],
+      "required": [[false,true],[true,true]],
+      "completed": ["block","continue"],
+      "missing": "native_payload_facts_unavailable",
+      "fields": {"facts_available":"boolean","command_available":"boolean","needs_lookup":false,"value":"object?"},
+      "lookup": {"facts_available":true,"command_available":true,"needs_lookup":true},
+      "optional": {"value":"null","completion":["lookup"]},
+      "accept": [[true,false],[true,true]],
+      "command": [[false,false],[true,false]],
+      "request": {"check":"command"},
+      "kind": "exact_command_block"
+    },
+    "legacy": ["local_cli_rule_blocked", [true],
+      "custom_block",
+      ["recording_only_response", [true],
+        "rendered",
+        ["requires_approval", [true],
+          "approval",
+          ["$recording", [true],
+            ["$workspace", [true],
+              ["containment_route", ["sink"],
+                ["containment_rewrite", ["routed","kept"],
+                  "rendered",
+                  "outage"
+                ],
+                "rendered"
+              ],
+              "rendered"
+            ],
+            ["exact_command_block", [false],
+              ["$workspace", [true],
+                ["containment_route", ["sink"],
+                  ["containment_rewrite", ["routed","kept"],
+                    "rendered",
+                    "outage"
+                  ],
+                  "rendered"
+                ],
+                "rendered"
+              ],
+              ["$workspace", [true],
+                ["containment_route", ["sink"],
+                  ["containment_rewrite", ["routed","kept"],
+                    "exact",
+                    "exact_then_outage"
+                  ],
+                  "exact"
+                ],
+                "exact"
+              ]
+            ]
+          ]
+        ]
+      ]
+    ],
+    "expired": ["$recording", [true], ["recording_only_response", [true], ["local_cli_rule_blocked", [true], "", "rendered"], ""], ""],
+    "queue": {
+      "input": {
+        "fixed": {"request_id": null, "queue_group_id": null},
+        "copy": ["result", "native_receipt", "approval_center_url", "guard_home", "review_binding", "exact_token", "once_only_reason", "bound_bash"],
+        "requires": {"package_approval": ["exact_token", "once_only_reason", [[false, false], [true, false]]]}
+      },
+      "live_wait_fields": [["process", "guard_codex_browser_wait_process"], ["timeout_seconds", "guard_codex_browser_wait_timeout_seconds"]],
+      "channels": {"claude-code": "notice", "codex": "live_wait"},
+      "default": "ordinary",
+      "notice_reserve_ms": 1000,
+      "max_notice_reserve_ms": 60000
+    },
+    "settlement": {
+      "custom_block": {"source": "rule", "recorded": true},
+      "approval": {"source": "callback", "reviewed": true},
+      "exact": {"source": "callback"},
+      "rendered": {"source": "edge", "recorded": true},
+      "outage": {"failure": "outage"},
+      "failed": {"failure": "exact"},
+      "invalid": {"failure": "invalid"}
+    },
+    "response_paths": {
+      "rule": ["edge", "local_cli_rule", "harness_response"],
+      "edge": ["edge", "harness_response"],
+      "callback": ["callback"]
+    },
     "routes": {
       "custom_block": ["custom_block"],
       "approval": ["approval"],
@@ -12,16 +1648,110 @@
       "exact_then_outage": ["exact", "outage"],
       "outage": ["outage"],
       "rendered": ["rendered"]
+    },
+    "handoffs": {
+      "approval": {
+        "call": "approval",
+        "delivery": [
+          [
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}},
+            {"path":["callback"],"recorded":[false,false],"reviewed":true}
+          ],
+          [
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ]
+        ],
+        "finish": [["invalid","approval"]]
+      },
+      "custom_block": {
+        "delivery": [
+          [
+            {"path":["edge","local_cli_rule","harness_response"],"recorded":[false,true],"reviewed":false},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ],
+          [
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ]
+        ],
+        "finish": [["custom_block"]]
+      },
+      "exact": {
+        "call": "exact",
+        "delivery": [
+          [
+            {"path":["edge","harness_response"],"recorded":[false,true],"reviewed":false},
+            {"path":["callback"],"recorded":[false,false],"reviewed":false}
+          ],
+          [
+            {"outage":{"reason":"HOL Guard could not identify this command safely."}},
+            {"outage":{"reason":"HOL Guard could not identify this command safely."}}
+          ]
+        ],
+        "finish": [["rendered","exact"],["failed","failed"]]
+      },
+      "exact_then_outage": {
+        "call": "exact",
+        "delivery": [
+          [
+            {"outage":{"reason_code":"native_containment_rewrite_unavailable"}},
+            {"path":["callback"],"recorded":[false,false],"reviewed":false}
+          ],
+          [
+            {"outage":{"reason":"HOL Guard could not identify this command safely."}},
+            {"outage":{"reason":"HOL Guard could not identify this command safely."}}
+          ]
+        ],
+        "finish": [["outage","exact"],["failed","failed"]]
+      },
+      "outage": {
+        "delivery": [
+          [
+            {"outage":{"reason_code":"native_containment_rewrite_unavailable"}},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ],
+          [
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ]
+        ],
+        "finish": [["outage"]]
+      },
+      "rendered": {
+        "delivery": [
+          [
+            {"path":["edge","harness_response"],"recorded":[false,true],"reviewed":false},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ],
+          [
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}},
+            {"outage":{"reason_code":"native_hook_edge_invalid_response"}}
+          ]
+        ],
+        "finish": [["rendered"]]
+      }
     }
   },
   "schema": "hol-guard.hook-offline-availability.v1",
   "event_fields": ["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"],
+  "worker_route_feature": "hook-worker-route-v1",
+  "worker_failure": {
+    "route": ["accept_worker_failure", [true], "marker", "legacy"],
+    "marker": {"worker_failed": true},
+    "legacy": {
+      "fail_safe": {
+        "reason": "HOL Guard could not complete local hook review safely.",
+        "reason_code": "daemon_worker_exception"
+      }
+    }
+  },
   "worker_routes": {
-    "hook_review": {"call": "review", "claim": true},
-    "review_without_claim": {"call": "review", "claim": false, "continuation": true},
-    "cursor_pretool": {"call": "cursor", "claim": true},
-    "permission_passthrough": {"call": "permission", "next": "hook_review"},
-    "claude_question": {"call": "question", "next": "review_without_claim", "after_loss": "review_without_claim"}
+    "hook_review": {"calls": ["review", "review"], "claim": true},
+    "review_without_claim": {"calls": ["review", "review"], "claim": false, "continuation": true},
+    "cursor_pretool": {"calls": ["cursor", "cursor"], "claim": true},
+    "permission_passthrough": {"calls": ["permission", "permission"], "claim": true},
+    "claude_question": {"calls": ["question", "review"], "claim": false}
   },
   "worker_aliases": {
     "pretool": "PreToolUse",
@@ -72,10 +1802,691 @@
     "PostToolUse",
     "PostToolUseFailure"
   ],
-  "outage_activity": {
-    "*": [false, false, true, false, false, false],
-    "PostToolUse": [true, false, true, false, false, false],
-    "PostToolUseFailure": [true, false, true, false, false, false]
+  "outage_delivery": {
+    "activity": {
+      "*": ["$uncertain", [true], "skip", ["$submitted", [true], "skip", ["activity_recorded", [true], "skip", ["post_tool_activity_pending", [true], "record", "skip"]]]],
+      "PostToolUse": ["$uncertain", [true], "skip", ["$submitted", [true], "skip", ["activity_recorded", [true], "skip", ["post_tool_activity_pending", [false], "skip", "record"]]]],
+      "PostToolUseFailure": ["$uncertain", [true], "skip", ["$submitted", [true], "skip", ["activity_recorded", [true], "skip", ["post_tool_activity_pending", [false], "skip", "record"]]]]
+    },
+    "watch": ["event_name", ["PreToolUse"], ["$requested", [true], ["watch_continue", [true], "keep", "continue"], "keep"], "keep"],
+    "structured": {
+      "projection": "structured_outage",
+      "delivery": "structured_outage_response",
+      "offline": {
+        "PostToolUse": {"pi": "withhold", "omp": "withhold", "pi-agent": "withhold", "pi-coding-agent": "withhold", "oh-my-pi": "withhold"}
+      },
+      "default": "unchanged",
+      "documents": {
+        "unchanged": {},
+        "withhold": {
+          "structured_content_mediation": {
+            "schema": "guard-structured-content-mediation.v1",
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable"
+          }
+        }
+      },
+      "overlay": ["$nonempty", [true], "withhold", ["$empty_object", [true], ["status", ["absent"], "offline", ["$expired", [true], "offline", "unchanged"]], "offline"]],
+      "route": ["$probe", [true], ["$original", [true], ["$current", [true], ["$complete", [true], ["$bound", [true], "deliver", "offline"], "overlay"], "overlay"], "overlay"], "base"]
+    },
+    "pre_activity": ["PreToolUse"]
+  },
+  "frozen_envelopes": {
+    "lifecycle": {
+      "*": {
+        "body": {
+          "continue": true,
+          "hookSpecificOutput": {"hookEventName":"$event_name"},
+          "policy_action": "allow",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["event_name",["hookSpecificOutput","hookEventName"]],["reason_code",["reason_code"]]]
+      },
+      "grok": {"body":{},"slots":[]},
+      "hermes": {
+        "body": {"decision":"allow","policy_action":"allow","reason_code":"$reason_code"},
+        "slots": [["reason_code",["reason_code"]]]
+      },
+      "omp": {
+        "body": {"decision":"allow","policy_action":"allow","reason_code":"$reason_code"},
+        "slots": [["reason_code",["reason_code"]]]
+      },
+      "openclaw": {
+        "body": {"decision":"allow","policy_action":"allow","reason_code":"$reason_code"},
+        "slots": [["reason_code",["reason_code"]]]
+      },
+      "pi": {
+        "body": {"decision":"allow","policy_action":"allow","reason_code":"$reason_code"},
+        "slots": [["reason_code",["reason_code"]]]
+      }
+    },
+    "package_block": {
+      "*": {
+        "body": {
+          "hookSpecificOutput": {"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"$reason"},
+          "policy_action": "block",
+          "prompted": false,
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["hookSpecificOutput","permissionDecisionReason"]],["reason_code",["reason_code"]]]
+      },
+      "grok": {
+        "body": {
+          "decision": "deny",
+          "hookSpecificOutput": {"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"$reason"},
+          "policy_action": "block",
+          "prompted": false,
+          "reason": "$reason",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["hookSpecificOutput","permissionDecisionReason"]],["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "omp": {
+        "body": {
+          "decision": "deny",
+          "model_output_action": "block",
+          "notice": "warning",
+          "policy_action": "block",
+          "prompted": false,
+          "reason": "$reason",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "openclaw": {
+        "body": {
+          "decision": "deny",
+          "hookSpecificOutput": {"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"$reason"},
+          "policy_action": "block",
+          "prompted": false,
+          "reason": "$reason",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["hookSpecificOutput","permissionDecisionReason"]],["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "pi": {
+        "body": {
+          "decision": "deny",
+          "model_output_action": "block",
+          "notice": "warning",
+          "policy_action": "block",
+          "prompted": false,
+          "reason": "$reason",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      }
+    },
+    "permission": {
+      "*": {
+        "body": {
+          "hookSpecificOutput": {"decision":{"behavior":"deny","message":"$reason"},"hookEventName":"PermissionRequest"},
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["hookSpecificOutput","decision","message"]],["reason_code",["reason_code"]]]
+      },
+      "copilot": {
+        "body": {"behavior":"deny","interrupt":false,"message":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["message"]],["reason_code",["reason_code"]]]
+      },
+      "grok": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "hermes": {
+        "body": {"decision":"block","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "omp": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "openclaw": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "pi": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      }
+    },
+    "pre_tool": {
+      "*": {
+        "body": {
+          "hookSpecificOutput": {"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"$reason"},
+          "policy_action": "block",
+          "reason_code": "$reason_code"
+        },
+        "slots": [["reason",["hookSpecificOutput","permissionDecisionReason"]],["reason_code",["reason_code"]]]
+      },
+      "grok": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "hermes": {
+        "body": {"decision":"block","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "omp": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "openclaw": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      },
+      "pi": {
+        "body": {"decision":"deny","policy_action":"block","reason":"$reason","reason_code":"$reason_code"},
+        "slots": [["reason",["reason"]],["reason_code",["reason_code"]]]
+      }
+    },
+    "prompt": {
+      "*": {
+        "body": {
+          "decision": "block",
+          "hookSpecificOutput": {"hookEventName":"UserPromptSubmit"},
+          "policy_action": "block",
+          "reason": "$reason",
+          "reason_code": "native_prompt_unavailable",
+          "systemMessage": "$reason"
+        },
+        "slots": [["reason",["reason"]],["reason",["systemMessage"]]]
+      },
+      "copilot": {
+        "body": {
+          "behavior": "deny",
+          "interrupt": false,
+          "message": "$reason",
+          "policy_action": "block",
+          "reason_code": "native_prompt_unavailable"
+        },
+        "slots": [["reason",["message"]]]
+      },
+      "qoder": {
+        "body": {
+          "decision": "deny",
+          "hookSpecificOutput": {"hookEventName":"UserPromptSubmit"},
+          "policy_action": "block",
+          "reason": "$reason",
+          "reason_code": "native_prompt_unavailable",
+          "systemMessage": "$reason"
+        },
+        "slots": [["reason",["reason"]],["reason",["systemMessage"]]]
+      }
+    },
+    "unmanaged": {
+      "*": {"body":{"continue":true,"reason_code":"harness_not_managed"},"slots":[]},
+      "grok": {"body":{},"slots":[]},
+      "hermes": {"body":{"decision":"allow","reason_code":"harness_not_managed"},"slots":[]},
+      "omp": {"body":{"decision":"allow","reason_code":"harness_not_managed"},"slots":[]},
+      "openclaw": {"body":{"decision":"allow","reason_code":"harness_not_managed"},"slots":[]},
+      "pi": {"body":{"decision":"allow","reason_code":"harness_not_managed"},"slots":[]}
+    }
+  },
+  "worker_fallback": {
+    "events": {
+      "PermissionRequest": {
+        "claude-code": {
+          "document": {"body":{"guard_permission_passthrough":true,"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}
+        },
+        "codex": {"document":{"body":{"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}},
+        "copilot": {"document":{"body":{"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}},
+        "devin": {"document":{"body":{"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}},
+        "muse": {"document":{"body":{"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}},
+        "zcode": {"document":{"body":{"hookSpecificOutput":{"hookEventName":"PermissionRequest"}},"slots":[]}}
+      },
+      "PostToolUse": {
+        "*": {
+          "document": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "grok": {"document":{"body":{},"slots":[]}},
+        "hermes": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_post_tool_unavailable"},"slots":[]}
+        },
+        "oh-my-pi": {
+          "document": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable"
+            },
+            "slots": []
+          },
+          "expired": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable",
+              "structured_content_mediation": {
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+                "schema": "guard-structured-content-mediation.v1"
+              }
+            },
+            "slots": []
+          }
+        },
+        "omp": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_post_tool_unavailable"},"slots":[]},
+          "expired": {
+            "body": {
+              "decision": "allow",
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable",
+              "structured_content_mediation": {
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+                "schema": "guard-structured-content-mediation.v1"
+              }
+            },
+            "slots": []
+          }
+        },
+        "openclaw": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_post_tool_unavailable"},"slots":[]}
+        },
+        "pi": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_post_tool_unavailable"},"slots":[]},
+          "expired": {
+            "body": {
+              "decision": "allow",
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable",
+              "structured_content_mediation": {
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+                "schema": "guard-structured-content-mediation.v1"
+              }
+            },
+            "slots": []
+          }
+        },
+        "pi-agent": {
+          "document": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable"
+            },
+            "slots": []
+          },
+          "expired": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable",
+              "structured_content_mediation": {
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+                "schema": "guard-structured-content-mediation.v1"
+              }
+            },
+            "slots": []
+          }
+        },
+        "pi-coding-agent": {
+          "document": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable"
+            },
+            "slots": []
+          },
+          "expired": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+              "policy_action": "allow",
+              "reason_code": "native_post_tool_unavailable",
+              "structured_content_mediation": {
+                "action": "withhold",
+                "reason_code": "structured_native_edge_unavailable",
+                "schema": "guard-structured-content-mediation.v1"
+              }
+            },
+            "slots": []
+          }
+        }
+      },
+      "PreToolUse": {
+        "*": {
+          "document": {
+            "body": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "HOL Guard could not check this action right now. Retry the same action once."
+              },
+              "policy_action": "block",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "grok": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "hermes": {
+          "document": {
+            "body": {
+              "decision": "block",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "omp": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "openclaw": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "pi": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_pre_tool_unavailable"
+            },
+            "slots": []
+          }
+        }
+      },
+      "copilotPermissionRequest": {"copilot":{"document":{"body":{"hookSpecificOutput":{"hookEventName":"copilotPermissionRequest"}},"slots":[]}}}
+    },
+    "families": {
+      "lifecycle": {
+        "*": {
+          "document": {
+            "body": {
+              "continue": true,
+              "hookSpecificOutput": {"hookEventName":"$event_name"},
+              "policy_action": "allow",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": [["event_name",["hookSpecificOutput","hookEventName"]]]
+          }
+        },
+        "grok": {"document":{"body":{},"slots":[]}},
+        "hermes": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_hook_event_unavailable"},"slots":[]}
+        },
+        "omp": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_hook_event_unavailable"},"slots":[]}
+        },
+        "openclaw": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_hook_event_unavailable"},"slots":[]}
+        },
+        "pi": {
+          "document": {"body":{"decision":"allow","policy_action":"allow","reason_code":"native_hook_event_unavailable"},"slots":[]}
+        }
+      },
+      "permission": {
+        "*": {
+          "document": {
+            "body": {
+              "hookSpecificOutput": {
+                "decision": {"behavior":"deny","message":"HOL Guard could not check this action right now. Retry the same action once."},
+                "hookEventName": "PermissionRequest"
+              },
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "copilot": {
+          "document": {
+            "body": {
+              "behavior": "deny",
+              "interrupt": false,
+              "message": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "grok": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "hermes": {
+          "document": {
+            "body": {
+              "decision": "block",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "omp": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "openclaw": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "pi": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        }
+      },
+      "pre_tool": {
+        "*": {
+          "document": {
+            "body": {
+              "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "HOL Guard could not check this action right now. Retry the same action once."
+              },
+              "policy_action": "block",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "grok": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "hermes": {
+          "document": {
+            "body": {
+              "decision": "block",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "omp": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "openclaw": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "pi": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this action right now. Retry the same action once.",
+              "reason_code": "native_hook_event_unavailable"
+            },
+            "slots": []
+          }
+        }
+      },
+      "prompt": {
+        "*": {
+          "document": {
+            "body": {
+              "decision": "block",
+              "hookSpecificOutput": {"hookEventName":"UserPromptSubmit"},
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>.",
+              "reason_code": "native_prompt_unavailable",
+              "systemMessage": "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>."
+            },
+            "slots": []
+          }
+        },
+        "copilot": {
+          "document": {
+            "body": {
+              "behavior": "deny",
+              "interrupt": false,
+              "message": "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>.",
+              "policy_action": "block",
+              "reason_code": "native_prompt_unavailable"
+            },
+            "slots": []
+          }
+        },
+        "qoder": {
+          "document": {
+            "body": {
+              "decision": "deny",
+              "hookSpecificOutput": {"hookEventName":"UserPromptSubmit"},
+              "policy_action": "block",
+              "reason": "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>.",
+              "reason_code": "native_prompt_unavailable",
+              "systemMessage": "HOL Guard could not check this prompt, so it was blocked. If HOL Guard is not running or not responding, open HOL Guard and choose Troubleshoot Guard, then Restart Guard, or run hol-guard daemon recovery restart, then send the prompt again. For a custom Guard home, run hol-guard daemon recovery restart --guard-home <path>."
+            },
+            "slots": []
+          }
+        }
+      }
+    }
+  },
+  "outage_protocol": {
+    "reply": ["$matches", [true], ["$response", [true], "accept", "retry"], ["$identified", [true], "stop", ["$response", [true], "stop", "retry"]]],
+    "watch_fields": [{}, {"PreToolUse": {"watch_continue": true}}],
+    "event_overrides": {"copilotPermissionRequest": "PermissionRequest"},
+    "activity_owned": [[false, true], [true, true]],
+    "renderers": ["resident", "standalone"],
+    "request": {
+      "text": ["reason_code", "reason", "prompt_reason", "failure_code"],
+      "payload": [["event", "eventName", "hook_event_name", "hookEventName", "hook_name", "hookName"], null]
+    },
+    "command": "hook-unavailable-event",
+    "standalone_ms": 250,
+    "verdict_feature": "native-hook-unavailable-verdict-v1",
+    "delivery_feature": "native-hook-availability-delivery-v1",
+    "response_feature": "native-hook-availability-response-v1",
+    "facts_feature": "native-hook-availability-v1",
+    "facts_command": "hook-availability",
+    "tool_name_chars": 4096,
+    "limit": 65536,
+    "seconds": 1,
+    "attempts": [
+      [["native-hook-unavailable-event-v1", {}]],
+      [
+        ["native-hook-unavailable-structured-outage-v1", {"include_structured_outage": true}],
+        ["native-hook-unavailable-event-v1", {}]
+      ]
+    ],
+    "failure_feature": "hook-unavailable-failure-reason-v1",
+    "probe_ms": 50,
+    "failures": {
+      "native_resident_restart_circuit_open": "HOL Guard's native runtime is not running and could not be restarted. Run `hol-guard repair` in a terminal, then retry."
+    }
   },
   "reason": "HOL Guard could not check this action right now. Retry the same action once.",
   "codes": {
@@ -163,69 +2574,171 @@
   },
   "structured": {
     "PostToolUse": {
-      "pi": {
-        "decision": "allow",
-        "policy_action": "allow",
-        "reason_code": "$reason_code",
-        "structured_content_mediation": {
-          "action": "withhold",
-          "reason_code": "structured_native_edge_unavailable",
-          "schema": "guard-structured-content-mediation.v1"
-        }
+      "oh-my-pi": {
+        "body": {
+          "continue": true,
+          "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "slots": [["reason_code",["reason_code"]]]
       },
       "omp": {
-        "decision": "allow",
-        "policy_action": "allow",
-        "reason_code": "$reason_code",
-        "structured_content_mediation": {
-          "action": "withhold",
-          "reason_code": "structured_native_edge_unavailable",
-          "schema": "guard-structured-content-mediation.v1"
-        }
+        "body": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "slots": [["reason_code",["reason_code"]]]
+      },
+      "pi": {
+        "body": {
+          "decision": "allow",
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
+        },
+        "slots": [["reason_code",["reason_code"]]]
       },
       "pi-agent": {
-        "continue": true,
-        "hookSpecificOutput": {
-          "hookEventName": "PostToolUse"
+        "body": {
+          "continue": true,
+          "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
         },
-        "policy_action": "allow",
-        "reason_code": "$reason_code",
-        "structured_content_mediation": {
-          "action": "withhold",
-          "reason_code": "structured_native_edge_unavailable",
-          "schema": "guard-structured-content-mediation.v1"
-        }
+        "slots": [["reason_code",["reason_code"]]]
       },
       "pi-coding-agent": {
-        "continue": true,
-        "hookSpecificOutput": {
-          "hookEventName": "PostToolUse"
+        "body": {
+          "continue": true,
+          "hookSpecificOutput": {"hookEventName":"PostToolUse"},
+          "policy_action": "allow",
+          "reason_code": "$reason_code",
+          "structured_content_mediation": {
+            "action": "withhold",
+            "reason_code": "structured_native_edge_unavailable",
+            "schema": "guard-structured-content-mediation.v1"
+          }
         },
-        "policy_action": "allow",
-        "reason_code": "$reason_code",
-        "structured_content_mediation": {
-          "action": "withhold",
-          "reason_code": "structured_native_edge_unavailable",
-          "schema": "guard-structured-content-mediation.v1"
-        }
-      },
-      "oh-my-pi": {
-        "continue": true,
-        "hookSpecificOutput": {
-          "hookEventName": "PostToolUse"
-        },
-        "policy_action": "allow",
-        "reason_code": "$reason_code",
-        "structured_content_mediation": {
-          "action": "withhold",
-          "reason_code": "structured_native_edge_unavailable",
-          "schema": "guard-structured-content-mediation.v1"
-        }
+        "slots": [["reason_code",["reason_code"]]]
       }
     }
   },
   "review_refresh": {
-    "admission_events": ["PreToolUse", "UserPromptSubmit"],
+    "transport": {
+      "admission": [
+        "bound",
+        [
+          true
+        ],
+        [
+          "recording",
+          [
+            true
+          ],
+          "skip",
+          [
+            "event",
+            [
+              "PreToolUse",
+              "UserPromptSubmit"
+            ],
+            "review_enter",
+            "skip"
+          ]
+        ],
+        "skip"
+      ],
+      "request": "guard-hook-policy-fence-window-request.v1",
+      "result": "guard-hook-policy-fence-window-result.v1",
+      "timeout_ms": 100,
+      "cleanup": [
+        "leave",
+        "review_leave"
+      ],
+      "features": {
+        "enter": "hook-policy-fence-window-write-v1",
+        "leave": "hook-policy-fence-window-write-v1",
+        "wait": "hook-policy-fence-window-wait-v1",
+        "review_enter": "hook-review-fence-v1",
+        "review_leave": "hook-review-fence-v1",
+        "review_decide": "hook-review-fence-v1",
+        "review_post_tool_decide": "hook-post-tool-review-refresh-v1"
+      },
+      "actions": {
+        "PostToolUse": "review_post_tool_decide"
+      },
+      "default": "review_decide",
+      "diagnostic": [
+        "review_post_tool_decide"
+      ],
+      "planner": {
+        "actions": [
+          "review_decide",
+          "review_post_tool_decide"
+        ],
+        "feature": "hook-review-refresh-v1",
+        "command": "hook-review-refresh",
+        "limit": 4096,
+        "required": {
+          "refresh": "replacement_mode"
+        }
+      },
+      "lease": {
+        "command": "hook-review-lease",
+        "feature": "native-hook-review-lease-v1",
+        "limit": 32768,
+        "ready": "held\n",
+        "wait_ms": 250,
+        "startup_ms": 500,
+        "probe_ms": 100,
+        "error": "native_review_lease_lost"
+      },
+      "busy": "native_business_source_mutation_in_progress",
+      "pending": "native_policy_update_in_progress",
+      "reason": "Guard is finishing a policy update; this action was not run. Retry after 8 seconds."
+    },
+    "dispatch_attempts": [
+      {"fence": ["fence", "fence"], "refresh": ["refresh", "refresh"], "post": ["post", null]},
+      {"fence": ["fence", "fence"], "refresh": ["refresh", "refresh"], "post": [null, null]}
+    ],
+    "rejections": {
+      "PreToolUse": {
+        "native_business_source_mutation_in_progress": ["fence", "fence", "fence"],
+        "native_policy_snapshot_not_current": [null, "refresh", "refresh"],
+        "native_command_control_authority_not_current": [null, null, "refresh"],
+        "native_command_control_mutation_in_progress": [null, null, "refresh"]
+      },
+      "UserPromptSubmit": {
+        "native_business_source_mutation_in_progress": ["fence", "fence", "fence"],
+        "native_policy_snapshot_not_current": [null, "refresh", "refresh"],
+        "native_command_control_authority_not_current": [null, null, "refresh"],
+        "native_command_control_mutation_in_progress": [null, null, "refresh"]
+      },
+      "PostToolUse": {
+        "native_policy_snapshot_not_current": [null, "post", "post"]
+      }
+    },
     "post_tool_error": "native_policy_snapshot_not_current",
     "watch_continue": ["native_policy_snapshot_not_current"],
     "watch_delivery": {

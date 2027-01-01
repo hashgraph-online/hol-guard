@@ -32,6 +32,9 @@ const TRUSTED_TERMINAL_NOTIFIERS: [&str; 2] = [
 const DEFAULT_WINDOWS_ROOT: &str = r"C:\Windows";
 const SETUP_STATE_FILE: &str = "desktop-notifications.json";
 const SUBTITLE: &str = "Action needs approval";
+const BROWSER_SUBTITLE: &str = "Browser protection";
+/// What the identity of a browser notice starts with. A review's identity never does.
+const BROWSER_NOTICE: &str = "browser-";
 const MACOS_TIMEOUT: Duration = Duration::from_secs(3);
 const WINDOWS_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -262,6 +265,15 @@ fn answer(request: &Request, platform: Platform, host: &mut impl Host) -> Result
     }
 }
 
+/// A review waits for an answer. A browser notice only says what changed.
+fn subtitle(notification: &Notification) -> &'static str {
+    if notification.request_id.starts_with(BROWSER_NOTICE) {
+        BROWSER_SUBTITLE
+    } else {
+        SUBTITLE
+    }
+}
+
 fn send(notification: &Notification, platform: Platform, host: &mut impl Host) -> bool {
     match platform {
         Platform::MacOs => send_macos(notification, host),
@@ -293,7 +305,7 @@ fn send_macos(notification: &Notification, host: &mut impl Host) -> bool {
                 "-title",
                 &notification.title,
                 "-subtitle",
-                SUBTITLE,
+                subtitle(notification),
                 "-message",
                 &notification.message,
                 "-open",
@@ -312,9 +324,10 @@ fn send_macos(notification: &Notification, host: &mut impl Host) -> bool {
         notification.message, notification.approval_url
     );
     let script = format!(
-        "display notification \"{}\" with title \"{}\" subtitle \"{SUBTITLE}\" sound name \"default\"",
+        "display notification \"{}\" with title \"{}\" subtitle \"{}\" sound name \"default\"",
         escape_osascript(&message),
         escape_osascript(&notification.title),
+        subtitle(notification),
     );
     host.run(OSASCRIPT, &["-e", &script], MACOS_TIMEOUT)
 }

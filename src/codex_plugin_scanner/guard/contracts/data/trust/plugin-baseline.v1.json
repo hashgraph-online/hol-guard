@@ -1,0 +1,184 @@
+{
+  "spec_id": "HOL-HCS-CODEX-PLUGIN-TRUST-DRAFT",
+  "version": "0.1.0",
+  "label": "Codex Plugin Trust",
+  "spec_path": "docs/trust/plugin-trust-draft.md",
+  "derived_from": [
+    "HCS-26",
+    "HCS-28"
+  ],
+  "profile_id": "hol-codex-plugin-trust/baseline",
+  "profile_version": "0.1",
+  "adapters": [
+    {
+      "adapter_id": "verification.manifest-integrity",
+      "label": "Manifest Integrity",
+      "weight": 0.35,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.interface-integrity",
+      "label": "Interface Integrity",
+      "weight": 0.25,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "conditional",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.path-safety",
+      "label": "Path Safety",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "verification.marketplace-alignment",
+      "label": "Marketplace Alignment",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "conditional",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "security.disclosure",
+      "label": "Disclosure",
+      "weight": 0.15,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "security.license",
+      "label": "License",
+      "weight": 0.1,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "security.secret-hygiene",
+      "label": "Secret Hygiene",
+      "weight": 0.35,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "security.mcp-safety",
+      "label": "MCP Safety",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "conditional",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "security.approval-hygiene",
+      "label": "Approval Hygiene",
+      "weight": 0.2,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.documentation",
+      "label": "Documentation",
+      "weight": 0.15,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.manifest-metadata",
+      "label": "Manifest Metadata",
+      "weight": 0.2625,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.discoverability",
+      "label": "Discoverability",
+      "weight": 0.15,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "metadata.provenance",
+      "label": "Provenance",
+      "weight": 0.1875,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "operations.action-pinning",
+      "label": "Action Pinning",
+      "weight": 0.2625,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "operations.permission-scope",
+      "label": "Permission Scope",
+      "weight": 0.15,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "operations.untrusted-checkout",
+      "label": "Untrusted Checkout",
+      "weight": 0.1875,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    },
+    {
+      "adapter_id": "operations.update-automation",
+      "label": "Update Automation",
+      "weight": 0.15,
+      "component_keys": [
+        "score"
+      ],
+      "contribution_mode": "universal",
+      "default_component_key": "score"
+    }
+  ]
+}

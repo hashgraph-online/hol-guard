@@ -7,7 +7,6 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::PoisonError;
 
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_check::LeakFinding;
@@ -18,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::feed::{page_answer, Read};
 use super::hook::Call;
-use super::{Session, Sessions, SESSIONS};
+use super::{with_sessions, Session, Sessions};
 use crate::browser_grant_scope::{arguments_map, session_ref_digest};
 use crate::mcp_relay_decide::McpRelayDecideRequestV1;
 
@@ -147,6 +146,19 @@ impl<'a> Relayed<'a> {
         });
     }
 
+    /// The call was answered without reaching the browser. The hook reports that answer too, so it has
+    /// to know that the relay stands in front of this server, as after a call that ran.
+    pub(crate) fn refused(&self) {
+        let Some(server) = &self.call.server else {
+            return;
+        };
+        with_names(self.guard_home, &self.key, |sessions, names| {
+            for name in names {
+                sessions.with(name, |session| session.clean.relayed(server));
+            }
+        });
+    }
+
     /// The call is let through.
     pub(crate) fn ran(&self) {
         with_names(self.guard_home, &self.key, |sessions, names| {
@@ -206,24 +218,25 @@ fn with_names<T>(
         return work(&mut Sessions::default(), &[String::new()]);
     }
     let paired = paired(guard_home, key);
-    let mut sessions = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut names = vec![key.to_owned()];
-    names.extend(
-        paired
-            .into_iter()
-            .filter(|name| name != key && sessions.has(name)),
-    );
-    if names.len() > 1 {
-        // The person's request reaches only the hook, and stands for the relay's calls too.
-        let mut requests = Vec::new();
-        for name in &names {
-            requests.extend(sessions.with(name, |session| session.leaks.requests().to_vec()));
+    with_sessions(|sessions| {
+        let mut names = vec![key.to_owned()];
+        names.extend(
+            paired
+                .into_iter()
+                .filter(|name| name != key && sessions.has(name)),
+        );
+        if names.len() > 1 {
+            // The person's request reaches only the hook, and stands for the relay's calls too.
+            let mut requests = Vec::new();
+            for name in &names {
+                requests.extend(sessions.with(name, |session| session.leaks.requests().to_vec()));
+            }
+            for name in &names {
+                sessions.with(name, |session| session.leaks.share_requests(&requests));
+            }
         }
-        for name in &names {
-            sessions.with(name, |session| session.leaks.share_requests(&requests));
-        }
-    }
-    work(&mut sessions, &names)
+        work(sessions, &names)
+    })
 }
 
 fn paired(guard_home: &str, key: &str) -> Vec<String> {
@@ -256,6 +269,15 @@ enum Step {
         url: String,
         /// A server sent the browser there.
         redirected: bool,
+        /// The person has the browser. Where they go says nothing about what the agent saw.
+        #[serde(default)]
+        persons: bool,
+        /// The form the page sends along. Compared, and never kept or told.
+        #[serde(default)]
+        body: Option<String>,
+        /// There is a form, and nobody can read it.
+        #[serde(default)]
+        unread: bool,
     },
     /// A call the relay forwarded was answered.
     Answer {
@@ -310,7 +332,14 @@ pub(crate) fn answer(request: &Request) -> Result<Vec<u8>, String> {
 impl Step {
     fn apply(&self, session: &mut Session) -> Option<LeakFinding> {
         match self {
-            Self::Load { url, redirected } => load_leaves(session, url, *redirected),
+            Self::Load {
+                url,
+                redirected,
+                persons,
+                body,
+                unread,
+            } => load_leaves(session, url, *redirected, *persons)
+                .or_else(|| form_leaves(session, url, body.as_deref(), *unread)),
             Self::Answer {
                 server,
                 tool,
@@ -352,7 +381,12 @@ impl Step {
 /// used last does not count, unless the agent wrote that text into an address or a field itself, or
 /// its last step was a script: then the page's words are the agent's, and the load is judged like an
 /// address the agent wrote.
-fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<LeakFinding> {
+fn load_leaves(
+    session: &mut Session,
+    url: &str,
+    redirected: bool,
+    persons: bool,
+) -> Option<LeakFinding> {
     let own = !session.scripted;
     // Only the page the agent used last can have sent it there.
     let from = session.pages.get("").and_then(site_of).filter(|_| own);
@@ -360,13 +394,27 @@ fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<Lea
         .leaks
         .check_load(url, from.as_deref().unwrap_or_default())
         .filter(|found| matches!(found, LeakFinding::PrivateText { .. }) || (!own && !redirected));
-    if found.is_none() {
+    if found.is_none() && !persons {
         if let Some(site) = from {
             session.leaks.note_link(&site, url);
         }
         session.leaks.note_address(url);
     }
     found
+}
+
+/// What the form sent with the load of `url` would leak.
+fn form_leaves(
+    session: &mut Session,
+    url: &str,
+    body: Option<&str>,
+    unread: bool,
+) -> Option<LeakFinding> {
+    let from = session.pages.get("").and_then(site_of).unwrap_or_default();
+    if unread && session.leaks.may_hide_text(url, &from, session.scripted) {
+        return site_of(url).map(|site| LeakFinding::UnknownPart { site });
+    }
+    session.leaks.check_body(body?, url, session.scripted)
 }
 
 /// Whether a request names `site`. Only the product's request field fills `requests`, so a page, a

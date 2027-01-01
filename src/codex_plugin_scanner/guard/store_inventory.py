@@ -133,6 +133,112 @@ class StoreInventoryMixin:
             },
         )
 
+    def try_record_consumer_artifact_persistence(
+        self,
+        *,
+        artifact: GuardArtifact,
+        harness: str,
+        evidence: Mapping[str, Any],
+        snapshot: dict[str, object],
+        policy_action: GuardAction,
+        approved: bool,
+        advance_snapshot: bool,
+        cache_provenance: bool,
+        now: str,
+    ) -> bool:
+        """Select one atomic resident write, or the old route before dispatch."""
+        from .native_guard_store import (
+            CONSUMER_PERSISTENCE_FEATURE,
+            CONSUMER_PERSISTENCE_UNSUPPORTED,
+            GUARD_STORE_FEATURE,
+            GUARD_STORE_MAX_REQUEST_BYTES,
+            HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+        )
+        from .native_runtime import native_runtime_status
+
+        if harness != artifact.harness:
+            return False
+        if (
+            advance_snapshot
+            and not approved
+            and (
+                harness != "codex"
+                or artifact.artifact_type != "skill"
+                or policy_action != "allow"
+                or cache_provenance
+                or artifact.metadata.get("enabled") is not False
+                or artifact.runtime_private_metadata.get("inventory_only") is not True
+            )
+        ):
+            return False
+        status = native_runtime_status()
+        if (
+            not status.available
+            or not status.compatible
+            or status.identity is None
+            or status.capabilities is None
+            or not {GUARD_STORE_FEATURE, CONSUMER_PERSISTENCE_FEATURE, HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE}
+            <= set(status.capabilities.features)
+        ):
+            return False
+        current_hash = str(evidence["current_hash"])
+        try:
+            snapshot_json = (
+                json.dumps({**snapshot, "artifact_hash": current_hash}, allow_nan=False) if advance_snapshot else None
+            )
+            # Check actual code points, not JSON escapes: astral characters
+            # are valid Unicode even when Python writes a surrogate pair.
+            if advance_snapshot:
+                pending: list[tuple[object, int]] = [(snapshot, 0)]
+                while pending:
+                    value, depth = pending.pop()
+                    if depth >= 100:
+                        return False
+                    if isinstance(value, str) and any(0xD800 <= ord(char) <= 0xDFFF for char in value):
+                        return False
+                    if isinstance(value, dict):
+                        pending.extend((item, depth + 1) for item in value)
+                        pending.extend((item, depth + 1) for item in value.values())
+                    elif isinstance(value, (list, tuple)):
+                        pending.extend((item, depth + 1) for item in value)
+            previous = evidence.get("previous_hash")
+            args: dict[str, object] = {
+                "inventory": inventory_artifact_wire(
+                    artifact=artifact,
+                    artifact_hash=current_hash,
+                    policy_action=policy_action,
+                    changed=bool(evidence["changed"]),
+                    now=now,
+                    approved=approved,
+                ),
+                "capability_json": json.dumps(evidence["capability_snapshot"]),
+                "provenance_json": json.dumps(evidence["provenance"]) if cache_provenance else None,
+                "diff": (
+                    {
+                        "changed_fields_json": json.dumps(list(evidence["changed_fields"])),
+                        "previous_hash": previous if isinstance(previous, str) else None,
+                    }
+                    if evidence["changed"]
+                    else None
+                ),
+                "snapshot_json": snapshot_json,
+            }
+            if len(json.dumps(args)) > GUARD_STORE_MAX_REQUEST_BYTES - 8192:
+                return False
+        except (KeyError, TypeError, ValueError, RecursionError):
+            # No IPC has happened. The old caller preserves its original
+            # serialization error precedence and earlier writes.
+            return False
+        answer = self._native_store_call_selected(
+            "record_consumer_artifact_persistence", args, selected_runtime_status=status
+        )
+        if answer is CONSUMER_PERSISTENCE_UNSUPPORTED:
+            # The authenticated foreign resident refused before any write.
+            return False
+        if answer is not None:
+            raise ValueError("native consumer artifact persistence returned an unexpected answer")
+        return True
+
     def record_inventory_artifact(
         self,
         *,

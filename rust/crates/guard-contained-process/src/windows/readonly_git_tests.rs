@@ -114,6 +114,7 @@ fn run(
             git_metadata,
             winsock: false,
             node_preload: None,
+            errors_to_output: false,
         })
         .unwrap(),
     )

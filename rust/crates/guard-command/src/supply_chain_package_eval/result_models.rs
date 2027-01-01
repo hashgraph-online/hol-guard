@@ -55,6 +55,9 @@ pub struct PackageEvalResult {
     pub evidence_ids: Vec<String>,
     pub external_archive_downloads: Vec<Map<String, Value>>,
     pub external_archive_source_hashes: Vec<String>,
+    /// A locally minted, in-memory copy hint. Never read from or written to
+    /// a cached or serialized evaluation.
+    pub(super) uv_copy_witness: Option<Box<super::finalization::UvCopyWitness>>,
 }
 
 impl PackageEvalResult {
@@ -298,6 +301,7 @@ impl PackageEvalResult {
             evidence_ids: Vec::new(),
             external_archive_downloads: Vec::new(),
             external_archive_source_hashes,
+            uv_copy_witness: None,
         }
     }
 }

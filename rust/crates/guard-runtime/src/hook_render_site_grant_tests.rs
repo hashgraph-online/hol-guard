@@ -86,6 +86,26 @@ fn only_the_browser_review_a_payload_names_offers_site_selectors() {
 }
 
 #[test]
+fn the_shipped_reapproval_review_offers_the_same_site_selectors() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().to_str().unwrap();
+    let url = "https://docs.example.test/guide/getting-started";
+    let with_action = |code: &str, action: &str| {
+        let mut hook = inputs(url, code);
+        let review = hook.get_mut("review").unwrap();
+        review["minimum_action"] = json!(action);
+        review["policy_action"] = json!(action);
+        selectors(HARNESS, &hook, home, None)
+    };
+    let shipped = with_action("native_browser_reapproval_required", "require-reapproval");
+    let asked = with_action("native_mcp_tool_review", "review");
+    assert_eq!(site_selector(&shipped.grant), site_selector(&asked.grant));
+    // Another tool's re-approval and a browser block are never answered by a site grant.
+    assert!(with_action("native_command_reapproval_required", "require-reapproval").is_empty());
+    assert!(with_action("native_browser_reapproval_required", "block").is_empty());
+}
+
+#[test]
 fn a_saved_row_under_a_site_selector_asks_for_the_lookup() {
     let home = tempfile::tempdir().unwrap();
     let store = home.path().join("guard.db");

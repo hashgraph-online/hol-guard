@@ -11,6 +11,7 @@ from .harness_context import HarnessContext
 from .inventory_contract import (
     GuardAgentInventorySnapshot,
 )
+from .native_aibom_attribution import Projection, project_attributions
 
 
 def summarize_aibom_layers(
@@ -39,6 +40,41 @@ def _metadata_lookup_from_snapshots(
     return lookup
 
 
+def _stored_skill_attributions(
+    items: list[dict[str, object]],
+    metadata_by_artifact: dict[tuple[str, str], dict[str, object]],
+    workspace_dir: Path | None,
+) -> list[tuple[Path | None, bool | None, Projection]]:
+    """Read store-only paths together, keeping snapshot-backed items out of the attribution pass."""
+    from . import aibom_cli as api
+
+    paths: list[tuple[Path | None, bool | None]] = []
+    selected: list[int] = []
+    artifacts: list[object] = []
+    for index, item in enumerate(items):
+        path = api._store_row_config_path(item) if str(item.get("artifact_type") or "") == "skill_file" else None
+        exists = path.exists() if path is not None else None
+        paths.append((path, exists))
+        artifact_id = str(item.get("artifact_id") or "")
+        harness = str(item.get("harness") or "")
+        if path is None or not exists or metadata_by_artifact.get((harness, artifact_id)):
+            continue
+        selected.append(index)
+        artifacts.append(
+            SimpleNamespace(
+                artifact_id=artifact_id,
+                artifact_type="skill_file",
+                config_path=str(path),
+                name=str(item.get("artifact_name") or artifact_id or "skill_file"),
+            )
+        )
+    answers = project_attributions(
+        artifacts, [{"item_kind": "skill"} for _ in artifacts], cisco_runs=(), workspace_dir=workspace_dir
+    )
+    by_index = dict(zip(selected, answers, strict=True))
+    return [(path, exists, by_index.get(index)) for index, (path, exists) in enumerate(paths)]
+
+
 def _artifact_rows_from_store(
     store: Any,
     snapshots: tuple[GuardAgentInventorySnapshot, ...],
@@ -51,15 +87,15 @@ def _artifact_rows_from_store(
 
     metadata_by_artifact = api._metadata_lookup_from_snapshots(snapshots)
     artifacts: list[dict[str, object]] = []
-    for item in store.list_inventory():
+    items = list(store.list_inventory())
+    attributions = _stored_skill_attributions(items, metadata_by_artifact, context.workspace_dir)
+    for item, (config_path, config_path_exists, attribution) in zip(items, attributions, strict=True):
         trust_verdict = str(item.get("last_policy_action") or "unknown")
         harness = str(item.get("harness") or "")
         artifact_id = str(item.get("artifact_id") or "")
         row = api._redact_inventory_store_item(item, home_dir=context.home_dir)
         row["trust_verdict"] = trust_verdict
         extensions = metadata_by_artifact.get((harness, artifact_id))
-        config_path = api._store_row_config_path(item) if str(item.get("artifact_type") or "") == "skill_file" else None
-        config_path_exists = config_path.exists() if config_path is not None else None
         if not extensions:
             extensions = api._store_only_artifact_metadata_extensions(
                 row,
@@ -67,6 +103,7 @@ def _artifact_rows_from_store(
                 generated_at=generated_at,
                 config_path=config_path,
                 config_path_exists=config_path_exists,
+                attribution=attribution,
             )
             if config_path_exists is False:
                 row["present"] = False
@@ -91,6 +128,7 @@ def _store_only_artifact_metadata_extensions(
     generated_at: str,
     config_path: Path | None,
     config_path_exists: bool | None,
+    attribution: Projection = None,
 ) -> dict[str, object]:
     """Build metadata extensions for artifacts known only to the local store."""
     from . import aibom_cli as api
@@ -112,6 +150,7 @@ def _store_only_artifact_metadata_extensions(
         item_kind="skill",
         metadata={"artifactType": artifact_type},
         workspace_dir=context.workspace_dir,
+        attribution=attribution,
     )
     return api.extract_aibom_metadata_extensions(metadata)
 

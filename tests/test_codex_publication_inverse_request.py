@@ -3,12 +3,13 @@
 import hashlib
 import json
 import time
+from dataclasses import replace
 
 import pytest
 
 from codex_plugin_scanner.guard.approval_gate import ApprovalGateInput
 from codex_plugin_scanner.guard.cli import codex_authority_repair as command
-from codex_plugin_scanner.guard.codex_harness_client import _hook_manifest_spec, codex_native_hook_state
+from codex_plugin_scanner.guard.codex_harness_client import codex_native_hook_state
 from codex_plugin_scanner.guard.codex_hook_recovery import hook_publication_pending
 from codex_plugin_scanner.guard.codex_hook_repair_request import (
     load_codex_hook_repair_request,
@@ -34,6 +35,48 @@ def capture(context, config, plan, tmp_path):
     return path, digest
 
 
+def test_inverse_creation_rechecks_the_journal_before_signing(inverse, tmp_path):  # noqa: F811
+    context, config, manifest, _, plan = inverse
+    before = participant_digests(context, config, manifest)
+    folder = tmp_path / "private-review"
+    folder.mkdir(mode=0o700)
+    path = folder / "request.json"
+    changed = replace(plan, journal_sha256="0" * 64)
+    with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):
+        with pytest.raises(TransitionError, match="publication_inverse_journal_changed"):
+            write_codex_hook_repair_request(path, changed, deadline_monotonic=time.monotonic() + 30)
+        assert not path.exists()
+        digest = write_codex_hook_repair_request(path, plan, deadline_monotonic=time.monotonic() + 30)
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+    assert participant_digests(context, config, manifest) == before
+
+
+def test_inverse_capture_binds_the_decoded_config_before_reopening(inverse, tmp_path):  # noqa: F811
+    from codex_plugin_scanner.guard.codex_hook_authority_record import read_review_request_file
+
+    context, config, manifest, _, plan = inverse
+    before = participant_digests(context, config, manifest)
+    path, digest = capture(context, config, plan, tmp_path)
+
+    def finalize(decoded):
+        return read_review_request_file(
+            str(path),
+            digest,
+            kind="inverse_request",
+            guard_home=str(context.guard_home),
+            config_path=str(config),
+            deadline=time.monotonic() + 30,
+            capture=lambda: {"home": str(decoded.guard_home), **decoded._fields()},
+        )
+
+    with codex_install_transaction(context.guard_home, config, actor=PUBLICATION_INVERSE_ACTION):
+        refused = finalize(replace(plan, config_path=config.with_name("different.toml")))
+        assert refused and "artifact_error" in refused and "verified" not in refused
+        reopened = finalize(plan)
+        assert reopened and reopened["verified"] is True
+    assert participant_digests(context, config, manifest) == before
+
+
 def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(inverse, tmp_path):  # noqa: F811
     from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError
 
@@ -48,7 +91,7 @@ def test_private_request_roundtrip_preserves_exact_review_and_changes_nothing(in
             config_path=config,
             expected_sha256=digest,
             deadline_monotonic=time.monotonic() + 30,
-            inverse_spec=_hook_manifest_spec(context),
+            inverse_context=context,
         )
 
     with pytest.raises(CodexHookIntegrityError) as refused:
@@ -162,7 +205,7 @@ def test_mac_valid_request_cannot_change_live_inverse_or_replay_expired_review(i
             config_path=config,
             expected_sha256=hashlib.sha256(raw).hexdigest(),
             deadline_monotonic=time.monotonic() + 30,
-            inverse_spec=_hook_manifest_spec(context),
+            inverse_context=context,
         )
     assert participant_digests(context, config, manifest) == before
 

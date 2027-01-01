@@ -8,6 +8,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// Upper bound on a caller-supplied deadline. Operations without a longer
 /// ceiling below are capped at nine seconds.
 const CLIENT_TIMEOUT_CEILING_MS: u64 = 9_000;
+/// A package launcher's first request may have to start the service
+/// (`_RESIDENT_START_SECONDS` in `package_shim_gate.py`). Other callers of the
+/// operation send a shorter budget.
+const PACKAGE_INTENT_TIMEOUT_CEILING_MS: u64 = 20_000;
 /// Cold daemon-lifecycle startup. Python grants `_TIMEOUT_SECONDS` (10s) plus
 /// `_COLD_START_ALLOWANCE_SECONDS` (20s) in `native_daemon_lifecycle.py`.
 /// A packaged Windows resident can spend most of that creating the process
@@ -79,6 +83,7 @@ pub(crate) fn client_timeout(payload: &[u8]) -> Duration {
         Some("runner_authority") => RUNNER_AUTHORITY_TIMEOUT_CEILING_MS,
         Some("codex_request_resume") => CODEX_REQUEST_RESUME_TIMEOUT_CEILING_MS,
         Some("native_bash_execute") => guard_contracts::NATIVE_BASH_EXECUTE_MAX_TIMEOUT_MS + 1_000,
+        Some("package_intent_parse") => PACKAGE_INTENT_TIMEOUT_CEILING_MS,
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_TIMEOUT_CEILING_MS,
         // Candidate admission runs two separately bounded edge evaluations.
         Some("hook_protection_admission") => crate::hook_protection_admission_op::MAX_BUDGET_MS,

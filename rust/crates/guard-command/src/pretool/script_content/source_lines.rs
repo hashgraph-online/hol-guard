@@ -21,10 +21,6 @@ pub(super) fn code_lines(language: Language, source: &str) -> String {
 /// reads each view apart: read together, the joined copy's module docstring
 /// follows the physical copy's last statement and no longer starts the file.
 pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
-    let marker = match language {
-        Language::Python => "#",
-        Language::Node => "//",
-    };
     // Python treats bare CR, LF and CRLF as physical line boundaries.
     // Preserve those boundaries before stripping comments to avoid hiding code.
     let normalized: std::borrow::Cow<'_, str> = if source.contains('\r') {
@@ -48,25 +44,29 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
             || normalized.contains("'''")
             || normalized.contains("\\\n"));
     let mut code = String::with_capacity(normalized.len());
-    let mut in_block = false;
-    for line in normalized.lines() {
+    let comments = match language {
+        Language::Node => super::node_comments::ranges(&normalized),
+        Language::Python => Vec::new(),
+    };
+    let mut comments = comments.as_slice();
+    let mut start = 0;
+    for line in normalized.split_inclusive('\n') {
+        let place = start;
+        start += line.len();
+        let line = line.strip_suffix('\n').unwrap_or(line);
         let trimmed = line.trim_start();
-        if language == Language::Node && (in_block || trimmed.starts_with("/*")) {
-            in_block = !trimmed.contains("*/");
-            if in_block || trimmed.trim_end().ends_with("*/") {
-                continue;
-            }
-        }
-        if language == Language::Node && trimmed.starts_with(marker) {
-            continue;
-        }
         let end = match language {
+            Language::Node => {
+                while comments.first().is_some_and(|comment| comment.end <= place) {
+                    comments = &comments[1..];
+                }
+                match node_code_end(line, place, comments) {
+                    Some(end) => end,
+                    None => continue,
+                }
+            }
             Language::Python if opaque_python => line.len(),
             Language::Python => python_comment_end(line),
-            Language::Node => line
-                .match_indices(marker)
-                .find(|(at, _)| line[..*at].ends_with([' ', '\t']))
-                .map_or(line.len(), |(at, _)| at),
         };
         // Python inline commands can put statements on one line.
         match language {
@@ -108,6 +108,34 @@ pub(super) fn code_line_views(language: Language, source: &str) -> Vec<String> {
         return vec![code, split_joined(&joined, settled)];
     }
     vec![code]
+}
+
+/// Where the code of the Node `line` that begins at `place` ends, or `None`
+/// when all of it is comment. `comments` begins with the first that ends after
+/// `place`. A comment with code after it stays, and so does one with no space
+/// before it.
+fn node_code_end(line: &str, place: usize, comments: &[std::ops::Range<usize>]) -> Option<usize> {
+    let mut read = 0;
+    for comment in comments {
+        let begin = comment.start.saturating_sub(place).max(read);
+        if begin >= line.len() {
+            break;
+        }
+        if !line[read..begin].trim().is_empty() {
+            break;
+        }
+        read = (comment.end - place).min(line.len());
+    }
+    if read > 0 && line[read..].trim().is_empty() {
+        return None;
+    }
+    let note = comments
+        .iter()
+        .take_while(|comment| comment.start < place + line.len())
+        .find(|comment| comment.end == place + line.len() && comment.start >= place)
+        .map(|comment| comment.start - place)
+        .filter(|&at| line[at..].starts_with("//") && line[..at].ends_with([' ', '\t']));
+    Some(note.unwrap_or(line.len()))
 }
 
 /// The joined copy with every `;` starting a new line, except on a line that

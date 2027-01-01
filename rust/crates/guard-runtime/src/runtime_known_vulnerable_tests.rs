@@ -34,6 +34,33 @@ fn result(minimum_action: &str) -> PreToolResultV1 {
     }
 }
 
+#[test]
+fn blood_nested_project_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let sub = root.path().join("subproject");
+    std::fs::create_dir(&sub).unwrap();
+    assert!(super::blood_project::cd_target(root.path(), root.path(), "$PWD/$SUBDIR").is_none());
+    for path in ["$PWD/subproject", "${PWD}//subproject", "subproject"] {
+        let target = super::blood_project::cd_target(root.path(), root.path(), path).unwrap();
+        assert_eq!(target, sub);
+    }
+}
+
+#[test]
+fn old_blood_only_adds_a_hint() {
+    let warned = super::blood_project::hint(result("allow"), [0, 0, 22]);
+    assert_eq!(warned.decision, "allow");
+    assert_eq!(warned.minimum_action, "warn");
+    let held = result("review");
+    let reason = held.reason.clone();
+    let code = held.reason_code.clone();
+    let reviewed = super::blood_project::hint(held, [0, 0, 22]);
+    assert_eq!(reviewed.minimum_action, "review");
+    assert_eq!(reviewed.reason_code, code);
+    assert!(reviewed.reason.contains("Blood 0.0.22"));
+    assert!(reviewed.reason.contains(&reason));
+}
+
 fn rule(id: &str, severity: &str, fixed: &str) -> Value {
     json!({
         "advisory_id": id,
@@ -442,4 +469,28 @@ fn a_verification_is_not_reused_past_its_expiry() {
     assert!(source::reusable(&until(json!(now + 600.0)), at));
     assert!(source::reusable(&until(Value::Null), at));
     assert!(!source::reusable(&until(json!(now - 1.0)), at));
+}
+
+#[test]
+fn a_grant_keeps_what_guard_says_about_blood() {
+    let home = tempfile::tempdir().unwrap();
+    let first = "Guard downloads a list of known Blood problems from hol.org and checks it on this machine. It does not send what you install.";
+    let old = "Blood 0.0.20 has published compiler notices. Update the compiler before using this project.";
+    let question = "This command needs review.";
+    let grant = |reason: String| {
+        let result = serde_json::json!({
+            "decision": "deny", "minimum_action": "review", "policy_action": "review",
+            "reason_code": "native_command_review_required", "reason": reason,
+        });
+        blood_project::granted(home.path(), result.as_object().unwrap())
+    };
+    let both = grant(format!("{old} {first} {question}"));
+    assert_eq!(both["decision"], "allow");
+    assert_eq!(both["minimum_action"], "warn");
+    assert_eq!(both["reason"], format!("{old} {first}"));
+    // The word about the download is said once, and the hint every time.
+    assert_eq!(grant(format!("{old} {first} {question}"))["reason"], old);
+    let plain = grant(format!("{first} {question}"));
+    assert_eq!(plain["minimum_action"], "allow");
+    assert_eq!(plain["reason_code"], "native_command_review_required");
 }

@@ -1,3 +1,4 @@
+use super::cloud_failures::LocalCloudFallbackReason;
 use super::*;
 
 /// Code and message for a 403 at Guard Cloud's address. Cloudflare in front of
@@ -20,8 +21,8 @@ pub(super) fn cloud_403_reason(edge_block_reason: Option<&str>) -> (&'static str
 }
 
 /// `_cloud_http_fail_closed_evaluation` (:1543-1595) — full form producing a
-/// finalized `PackageEvalResult` (or `None` when `fail_closed_decision` is not
-/// `block` and status is not 403).
+/// finalized local result and its exact transport reason (or `None` when the
+/// fail-closed decision is not `block` and status is not 403).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn cloud_http_fail_closed_evaluation_full(
     deps: &SupplyChainEvalDeps<'_>,
@@ -33,19 +34,22 @@ pub(super) fn cloud_http_fail_closed_evaluation_full(
     workspace_fingerprint: Option<&str>,
     bundle_meta: Option<&BTreeMap<String, String>>,
     fail_closed_decision: &str,
-) -> Option<PackageEvalResult> {
+) -> Option<(PackageEvalResult, LocalCloudFallbackReason)> {
     if status_code == 403 {
         let (code, message) = cloud_403_reason(edge_block_reason);
-        return Some(cloud_fail_closed_evaluation_full(
-            deps,
-            code,
-            &message,
-            artifact,
-            targets,
-            workspace_dir,
-            workspace_fingerprint,
-            bundle_meta,
-            fail_closed_decision,
+        return Some((
+            cloud_fail_closed_evaluation_full(
+                deps,
+                code,
+                &message,
+                artifact,
+                targets,
+                workspace_dir,
+                workspace_fingerprint,
+                bundle_meta,
+                fail_closed_decision,
+            ),
+            LocalCloudFallbackReason::new(code, &message),
         ));
     }
     if fail_closed_decision != "block" {
@@ -67,16 +71,19 @@ pub(super) fn cloud_http_fail_closed_evaluation_full(
             ),
         ),
     };
-    Some(cloud_fail_closed_evaluation_full(
-        deps,
-        code,
-        &message,
-        artifact,
-        targets,
-        workspace_dir,
-        workspace_fingerprint,
-        bundle_meta,
-        fail_closed_decision,
+    Some((
+        cloud_fail_closed_evaluation_full(
+            deps,
+            code,
+            &message,
+            artifact,
+            targets,
+            workspace_dir,
+            workspace_fingerprint,
+            bundle_meta,
+            fail_closed_decision,
+        ),
+        LocalCloudFallbackReason::new(code, &message),
     ))
 }
 

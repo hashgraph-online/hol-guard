@@ -121,6 +121,8 @@ pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
 #[cfg(windows)]
+pub use workspace_contained::entry::replaceable_saves;
+#[cfg(windows)]
 pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
 pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
@@ -129,6 +131,7 @@ mod cursor_session_outputs;
 mod in_process_scope;
 pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
+pub use printf_words::printf_assigns;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
 /// profile. macOS always does; a Linux host only where the bubblewrap probe
@@ -194,6 +197,8 @@ mod compound_reason;
 mod config_memo;
 mod control_flow_chain;
 mod control_flow_flatten;
+#[cfg(unix)]
+mod entered_scratch;
 mod environment_names;
 mod fanout_metadata;
 mod fanout_reads;
@@ -280,6 +285,7 @@ mod helm_usage;
 pub(crate) mod help_probes;
 mod heredoc_page_dump;
 mod home_program_metadata;
+mod home_script_spelling;
 mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
@@ -480,6 +486,7 @@ mod workspace_contained_xargs_sed_tests;
 mod worktree_add;
 mod worktree_maintenance;
 mod worktree_writes;
+pub(crate) use worktree_writes::linked_worktree_dirs;
 mod wrangler_reads;
 mod yaml_query_reads;
 
@@ -511,14 +518,14 @@ pub use omp_hashline_writes::edit_file_paths;
 pub use read_paths::allowances::agent_notes::proven_agent_notes_document;
 pub use read_paths::{proven_repository_hidden_document, repository_git_config_text_free};
 pub use safe_scalar::PsqlEnvironment;
-#[cfg_attr(not(unix), allow(unused_imports))]
-pub(crate) use script_content::launch_loopback_ports;
 pub(crate) use script_content::{
     activation_script_text, backgrounded_launch, deno_eval_takes_value,
     interpreter_option_takes_value, models_exactly, prefixed_launch, sequential_jobs,
     sole_launch_sources, sole_program_sources, sole_shell_script_source, sourced_program_sources,
     sourcing_bounded_sources,
 };
+#[cfg_attr(not(unix), allow(unused_imports))]
+pub(crate) use script_content::{launch_loopback_ports, node_options};
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,

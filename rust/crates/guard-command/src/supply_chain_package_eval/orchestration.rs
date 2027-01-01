@@ -29,14 +29,13 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         .unwrap_or_else(|| crate::local_supply_chain::Timestamp::now_utc().isoformat());
     let now_timestamp = parse_evaluation_timestamp(&now_value);
     let targets = evaluation_targets(deps, artifact, workspace_dir);
-    let cloud_targets = cloud_evaluation_targets(deps, artifact, workspace_dir);
+    let mut cloud_targets = cloud_evaluation_targets(deps, artifact, workspace_dir);
     let package_intent_hash = artifact
         .artifact_id
         .rsplit(':')
         .next()
         .map(str::to_string)
         .unwrap_or_else(|| artifact.artifact_id.clone());
-    // `incomplete_lockfile` gate (:356-364).
     if let Some(workspace_dir) = workspace_dir {
         let parse_results = lockfile_parse_results(deps, workspace_dir, artifact);
         if let Some(incomplete) = first_incomplete_lockfile_result(&parse_results) {
@@ -74,12 +73,20 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         return (Some(result), None);
     }
 
-    // Auth-context resolution (:441-458).
     let workspace_id = store.get_cloud_workspace_id();
     let bundle_payload = workspace_id
         .as_deref()
         .and_then(|id| store.get_cached_supply_chain_bundle(id))
         .unwrap_or(Value::Null);
+    if artifact.metadata["package_manager"] == "blood" {
+        cloud_targets = crate::blood_releases::reporting_targets(
+            store,
+            workspace_id.as_deref(),
+            &bundle_payload,
+            &artifact.metadata["notes"],
+            &targets,
+        );
+    }
     let bundle_response = if bundle_payload.is_null() {
         None
     } else {
@@ -146,7 +153,6 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         }
     }
 
-    // Bundle evaluation (:526-536).
     let bundle_evaluation = bundle_response.as_ref().and_then(|response| {
         evaluate_with_bundle(
             deps,
@@ -159,7 +165,6 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         )
     });
 
-    // `has_package_material` gate (:537-545).
     if !artifact_has_package_material(artifact, &targets) {
         let no_material_result = empty_package_material_result(
             artifact,
@@ -187,9 +192,9 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         .unwrap_or(false);
     let bundle_decision = bundle_evaluation.as_ref().map(|b| b.decision.as_str());
 
-    // Cloud evaluation (:549-570) — returns `(Option<PackageEvalResult>,
-    // Option<cloud_fallback_reason>)`.
-    let (mut cloud_result, mut cloud_fallback_reason) = evaluate_with_cloud(
+    // Cloud evaluation returns a separately typed local transport reason when
+    // one exists, even if the locally generated fail-closed result can defer.
+    let (mut cloud_result, local_reason) = evaluate_with_cloud(
         deps,
         store,
         artifact,
@@ -201,10 +206,22 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         bundle_defer_eligible,
         bundle_decision,
     );
+    // Only the producer can mint local provenance; equal Cloud payload reason
+    // bytes remain projected and cannot authorize a copied upgrade command.
+    let local_fallback = local_reason.is_some();
+    let mut cloud_fallback_reason =
+        local_reason.map(super::cloud_failures::LocalCloudFallbackReason::into_map);
     if let Some(ref cloud) = cloud_result {
         if let Some(ref bundle_draft) = bundle_evaluation {
-            if bundle_defer_eligible
-                && cloud_result_should_defer_to_bundle(&evaluation_to_draft(cloud), bundle_draft)
+            let stricter_blood = artifact.metadata["package_manager"] == "blood"
+                && decision_rank(&bundle_draft.decision) >= decision_rank("ask")
+                && decision_rank(&bundle_draft.decision) > decision_rank(&cloud.decision);
+            if stricter_blood
+                || (bundle_defer_eligible
+                    && cloud_result_should_defer_to_bundle(
+                        &evaluation_to_draft(cloud),
+                        bundle_draft,
+                    ))
             {
                 if cloud_fallback_reason.is_none() {
                     cloud_fallback_reason = cloud.reasons.first().cloned();
@@ -215,7 +232,6 @@ pub(super) fn evaluate_package_request_artifact_uncached(
     }
 
     if let Some(mut cloud_result) = cloud_result {
-        // `upgrade_required` heuristic upgrade (:571-596).
         if cloud_result.enforcement == "upgrade_required" {
             if let Some(heuristic) = heuristic_result(
                 deps,
@@ -285,11 +301,13 @@ pub(super) fn evaluate_package_request_artifact_uncached(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         {
-            let fallback = finalize_evaluation(
+            let fallback = super::finalization::finalize_evaluation_for_fallback(
                 deps,
                 bundle_draft,
                 &package_intent_hash,
                 workspace_fingerprint,
+                cloud_fallback_reason.as_ref(),
+                local_fallback,
             );
             persist_evidence(deps, store, artifact, &fallback, &now_value);
             let mut event = Map::new();
@@ -314,16 +332,17 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         }
     }
 
-    // Bundle fallback (:622-662).
     if let Some(ref bundle_draft) = bundle_evaluation {
-        let mut fallback = finalize_evaluation(
+        let mut fallback = super::finalization::finalize_evaluation_for_fallback(
             deps,
             bundle_draft,
             &package_intent_hash,
             workspace_fingerprint,
+            cloud_fallback_reason.as_ref(),
+            local_fallback,
         );
         if let Some(reason) = cloud_fallback_reason.as_ref() {
-            fallback = with_additional_reason_result(fallback, reason.clone());
+            fallback = with_additional_reason_result(fallback, reason.clone(), local_fallback);
             if cloud_fallback_requires_reconnect_copy(reason) {
                 fallback = with_cloud_auth_reconnect_copy_result(fallback);
             }
@@ -395,7 +414,6 @@ pub(super) fn evaluate_package_request_artifact_uncached(
         return (Some(fallback), None);
     }
 
-    // Heuristic fallback (:663-795).
     let heuristic = heuristic_result(
         deps,
         artifact,
@@ -463,14 +481,16 @@ pub(super) fn evaluate_package_request_artifact_uncached(
             }
         }
     };
-    let mut result = finalize_evaluation(
+    let mut result = super::finalization::finalize_evaluation_for_fallback(
         deps,
         &heuristic,
         &package_intent_hash,
         workspace_fingerprint,
+        cloud_fallback_reason.as_ref(),
+        local_fallback,
     );
     if let Some(reason) = cloud_fallback_reason.as_ref() {
-        result = with_additional_reason_result(result, reason.clone());
+        result = with_additional_reason_result(result, reason.clone(), local_fallback);
         if cloud_fallback_requires_reconnect_copy(reason) {
             result = with_cloud_auth_reconnect_copy_result(result);
         }

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .native_runtime_values import NativeRuntimeIdentity
     from .runtime_transition import TransitionFile
 
 _TIMEOUT_SECONDS = 60.0
@@ -197,7 +198,10 @@ def publication(op: str, home: Path, *, timeout_seconds: float = _TIMEOUT_SECOND
 
     request: dict[str, object] = {"op": f"publication_{op}", "home": os.path.abspath(home), **fields}
     answer = _ask(request, timeout_seconds=timeout_seconds)
-    if op == "repair_publish" and "value" not in answer:
+    # Apply returns explicit null. A missing value is never an acknowledgement.
+    if (op in ("repair_publish", "commit_repair") and "value" not in answer) or (
+        op == "repair_apply" and answer.get("value", False) is not None
+    ):
         from .runtime_transition import TransitionError
 
         raise TransitionError(_INVALID)
@@ -251,16 +255,6 @@ def coordinate(
     return value
 
 
-def request_policy(stage: str, **fields: object) -> Mapping[str, object]:
-    """The review artifact's lifetime policy: ``stamp``, ``plan`` or ``window``.
-
-    The runtime decides; ``plan`` and ``window`` raise ``TransitionError`` on refusal.
-    """
-
-    value = _ask({"op": "publication_request_policy", "stage": stage, **fields}, context=False).get("value")
-    return value if isinstance(value, Mapping) else {}
-
-
 def _finite(value: object) -> object:
     """``value``, or text a number-only field refuses when it is NaN or infinite."""
 
@@ -309,42 +303,50 @@ def pin_executable(
     return value
 
 
-def inspect_runtime(
-    *,
-    deadline: float,
-    mode: str,
-    binary_override: str | None,
-    bundled: Path,
-    distribution: Sequence[Path],
-    package_version: str | None,
-    checker: str | None,
-    base_prefix: str | None,
-) -> Mapping[str, object]:
-    """The identity (``path``, ``size``, ``mtime_ns``, ``sha256``) of the runtime a repair compares with.
+def inspection_facts() -> dict[str, object]:
+    """Interpreter layout supplied to native read-only inspection."""
+    import os
+    import sys
 
-    The runtime finds, admits, probes and pins the candidate; this process names
-    the install-layout facts only it knows.
-    """
+    from . import group_write_trust, native_runtime
 
-    request: dict[str, object] = {
-        "op": "publication_inspect_runtime",
-        "deadline": _finite(deadline),
-        "now": time.monotonic(),
+    mode = native_runtime.native_mode()
+    override = os.environ.get(native_runtime._NATIVE_BINARY_ENV)
+    if override:
+        # Only the launching interpreter can expand named user homes.
+        override = os.path.expanduser(override)
+    return {
         "mode": mode,
-        "binary_override": binary_override,
-        "bundled": str(bundled),
-        "distribution": [str(item) for item in distribution],
-        "package_version": package_version,
-        "checker": checker,
-        "base_prefix": base_prefix,
+        "binary_override": override,
+        "bundled": str(native_runtime._bundled_runtime_candidate()),
+        "distribution": (
+            [str(item.absolute()) for item in native_runtime._distribution_candidates()] if mode == "force" else []
+        ),
+        "package_version": native_runtime._python_package_version(),
+        "checker": getattr(group_write_trust, "__file__", None),
+        "base_prefix": getattr(sys, "base_prefix", None),
     }
-    value = _ask(request).get("value")
-    identity = value.get("identity") if isinstance(value, Mapping) else None
-    if not isinstance(identity, Mapping):
-        from .runtime_transition import TransitionError
 
+
+def decode_runtime_identity(identity: object) -> NativeRuntimeIdentity:
+    from .native_runtime_values import NativeRuntimeIdentity, _is_lower_hex
+    from .runtime_transition import TransitionError
+
+    if not isinstance(identity, Mapping):
         raise TransitionError(_INVALID)
-    return identity
+    path, size, mtime_ns, digest = (identity.get(key) for key in ("path", "size", "mtime_ns", "sha256"))
+    if not (
+        isinstance(path, str)
+        and "\0" not in path
+        and Path(path).is_absolute()
+        and type(size) is int
+        and size > 0
+        and type(mtime_ns) is int
+        and isinstance(digest, str)
+        and _is_lower_hex(digest, 64)
+    ):
+        raise TransitionError(_INVALID)
+    return NativeRuntimeIdentity(Path(path), size, mtime_ns, digest)
 
 
 def artifact_generation(kind: str, subject: str, *, bound: bool, restored: Sequence[int] | None = None) -> str:
@@ -402,36 +404,22 @@ def claim_repair(
     owner_pid: int,
 ) -> float:
     """Bind the grant to the resident's deadline. Never replay an unanswered claim."""
-    from .native_runtime import native_runtime_status
     from .runtime_transition import TransitionError
 
-    def reserve(op: str, **fields: object) -> object:
-        return publication(
-            op,
-            home,
-            grant_id=grant_id,
-            subject=subject,
-            owner_operation_id=owner_operation_id,
-            owner_pid=owner_pid,
-            timeout_seconds=_TIMEOUT_SECONDS,
-            **fields,
-        )
-
-    capabilities = native_runtime_status(deadline_monotonic=deadline).capabilities
-    if capabilities is not None and "codex-repair-authorize-claim-v1" in capabilities.features:
-        bound = reserve(
-            "repair_authorize",
-            kind="repair",
-            expires_at=expires_at,
-            deadline=deadline,
-            now=time.monotonic(),
-            wall=time.time(),
-        )
-    else:
-        # Earlier residents expose the same operation as two calls.
-        timing = authorize_plan("repair", expires_at, deadline)
-        bound = timing["deadline"]
-        reserve("repair_claim", deadline=bound, retirement=timing["retirement"], now=time.monotonic())
+    bound = publication(
+        "repair_authorize",
+        home,
+        grant_id=grant_id,
+        subject=subject,
+        owner_operation_id=owner_operation_id,
+        owner_pid=owner_pid,
+        timeout_seconds=_TIMEOUT_SECONDS,
+        kind="repair",
+        expires_at=expires_at,
+        deadline=deadline,
+        now=time.monotonic(),
+        wall=time.time(),
+    )
     if not isinstance(bound, float) or not math.isfinite(bound) or bound > deadline:
         raise TransitionError(_INVALID)
     return bound
@@ -501,12 +489,11 @@ __all__ = [
     "artifact_generation",
     "authorize_plan",
     "compare_files",
-    "inspect_runtime",
+    "decode_runtime_identity",
     "pin_executable",
     "prepare_request",
     "publish_files",
     "register_inverse",
-    "request_policy",
     "require_deadline",
     "write_file",
 ]

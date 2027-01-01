@@ -25,6 +25,7 @@ from .quality_artifact_verification import QualityArtifactProjectionError
 from .reporting import format_json as _format_scan_json
 from .reporting import format_markdown, format_sarif, should_fail_for_severity
 from .rules import get_rule_spec, list_rule_specs
+from .rules.native_guidance import NativeRuleGuidanceError
 from .rules.specs import RuleSpec
 from .safe_output import write_bytes_atomic_no_follow, write_text_atomic_no_follow
 from .sarif_projection import NativeSarifProjectionError
@@ -38,6 +39,7 @@ from .verification import (
     verify_mcp_skill,
     verify_plugin,
 )
+from .workspace_scan_display import with_workspace_report
 
 RuleSpecLookup = Callable[[str], RuleSpec | None]
 
@@ -177,32 +179,34 @@ def run_scan(args: argparse.Namespace) -> int:
         release_baseline = baseline_value
     if output_format == "text":
         emit_scan_provenance(profile=profile, config_path=config_path, baseline_path=baseline_path)
-    if output_format == "json":
-        output = _format_scan_json(
-            result,
-            profile=profile,
-            policy_pass=policy_eval.policy_pass,
-            verify_pass=verification.verify_pass if verification is not None else True,
-            raw_score=raw_result.score,
-            effective_score=effective_score,
-            security_result=raw_result,
-            source_revision=getattr(args, "source_revision", None),
-            release_version=getattr(args, "release_version", None),
-            package_digest=getattr(args, "package_digest", None),
-            verification=verification,
-            release_baseline=release_baseline,
-            evidence_max_age_hours=evidence_max_age_hours,
-        )
-    elif output_format == "markdown":
-        output = format_markdown(result)
-    elif output_format == "sarif":
-        try:
+    try:
+        if output_format == "json":
+            output = _format_scan_json(
+                result,
+                profile=profile,
+                policy_pass=policy_eval.policy_pass,
+                verify_pass=verification.verify_pass if verification is not None else True,
+                raw_score=raw_result.score,
+                effective_score=effective_score,
+                security_result=raw_result,
+                source_revision=getattr(args, "source_revision", None),
+                release_version=getattr(args, "release_version", None),
+                package_digest=getattr(args, "package_digest", None),
+                verification=verification,
+                release_baseline=release_baseline,
+                evidence_max_age_hours=evidence_max_age_hours,
+            )
+        elif output_format == "markdown":
+            output = format_markdown(result)
+        elif output_format == "sarif":
             output = format_sarif(result)
-        except NativeSarifProjectionError as error:
-            print(str(error), file=sys.stderr)
-            return 2
-    else:
-        output = build_plain_text(result)
+        else:
+            output = build_plain_text(result)
+    except (NativeSarifProjectionError, NativeRuleGuidanceError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    output = with_workspace_report(resolved, output_format, output)
+    if output_format == "text":
         print(output)
 
     if args.output:

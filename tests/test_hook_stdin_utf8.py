@@ -70,14 +70,13 @@ def test_failed_native_input_retains_only_event_metadata(monkeypatch: pytest.Mon
 
 @pytest.mark.parametrize("supports_attribution", [False, True])
 def test_event_file_admission_negotiates_attribution(tmp_path, monkeypatch, supports_attribution) -> None:
-    from codex_plugin_scanner.guard import hook_execution_environment
     from codex_plugin_scanner.guard.runtime import harness_attribution
 
     event_file = str(tmp_path / "event.json")
     for name in harness_attribution.CLI_HOOK_MARKERS:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CURSOR_SESSION_ID", "fixture-session")
-    monkeypatch.setattr(hook_execution_environment, "cli_hook_environment_inputs", lambda: None)
+    monkeypatch.setattr(native_payload_facts, "cli_hook_environment_inputs", lambda: None)
 
     def answer(feature, command, request, **kwargs):
         assert feature == "native-hook-cli-event-file-v1"
@@ -181,7 +180,6 @@ def test_older_runtime_does_not_take_ownership_of_os_stdin(
 def test_native_cli_stdin_uses_the_original_capture_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finished_at: float, oversized_environment: bool
 ) -> None:
-    from codex_plugin_scanner.guard import hook_execution_environment
 
     _mock_os_stdin(monkeypatch)
     native = tmp_path / "runtime"
@@ -190,7 +188,7 @@ def test_native_cli_stdin_uses_the_original_capture_deadline(
     if oversized_environment:
         features.append("native-hook-cli-stdin-admit-v1")
         monkeypatch.setattr(
-            hook_execution_environment,
+            native_payload_facts,
             "cli_hook_environment_inputs",
             lambda: ({"PATH": "x" * (native_payload_facts._CLI_STDIN_ENVIRONMENT_MAX_BYTES + 1)}, {}),
         )
@@ -284,7 +282,6 @@ def test_cli_routes_native_stdin_without_rereading_it(
 def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remaining_ms: int | None, expected_deadline: float, expired: bool
 ) -> None:
-    from codex_plugin_scanner.guard import hook_execution_environment
     from codex_plugin_scanner.guard.runtime import harness_attribution
 
     _mock_os_stdin(monkeypatch)
@@ -305,9 +302,7 @@ def test_cli_routes_combined_native_stdin_without_reopening_or_readmitting(
     monkeypatch.setattr(commands_hook, "time", clock)
     monkeypatch.setattr(native_payload_facts, "time", clock)
     monkeypatch.setattr(native_payload_facts, "native_runtime_status", lambda **_kwargs: status)
-    monkeypatch.setattr(
-        hook_execution_environment, "cli_hook_environment_inputs", lambda: ({"PATH": "/synthetic/bin"}, {})
-    )
+    monkeypatch.setattr(native_payload_facts, "cli_hook_environment_inputs", lambda: ({"PATH": "/synthetic/bin"}, {}))
 
     original = _PAYLOAD if remaining_ms is None else {**_PAYLOAD, "guard_remaining_ms": remaining_ms}
 

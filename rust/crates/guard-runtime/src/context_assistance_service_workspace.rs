@@ -50,6 +50,23 @@ impl Service {
         if !permitted {
             return Err("native_context_assistance_workspace_input_invalid".into());
         }
+        // A request can be drafted before the user enables project memory.
+        #[cfg(feature = "agent_network_mls")]
+        if let WorkspaceRequest::ClusterDraft {
+            network_id,
+            device_ref,
+            update,
+        } = request
+        {
+            return crate::context_assistance_engine::draft::access(
+                home,
+                &network_id,
+                &device_ref,
+                update,
+            )
+            .map(network_workspace_result)
+            .map_err(|_| "native_context_assistance_context_stale".to_owned());
+        }
         #[cfg(feature = "agent_network_mls")]
         if matches!(
             &request,
@@ -151,6 +168,18 @@ impl Service {
             Some(store.network_dispatch_generation().map_err(str::to_owned)?)
         } else {
             None
+        };
+        #[cfg(feature = "agent_network_mls")]
+        let request = {
+            let mut request = request;
+            if let WorkspaceRequest::StartClusterThread {
+                inboxes: Some(plan),
+                ..
+            } = &mut request
+            {
+                plan.generation = Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+            }
+            request
         };
         let result = actor.call(move |runtime, engine| match request {
             #[cfg(feature = "agent_network_mls")]

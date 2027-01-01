@@ -17,6 +17,14 @@ from codex_plugin_scanner.guard.mdm import runtime_request
 _FEATURE = "native-scanner-score-dimensions-v1"
 
 
+def _prior_request(request: runtime_request.RequestWithFeatures) -> dict[str, object]:
+    # The existing tests exercise the exact older selected runtime wire.
+    assert isinstance(request, runtime_request.RequestWithFeatures)
+    facts = request.build((_FEATURE,))
+    assert isinstance(facts, dict)
+    return dict(facts)
+
+
 def _cli_args(root: Path) -> list[str]:
     manifest = root / ".codex-plugin"
     manifest.mkdir(parents=True, exist_ok=True)
@@ -52,12 +60,12 @@ def test_selected_score_failure_does_not_publish(
     def run(
         feature: str,
         command: str,
-        request: Callable[[], dict[str, object]],
+        request: runtime_request.RequestWithFeatures,
         **kwargs: object,
     ) -> dict[str, object] | None:
         if feature != _FEATURE:
             return original(feature, command, request, **kwargs)
-        received.append(request())
+        received.append(_prior_request(request))
         if fault == "deep-response":
             raise RecursionError
         return {"weightedScore": False} if fault == "malformed" else None
@@ -170,11 +178,11 @@ def test_contradictory_native_score_is_not_published(
     original: Callable[..., dict[str, object] | None] = runtime_request.runtime_answer
 
     def run(
-        feature: str, command: str, request: Callable[[], dict[str, object]], **kwargs: object
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
     ) -> dict[str, object] | None:
         if feature != _FEATURE:
             return original(feature, command, request, **kwargs)
-        reply = _valid_score_reply(request())
+        reply = _valid_score_reply(_prior_request(request))
         if field == "weightedScore":
             reply[field] = 99
         else:
@@ -199,11 +207,11 @@ def test_noncanonical_evidence_label_rejects_whole_score(
     original: Callable[..., dict[str, object] | None] = runtime_request.runtime_answer
 
     def run(
-        feature: str, command: str, request: Callable[[], dict[str, object]], **kwargs: object
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
     ) -> dict[str, object] | None:
         if feature != _FEATURE:
             return original(feature, command, request, **kwargs)
-        reply = _valid_score_reply(request())
+        reply = _valid_score_reply(_prior_request(request))
         rows = cast(dict[str, dict[str, object]], reply["scoreDimensions"])
         rows[dimension]["evidence"] = "not-a-score-evidence-label"
         return reply
@@ -274,11 +282,11 @@ def test_action_selected_score_refusal_preserves_report_and_sidecar(
         monkeypatch.setattr(action_runner, "upsert_pr_comment", no_publication)
 
     def run(
-        feature: str, command: str, request: Callable[[], dict[str, object]], **kwargs: object
+        feature: str, command: str, request: runtime_request.RequestWithFeatures, **kwargs: object
     ) -> dict[str, object] | None:
         if feature != _FEATURE:
             return original(feature, command, request, **kwargs)
-        facts = request()
+        facts = _prior_request(request)
         score_requests.append(facts)
         return None if len(score_requests) == refuse_at else _valid_score_reply(facts)
 

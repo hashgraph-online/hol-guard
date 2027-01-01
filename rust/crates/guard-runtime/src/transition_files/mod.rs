@@ -110,15 +110,21 @@ pub(crate) use adapter_publication::{publish_request, AdapterPublication};
 pub(crate) use config_scope::{with_lifecycle_locks, within as within_config_scope, HeldDirectory};
 pub(crate) use inspect::resolve_lenient;
 pub(crate) use lease::{hold_install_lock, hold_opencode_lock};
+#[cfg(test)]
+pub(crate) use output::faults;
 pub(crate) use output::{managed_write, remove_no_follow, write_no_follow};
 pub(crate) use owned::{recover as recover_publication, with_owned, Owner, Spec as OwnedSpec};
 pub(crate) use owned_locks::Failure as OwnedFailure;
 pub(crate) use owned_ops::with_registered;
-pub(crate) use publication_recovery_prepare::prepare_recovery;
-pub(crate) use publication_repair_binding::bind_repair_verification;
-pub(crate) use publication_repair_publish::plan_repair_inverse;
-pub(crate) use publication_repair_request::rebuild_reviewed_inverse;
+pub(crate) use publication_recovery_prepare::{prepare_recovery, prepare_review};
+pub(crate) use publication_repair_binding::{bind_repair_verification, compare_repair};
+pub(crate) use publication_repair_plan::{checked_capture, verify_captured_repair};
+pub(crate) use publication_repair_publish::plan_legacy_repair;
+pub(crate) use publication_repair_request::{
+    build_review_fields, check_reviewed_plan, checked_inverse_capture, rebuild_reviewed_inverse,
+};
 pub(crate) use publication_request::{read_review_artifact, write_review_artifact};
+pub(crate) use publication_request_policy::repair_transport;
 pub(crate) use publication_short_replies::first_ask_due as short_replies_first_ask_due;
 
 /// The plan sizes `_record_files` accepts, with room for an install that
@@ -305,6 +311,9 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         }
         "publication_repair_plan" if flag("verify_before") => {
             Ok(publication_repair_plan::verify_before(args, &ask))
+        }
+        "publication_repair_claim_check" if flag("compare_bound") => {
+            Ok(publication_repair_publish::compare_bound(args, &ask))
         }
         "publication_repair_publish" if flag("prepare_inverse") => {
             Ok(publication_repair_publish::dispatch(args, &ask, false))

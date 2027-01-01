@@ -15,13 +15,14 @@
 //! a hook whose daemon context the bridge cannot reproduce exactly all take
 //! the daemon path unchanged.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use crate::claude_hook_bridge_http::remaining;
 use crate::claude_hook_bridge_render::py_strip;
+use crate::codex_hook_bridge_direct_paths::{resolved_directory, settled};
 #[cfg(unix)]
 use crate::codex_hook_bridge_direct_resident::send_to_live_resident;
 use crate::codex_hook_bridge_direct_resident::{
@@ -30,7 +31,6 @@ use crate::codex_hook_bridge_direct_resident::{
 use crate::codex_hook_response::{POST_TOOL_USE, PRE_TOOL_USE};
 
 pub(crate) const STATE_DIRECTORY: &str = "native-runtime";
-const DIRECT_RESULT_SCHEMA: &str = "guard-hook-direct-result.v1";
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 /// Claude Code's permission dialog, which the resident answers from the
 /// session's permission notice, and Codex's, which it leaves to Codex.
@@ -154,16 +154,6 @@ pub(crate) fn parse_hook_query(query: &str) -> Option<HookQuery> {
     Some(parsed)
 }
 
-/// The resolved absolute directory the daemon would use for a query value.
-/// Relative and `~` paths, and paths that do not resolve, return `None`.
-fn resolved_directory(value: &str) -> Option<PathBuf> {
-    let stripped = py_strip(value);
-    if !stripped.starts_with('/') {
-        return None;
-    }
-    std::fs::canonicalize(stripped).ok()
-}
-
 fn path_text(path: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
 }
@@ -194,7 +184,7 @@ pub(crate) fn direct_request(
     {
         return None;
     }
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_directory(query.guard_home.as_deref()?)? != resolved_guard_home {
         return None;
     }
@@ -260,7 +250,7 @@ fn bounded_request(
     let name = BOUNDED_DIRECT_HARNESSES
         .iter()
         .find(|name| **name == harness)?;
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_guard_home.as_path() != guard_home {
         return None;
     }
@@ -280,7 +270,7 @@ pub(crate) fn grok_direct_request(
     data: &str,
     budget: Duration,
 ) -> Option<Vec<u8>> {
-    let resolved_guard_home = std::fs::canonicalize(guard_home).ok()?;
+    let resolved_guard_home = settled(guard_home)?;
     if resolved_guard_home.as_path() != guard_home {
         return None;
     }
@@ -355,7 +345,9 @@ pub(crate) fn answered_response(output: &[u8]) -> Option<String> {
 /// [`answered_response`], telling a deferral from a reply it cannot use.
 fn answered_response_reporting(output: &[u8]) -> Result<String, DirectMiss> {
     let result: Value = serde_json::from_slice(output).map_err(|_| DirectMiss::Unanswered)?;
-    if result.get("schema").and_then(Value::as_str) != Some(DIRECT_RESULT_SCHEMA) {
+    if result.get("schema").and_then(Value::as_str)
+        != Some(crate::hook_direct::HOOK_DIRECT_RESULT_SCHEMA)
+    {
         return Err(DirectMiss::Unanswered);
     }
     match result.get("outcome").and_then(Value::as_str) {

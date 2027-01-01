@@ -35,10 +35,16 @@
 //! retries a live keyed failure. A notice without a live recovery owner stays
 //! pending until the client acknowledges its identifier after recovery.
 
+pub(crate) const SUBMIT_EDGE: &str = "submit_hook_edge_evidence";
+pub(crate) const SUBMIT_POST_EDGE: &str = "submit_post_tool_edge_evidence";
+pub(crate) const SUBMIT_ACTIVITY: &str = "submit_post_tool_activity";
+pub(crate) const RECOVERY_OWNER: &str = "resident";
+pub(crate) const ACTIVITY_RESPONSE_FIELDS: [&str; 3] =
+    ["policy_action", "prompted", "approval_reuse_status"];
+
 use std::io;
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::sync::TryLockError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -47,6 +53,8 @@ use serde_json::{json, Map, Value};
 pub(crate) mod contained_failure;
 #[path = "hook_evidence_final_pre_tool.rs"]
 mod final_pre_tool;
+#[path = "hook_evidence_writer_health.rs"]
+mod health;
 #[path = "hook_evidence_post_tool.rs"]
 mod post_tool;
 #[path = "hook_evidence_pre_tool.rs"]
@@ -54,6 +62,8 @@ mod pre_tool;
 #[path = "hook_evidence_writer_registry.rs"]
 mod registry;
 
+use health::idle_stats;
+pub(crate) use health::{health_stats, unreachable_health};
 pub(crate) use registry::{
     acknowledge_current_drained_fatal, acknowledge_drained_fatal, drained_fatal,
     drained_writer_health, record_direct, record_drained, record_edge_activity,
@@ -205,9 +215,14 @@ fn signals(resident: &ResidentWriter) -> (u64, Value) {
         && !resident.writer.has_exited()
         && fatal["store_key"].is_string()
     {
-        fatal["recovery_owner"] = json!("resident");
+        fatal["recovery_owner"] = json!(RECOVERY_OWNER);
     }
     (resident.mutations.swap(0, Ordering::SeqCst), fatal)
+}
+
+/// Only a live owner with a file identity can relieve the client of recovery.
+pub(crate) fn resident_owns_recovery(owner: &Value, keyed: bool) -> bool {
+    keyed && owner == RECOVERY_OWNER
 }
 
 /// No writer runs for this home, so there is nothing to report.
@@ -256,78 +271,6 @@ fn stats_payload(resident: &ResidentWriter) -> Value {
         "policy_mutations": mutations,
         "store_fatal": fatal,
         "started": true,
-    })
-}
-
-/// The writer's counters for the daemon's health details, without taking
-/// the signals its client reads: a health read must not swallow a policy
-/// mutation or a fatal store error.
-pub(crate) fn health_stats(guard_home: &Path) -> Value {
-    // Never waits on a slot that is starting or draining a writer.
-    let slot = slot(&canonical_home(guard_home));
-    let held = match slot.writer.try_lock() {
-        Ok(held) => Some(held),
-        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-        Err(TryLockError::WouldBlock) => None,
-    };
-    let mut payload = held
-        .as_ref()
-        .and_then(|held| held.as_ref())
-        .map(|resident| {
-            let stats = resident.writer.stats();
-            json!({
-                "queued": stats.queued,
-                "queued_bytes": stats.queued_bytes,
-                "accepted": stats.accepted,
-                "processed": stats.processed,
-                "dropped": stats.dropped,
-                "failures": stats.failures,
-                "recovered": stats.recovered,
-                "durable_pending": stats.durable_pending,
-                "degraded": stats.degraded,
-                "running": stats.running,
-                "receipt_accepted": stats.receipt_accepted,
-                "receipt_processed": stats.receipt_processed,
-                "receipt_deduped": stats.receipt_deduped,
-                "receipt_dropped": stats.receipt_dropped,
-                "receipt_failures": stats.receipt_failures,
-                "receipt_durable_pending": stats.receipt_durable_pending,
-                "started": true,
-            })
-        })
-        .unwrap_or_else(idle_stats);
-    if let Some(fields) = payload.as_object_mut() {
-        fields.remove("policy_mutations");
-        fields.remove("store_fatal");
-    }
-    payload
-}
-
-/// A writer that was never started has nothing queued and is not running.
-fn idle_stats() -> Value {
-    json!({
-        "queued": 0,
-        "queued_bytes": 0,
-        "accepted": 0,
-        "processed": 0,
-        "dropped": 0,
-        "failures": 0,
-        "recovered": 0,
-        "durable_pending": 0,
-        "degraded": false,
-        "running": false,
-        "receipt_accepted": 0,
-        "receipt_processed": 0,
-        "receipt_deduped": 0,
-        "receipt_dropped": 0,
-        "receipt_failures": 0,
-        "receipt_durable_pending": 0,
-        "policy_mutations": 0,
-        "store_fatal": Value::Null,
-        // Nothing has asked this home for a writer yet. A reader that treats
-        // `running: false` as a fault needs to tell that apart from a writer
-        // that was started and then stopped running.
-        "started": false,
     })
 }
 

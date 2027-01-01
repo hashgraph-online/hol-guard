@@ -2,8 +2,8 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040). It is **on by default on macOS** for Claude Code, Codex and Oh My Pi
-(see [Which harnesses have it on](#which-harnesses-have-it-on)) and off everywhere else until you turn
+(PR 3, GSB-T030 to GSB-T040). It is **on by default** for Claude Code on macOS, Linux and Windows, for Codex on macOS, and for Oh My Pi on macOS
+(see [Which harnesses have it on](#which-harnesses-have-it-on)), and off everywhere else until you turn
 it on. You turn it on or off per harness, and a harness you turned off stays off.
 
 ```bash
@@ -45,7 +45,33 @@ With contained entry on for the harness, a review Guard raises only because it c
 command (`native_command_review_required`, or an extension review whose rules carry only risks the
 sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
-- no network, except per-run loopback grants Guard issues itself. On macOS a program may also
+- no network, except per-run loopback grants Guard issues itself. A server the sandbox runs answers
+  this computer only: on macOS, Guard starts Node with a small piece of code that gives a server
+  the address `127.0.0.1` unless it names a loopback one. A Bun or Deno server does not run
+  that code, so it must name `127.0.0.1` itself or it asks first. A server also asks first, whatever
+  address it names, when its program uses worker threads or starts another program (other than
+  a Git `rev-parse`, or `node` with one script of the project that Guard reads too), or when a
+  command beside it could start a server of its own: a package script, a Git command other
+  than `rev-parse`, a program or a test file Guard cannot read. When a program that only
+  connects to a local port stands beside a check of the project that Guard does not read, as a
+  smoke test before `npm test` does, the port opens for outgoing connections alone: nothing in the
+  sandbox can serve on it, but the check can connect to it too. It asks first when the smoke test
+  loads a file of the project and the check runs before it, in the same pipeline or beside a
+  background job, because the check could replace that file. It also asks first when the smoke
+  test writes a file that could be code. The code also holds the sockets
+  below a server's `listen` to the local address. It does not run in worker threads or in other
+  programs, so Guard reads the program for those, and a program that names a module in a worked-out
+  way, by a full path or by a `file:` address asks first. So does a program that changes how Node
+  loads modules or runs text as code, a command that sets `NODE_PATH`, a program that hands `process` or the
+  global object on, takes `process` from any other object or works out the name of a member it asks of
+  them, a program that decodes text or hands `this` on and also looks up members by name, a program that replaces its own
+  process, one that loads project modules and may also write files other than data files, and one
+  that runs a file with a data ending as code. Guard does not read installed packages:
+  the code holds the servers a package starts in Node itself, but not in a worker thread or a program
+  of its own, and a Bun or Deno server that loads a package asks first. A program can still hide such
+  a use from any reading.
+  An older Node than 18.18 does not know the option that loads the code, so a server there stops
+  with an error before it starts. On macOS a program may also
   reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
   or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;
@@ -141,9 +167,9 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
 - **One temporary directory per session.** With contained entry on, every contained run in a
   harness session gets the same `$TMPDIR`, so a file one call leaves there is still there for the
   next. The directory sits in a per-user directory under the system temporary directory, is open
-  to your user alone, and is removed after 12 idle hours. A run refuses a directory that is a link,
-  belongs to someone else, or is open to other users. Other paths a run creates outside the
-  workspace stay unwritable until the session journal lands.
+  to your user alone, and is removed in the background after 12 idle hours. A run refuses a
+  directory that is a link, belongs to someone else, or is open to other users. Other paths a run
+  creates outside the workspace stay unwritable until the session journal lands.
 - **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a
@@ -186,6 +212,8 @@ In a sandboxed session the only things that stop or ask are:
    pins. [Protection cases and the stop that holds each](protection-case-stops.md) maps every
    protection case to its rule, its object, and whether the rule decides on the command text or
    on what the command resolves to.
+   On macOS this includes `local-server-address-limit` (screen `stay_on_this_machine`): a local
+   server Guard cannot keep to this computer asks instead of getting a port.
 2. **A held crossing class.** A crossing the box does not bound: package installs and one-shot
    executions, network clients and privilege escalation, and a commit that needs your signing
    keyring.
@@ -203,6 +231,8 @@ holds it.
 - `destructive-delete` and `restorable-history-stop`: removing the workspace (`destroys_workspace`,
   `find_delete`, `leaves_workspace`, `rsync_replaces_work`) and losing work Git does not hold
   (`loses_work`), plus a destructive Git verb (`keeps_destructive_git_review`).
+- `moved-file-overwrite-stop`: writing over a file under the name the same command just gave it
+  (`overwrites_what_it_moved`), also when a script handed to a shell takes both steps.
 - `literal-secret-screen`: a literal secret or identification number in the command text, which is
   already in the transcript (`holds_literal_secret`, `echoes_ssn`).
 - `git-metadata-write-screen`: a write into a repository's `.git` folder (`names_git_metadata`,
@@ -342,12 +372,25 @@ keep their reviews there.
 
 | Harness | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
+| Claude Code, Codex | yes | where the overlay probe passes | commands Guard reads in full |
+| Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
 | Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
-its review. Windows has a workspace-write sandbox that is off for every harness and still being
-tested ([ADR 0031](adr/0031-windows-workspace-write-box.md)).
+its review. The Windows sandbox has no shell in it: Guard reads the command into steps and starts each
+program itself ([ADR 0031](adr/0031-windows-workspace-write-box.md)). A shell script, `xargs`, a
+`while read` loop and most `$(…)` forms around a program therefore keep their review on Windows, even
+where the same command runs in the sandbox on macOS or Linux.
+
+These forms also keep their review on Windows, with the switch on:
+
+- a line carried on with a backslash, or a comment among the steps;
+- a save or `sed -i` after a `cd`;
+- a save whose file name is a variable;
+- a typed Python program after a `cd` that opens a `../` path, or that imports something when another
+  step stands between the `cd` and the program;
+- a `cd` into a tool's own folder in the home directory when that folder is a link, or when another
+  account can change it.
 
 ### What Linux needs
 
@@ -417,7 +460,8 @@ writes for test runners is wider than the distribution's, so leave that part out
 ### Which harnesses have it on
 
 `DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
-chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS. A fresh install and an existing
+chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS, and Claude Code
+on Windows and Linux. A fresh install and an existing
 install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
 setting is off for every harness. Older builds did not always record a turn-off, so a setting they
 saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
@@ -428,8 +472,9 @@ for every harness. `entry off` records itself even before anything else created 
 | Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
-| Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
-| Every harness on Windows | no floor gate and no live lane has run with the Windows sandbox yet |
+| Codex and Oh My Pi on Linux | no live lane has run a contained call through it there |
+| Codex on Windows | the route exists, but no live lane has run a contained call through it there |
+| Every other harness on Windows | no route takes its calls to the Windows sandbox |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
 cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only

@@ -16,7 +16,7 @@ from codex_plugin_scanner.guard.cli.commands_support_runtime_resolution import _
 from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.harness_posture import harness_posture_override
 from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact
-from codex_plugin_scanner.guard.native_hook_artifact_compose import native_hook_compose
+from codex_plugin_scanner.guard.native_resident_query import resident_query
 from codex_plugin_scanner.guard.protection_events import record_protection_event
 from tests.native_hook_artifact_facts_support import native_hook_artifact_facts
 
@@ -134,7 +134,7 @@ def _runtime_artifact_policy_action(
     *,
     guard_home: Path | None = None,
 ) -> GuardAction:
-    answer = native_hook_compose(
+    answer = resident_query(
         "config_action",
         {
             "policy_config": runtime_policy_config_facts(config, harness),

@@ -8,13 +8,16 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// How long a launch's refusal keeps a folder out of the box, and how long one
-/// over its size stands before the folder is searched again.
+/// How long a launch's refusal keeps a folder out of the box. A [`TOO_LARGE`]
+/// one stands until a search finds the folder small enough.
 pub(crate) const REFUSAL_AGE: Duration = Duration::from_secs(3600);
 pub(crate) const REFUSALS: &str = "contained-box-refused-v1";
 /// What the note holds when the folder was too large to search. Such a note
 /// stands until a search in the background finds the folder small enough.
 pub(crate) const TOO_LARGE: &[u8] = b"too large\n";
+/// What the note holds when the search ran out of time. That says how busy the
+/// machine was, so the note ages like any other and is looked at again sooner.
+pub(crate) const SLOW: &[u8] = b"slow\n";
 const REFUSED: &[u8] = b"refused\n";
 
 /// What tells a folder from another one that later takes its path.
@@ -76,6 +79,15 @@ pub fn record_too_large(guard_home: &Path, workspace: &Path) -> bool {
     folder_note(guard_home, workspace).is_some_and(|note| write(&note, TOO_LARGE))
 }
 
+/// Note that the launch ran out of time searching `workspace`. A folder noted
+/// as too large stays so noted.
+pub fn record_slow(guard_home: &Path, workspace: &Path) -> bool {
+    folder_note(guard_home, workspace).is_some_and(|note| {
+        let too_large = says_too_large(&note);
+        write(&note, if too_large { TOO_LARGE } else { SLOW })
+    })
+}
+
 /// Note a refusal of one command, when the folder itself is not the reason.
 pub fn record_command(guard_home: &Path, workspace: &Path, command: &str) -> bool {
     note(guard_home, workspace, Some(command)).is_some_and(|note| write(&note, REFUSED))
@@ -88,20 +100,33 @@ fn write(note: &Path, text: &[u8]) -> bool {
 }
 
 pub(crate) fn says_too_large(note: &Path) -> bool {
+    says(note, TOO_LARGE)
+}
+
+pub(crate) fn says_slow(note: &Path) -> bool {
+    says(note, SLOW)
+}
+
+fn says(note: &Path, wanted: &[u8]) -> bool {
     std::fs::symlink_metadata(note)
-        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == TOO_LARGE.len() as u64)
-        && std::fs::read(note).is_ok_and(|text| text == TOO_LARGE)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == wanted.len() as u64)
+        && std::fs::read(note).is_ok_and(|text| text == wanted)
 }
 
 pub(crate) fn written(note: &Path) -> Option<SystemTime> {
     std::fs::symlink_metadata(note).ok()?.modified().ok()
 }
 
-/// A note dated in the future counts as recent.
-pub(crate) fn recent(written: SystemTime) -> bool {
+/// Whether a note was written less than `age` ago. One dated in the future
+/// counts as new.
+pub(crate) fn younger_than(written: SystemTime, age: Duration) -> bool {
     SystemTime::now()
         .duration_since(written)
-        .map_or(true, |age| age < REFUSAL_AGE)
+        .map_or(true, |since| since < age)
+}
+
+pub(crate) fn recent(written: SystemTime) -> bool {
+    younger_than(written, REFUSAL_AGE)
 }
 
 /// Whether a launch refused `workspace` recently, or refused it for its size

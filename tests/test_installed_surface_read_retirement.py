@@ -89,6 +89,17 @@ def _selected_identity(kind: str):
     return identity.path.resolve(), identity.sha256, caps.build_sha
 
 
+def test_installed_inventory_contract_projection_current_or_prior(
+    monkeypatch: pytest.MonkeyPatch, _native_context_home: Path
+) -> None:
+    from tests.inventory_contract_projection_installed_support import assert_installed_inventory_contract_projection
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_inventory_contract_projection(_native_context_home, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
+
+
 def _read(
     daemon: NativeGuardDaemon,
     path: str,
@@ -112,12 +123,79 @@ def _read(
         return json.loads(response.read())
 
 
+def test_installed_cisco_security_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_cisco_security_installed_support import assert_installed_cisco_security
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_cisco_security(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_scanner_categories_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_category_installed_support import assert_installed_categories
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_categories(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_mcp_manifest_trust_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_mcp_manifest_trust_installed_support import assert_installed_mcp_manifest_trust
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_mcp_manifest_trust(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_native_plugin_release_evidence import _assert_installed_plugin_release_evidence
 
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
     _assert_installed_plugin_release_evidence(tmp_path, monkeypatch, kind=kind, selected=selected)
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_codex_hygiene_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_best_practices_category_installed_support import assert_installed_best_practices
+    from tests.scanner_operational_security_category_installed_support import assert_installed_operational
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    wheel = Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])
+    assert_installed_best_practices(kind, tmp_path, monkeypatch, wheel, selected[0])
+    assert_installed_operational(kind, tmp_path, monkeypatch, wheel, selected[0])
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_scanner_score_decision_current_or_prior(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_score_decision_installed_support import assert_installed_score_decision
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_score_decision(
+        kind, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_agent_plugins_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_agent_plugins_installed_support import assert_installed_agent_plugins
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_agent_plugins(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
     assert _selected_identity(kind) == selected
 
 
@@ -140,6 +218,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
     from tests.workspace_fix_installed_support import assert_installed_workspace_fix_verification
 
     assert_installed_workspace_fix_verification(tmp_path, monkeypatch, _selected_identity)
+
 
 def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
@@ -310,6 +389,17 @@ def _dashboard_contract(daemon: NativeGuardDaemon) -> None:
         assert response.read() == (package / "guard/daemon/static" / asset).read_bytes()
 
 
+def test_installed_consumer_artifact_persistence_current_or_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.consumer_artifact_persistence_installed_support import assert_installed_consumer_persistence
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_consumer_persistence(tmp_path, monkeypatch, kind)
+    assert _selected_identity(kind) == selected
+
+
 def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
     selected = _selected_identity(kind)
@@ -426,4 +516,26 @@ def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
     assert main(args) == 0
     assert capsys.readouterr().out.rstrip("\n") == cloud_status.render_cloud_status_text(payload)
     assert _sync_state(store) == before
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_workspace_assessment_summary_current_or_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.workspace_assessment_sync_installed_support import assert_installed_assessment_summary
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_assessment_summary(tmp_path, monkeypatch, kind, selected)
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_scanner_rule_guidance_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.scanner_rule_guidance_installed_support import assert_installed_guidance
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    assert_installed_guidance(
+        kind, tmp_path, monkeypatch, Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]), selected[0]
+    )
     assert _selected_identity(kind) == selected

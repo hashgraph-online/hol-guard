@@ -18,7 +18,8 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,6 +30,8 @@ from .native_context import (
     _resolve_digest_home,
     ensure_resident_prerequisite,
 )
+from .native_ordered_json import OrderedJson as OrderedJson
+from .native_ordered_json import OrderedValueTooLargeError as OrderedValueTooLargeError
 from .native_resident_client import native_resident_client_ready, native_resident_client_request
 from .native_resident_prerequisite_reason import prerequisite_unavailable_code
 from .native_runtime import NativeRuntimeStatus, _isolated_environment, _native_error, native_runtime_status
@@ -41,6 +44,38 @@ from .native_runtime_resilience import (
 
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _MAX_DEADLINE_BUDGET_MS = 9_000
+_MAX_REQUEST_BYTES = 6 * 1024 * 1024
+
+
+class ResidentDecisionError(RuntimeError):
+    """An unavailable or malformed bound decision."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def resident_document(
+    plan: Mapping[str, Any], kind: str, inputs: Mapping[str, object], *, guard_home: Path, deadline: float | None = None
+) -> dict[str, Any]:
+    """Fetch a document using a packaged operation and its strict reply shape."""
+    from .native_execution import _matches_variant, _resident_request
+
+    spec = ResidentOperation(**plan["operation"], error=ResidentDecisionError)
+    timeout = spec.timeout_seconds
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+    if timeout <= 0:
+        raise ResidentDecisionError(spec.unavailable)
+
+    def validate(payload: dict[str, Any]) -> None:
+        if not _matches_variant(payload, plan["reply"]):
+            raise ResidentDecisionError(spec.invalid)
+
+    operation = replace(spec, feature=plan["feature"], timeout_seconds=timeout)
+    query = {"kind": kind, "inputs": dict(inputs)}
+    request = partial(_resident_request, max_request_bytes=_MAX_REQUEST_BYTES)
+    return dict(resident_decide(operation, request, query, guard_home, validate)["response"])
 
 
 @dataclass(frozen=True, slots=True)

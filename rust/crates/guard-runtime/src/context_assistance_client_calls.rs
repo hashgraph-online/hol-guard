@@ -38,6 +38,15 @@ pub(crate) fn agent(
     input: Value,
     held: Option<&HeldLease>,
 ) -> Result<Value, String> {
+    agent_until(guard_home, input, held, None)
+}
+
+pub(crate) fn agent_until(
+    guard_home: &str,
+    input: Value,
+    held: Option<&HeldLease>,
+    deadline: Option<Instant>,
+) -> Result<Value, String> {
     let watching = input.get("action").and_then(Value::as_str) == Some("watch");
     let timeout = if watching {
         Duration::from_millis(300)
@@ -52,6 +61,12 @@ pub(crate) fn agent(
     let digest =
         crate::package_authority_op::request_digest_with_limit(&request, MAX_AGENT_REQUEST_BYTES)
             .map_err(|_| format!("{CODE_PREFIX}request_invalid"))?;
+    let timeout = deadline.map_or(timeout, |end| {
+        timeout.min(end.saturating_duration_since(Instant::now()))
+    });
+    if timeout.is_zero() {
+        return Err(format!("{CODE_PREFIX}deadline_exceeded"));
+    }
     let payload = send(
         guard_home,
         "context_agent",

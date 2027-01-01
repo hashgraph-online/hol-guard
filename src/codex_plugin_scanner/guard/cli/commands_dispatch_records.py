@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 
 from ..aibom_cli import _AIBOM_CLOUD_SYNC_OPTIONS, AibomCliOptions, AibomExportFormat
+from ..native_aibom_attribution import NativeAibomAttributionError
 from ..native_aibom_stored_export import NativeStoredExportError
 from ..native_aibom_summaries import NativeAibomSummariesError
 from ..native_inventory_url_redaction import NativeInventoryUrlRedactionError
@@ -249,8 +250,8 @@ def _run_guard_inventory_command(
                 generated_at=generated_at,
                 options=_aibom_cli_options_from_args(args),
             )
-        except NativeInventoryUrlRedactionError as error:
-            return _inventory_redaction_unavailable("inventory", args, error)
+        except (NativeInventoryUrlRedactionError, NativeAibomAttributionError) as error:
+            return _aibom_native_unavailable("inventory", args, error)
     else:
         payload = {"generated_at": generated_at, "items": store.list_inventory()}
     if getattr(args, "sync", False):
@@ -262,15 +263,22 @@ def _run_guard_inventory_command(
     return 0
 
 
-def _inventory_redaction_unavailable(
-    kind: str, args: argparse.Namespace, error: NativeInventoryUrlRedactionError
+def _aibom_native_unavailable(
+    kind: str,
+    args: argparse.Namespace,
+    error: NativeInventoryUrlRedactionError | NativeAibomSummariesError | NativeAibomAttributionError,
 ) -> int:
-    """Refuse an export the resident could not redact, without a Python fallback."""
-
+    """Refuse an incomplete report without returning fabricated evidence."""
     if getattr(args, "json", False) or kind in {"aibom", "inventory"}:
         _emit(kind, {"error": str(error)}, True)
     else:
-        print(f"Inventory URL redaction is unavailable: {error}", file=sys.stderr)
+        if isinstance(error, NativeAibomAttributionError):
+            subject = "AIBOM scanner attribution is"
+        elif isinstance(error, NativeAibomSummariesError):
+            subject = "AIBOM report summaries are"
+        else:
+            subject = "Inventory URL redaction is"
+        print(f"{subject} unavailable: {error}", file=sys.stderr)
     return 1
 
 
@@ -298,10 +306,8 @@ def _run_guard_aibom_command(
                 generated_at=generated_at,
                 options=aibom_options,
             )
-        except NativeInventoryUrlRedactionError as error:
-            return _inventory_redaction_unavailable("aibom.status", args, error)
-        except NativeAibomSummariesError as error:
-            return _aibom_summaries_unavailable("aibom.status", args, error)
+        except (NativeInventoryUrlRedactionError, NativeAibomSummariesError, NativeAibomAttributionError) as error:
+            return _aibom_native_unavailable("aibom.status", args, error)
         _emit("aibom.status", payload, getattr(args, "json", False))
         return 0
     if aibom_command == "sync":
@@ -338,8 +344,12 @@ def _run_guard_aibom_command(
             else:
                 print(message, file=sys.stderr)
             return 1
-        except (OSError, RuntimeError) as error:
-            message = str(error) if isinstance(error, RuntimeError) else "Guard Cloud AIBOM sync failed."
+        except (OSError, RuntimeError, NativeAibomAttributionError) as error:
+            message = (
+                str(error)
+                if isinstance(error, (RuntimeError, NativeAibomAttributionError))
+                else "Guard Cloud AIBOM sync failed."
+            )
             if getattr(args, "json", False):
                 _emit("aibom.sync", {"synced": False, "error": message}, True)
             else:
@@ -357,10 +367,8 @@ def _run_guard_aibom_command(
             options=aibom_options,
             export_format=resolved_format,
         )
-    except NativeInventoryUrlRedactionError as error:
-        return _inventory_redaction_unavailable("aibom", args, error)
-    except NativeAibomSummariesError as error:
-        return _aibom_summaries_unavailable("aibom", args, error)
+    except (NativeInventoryUrlRedactionError, NativeAibomSummariesError, NativeAibomAttributionError) as error:
+        return _aibom_native_unavailable("aibom", args, error)
     except NativeStoredExportError as error:
         _emit("aibom", {"error": str(error)}, True)
         return 1
@@ -369,16 +377,6 @@ def _run_guard_aibom_command(
         return 0
     _emit("aibom", payload, True)
     return 0
-
-
-def _aibom_summaries_unavailable(kind: str, args: argparse.Namespace, error: NativeAibomSummariesError) -> int:
-    """Fail closed with the resident's code; the counts are never recomputed here."""
-
-    if getattr(args, "json", False) or kind == "aibom":
-        _emit(kind, {"error": str(error)}, True)
-    else:
-        print(f"AIBOM report summaries are unavailable: {error}", file=sys.stderr)
-    return 1
 
 
 def _run_guard_abom_command(
@@ -689,7 +687,13 @@ def _run_guard_settings_command(
             return 2
         _emit("settings.approval-totp", payload, getattr(args, "json", False))
         return 0
-    _emit("settings", _guard_cli_settings_payload(config), getattr(args, "json", False))
+    # Only bare settings/list select standalone inspection. A committed set
+    # retains the existing editable-view acknowledgment contract.
+    _emit(
+        "settings",
+        _guard_cli_settings_payload(config, read_only=settings_sub in (None, "list")),
+        getattr(args, "json", False),
+    )
     return 0
 
 

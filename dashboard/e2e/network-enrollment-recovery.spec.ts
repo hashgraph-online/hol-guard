@@ -112,7 +112,7 @@ for (const { mode, title } of [
     const { calls, openTab, panel, readSaved, releaseFirst } = await enrollFixture(page, mode);
     try {
       await expect.poll(() => calls).toHaveLength(2);
-      await openTab("Activity");
+      await openTab("Your Clusters");
       await openTab("Agents");
       await panel.getByRole("button", { name: "Retry saved registration" }).click();
       if (mode === "stale") {
@@ -139,7 +139,7 @@ for (const { mode, title } of [
         expect(calls.at(-1)).toEqual({ action: "registration", body: { runtime_id: runtimeId, intent_id } });
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       }
-      await openTab("Activity");
+      await openTab("Your Clusters");
       await openTab("Agents");
       if (mode === "stale") {
         await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
@@ -252,7 +252,7 @@ test("a failed focus refresh hides the draft until status returns and recovery f
   await expect(panel).toBeHidden();
   // A malformed audit reply must not unmount the recovery controls.
   await page.route("**/agent-network/audit", route => route.fulfill({ json: {} }));
-  await openTab("Audit");
+  await openTab("History");
   await expect(page.getByText("Guard could not read local Cluster audit.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Acknowledge recovery" })).toBeVisible();
 });
@@ -260,7 +260,7 @@ test("a failed focus refresh hides the draft until status returns and recovery f
 test("a different Cloud owner never sees another account's saved confirmation", async ({ page }) => {
   const { panel, openTab, calls } = await enrollFixture(page, "pending");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
-  await openTab("Activity");
+  await openTab("Your Clusters");
   await page.route("**/broker/intent", route => route.fulfill({status:409,json:{error:"network_selection_changed"}}));
   await openTab("Agents");
   await expect(panel.getByRole("alert")).toContainText("Cloud workspace");
@@ -277,7 +277,7 @@ test("a different Cloud owner never sees another account's saved confirmation", 
 test("switching between two Cloud receipts preserves both and verifies the selected owner", async ({ page }) => {
   const { panel, openTab, calls } = await enrollFixture(page, "pending");
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
-  await openTab("Activity");
+  await openTab("Your Clusters");
   const other = { ...confirmation, intent_id: "e".repeat(64), display_name: "Other account" };
   await page.evaluate(({ key, receipt }) => {
     sessionStorage.setItem(key + "-parked", JSON.stringify(receipt));

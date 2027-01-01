@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
-from tests.test_codex_live_decision_revalidation import _raw_input_runtime
 
 pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
@@ -55,10 +54,9 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
     hook_input = '{"hook_event_name":"PreToolUse","tool_input":{"command":"git status"}}'
     hook_payload = {"hook_event_name": "PreToolUse", "tool_input": {"command": "git status"}}
     verdict = {"decision": "allow"}
-    runtime = _raw_input_runtime()
     reviewed = []
     projection = {
-        "hook_payload": revalidation_module._Tagger().tag(hook_payload),
+        "hook_payload": revalidation_module.OrderedJson(revalidation_module._WIRE).tag(hook_payload),
         "precheck": {
             "review_required": True,
             "claimed_saved_allow_hash": "fixture-approval-hash",
@@ -66,30 +64,18 @@ def test_fresh_review_receives_the_payload_decoded_by_the_resident(
         },
     }
 
-    def precheck(build, **_kwargs):
-        assert not prepared_by_store, "The store already rebuilt the original action"
-        query, tagger = build(False)
-        assert query["hook_input"] == hook_input
-        assert _kwargs["runtime_status"] is runtime
-        assert _kwargs["required_feature"] == revalidation_module._INPUT_FEATURE
-        assert _kwargs["operation"] == "codex_live_input"
-        assert tagger.tag(hook_payload) == projection["hook_payload"]
-        return projection
+    def precheck(command, _deadline, request, _respond, **_kwargs):
+        assert command == "codex-live-session"
+        frame = request["review_input"]
+        assert frame["input"]["hook_input"] == hook_input
+        assert frame["prepared"] == (prepared or {})
+        return {"original": frame["prepared"].get("original_input", projection), "workspace": str(tmp_path)}
 
     def reviewer(payload, workspace, claimed_hash, request_id):
         reviewed.append((payload, workspace, claimed_hash, request_id))
         return verdict
 
-    def no_extra_projection(*_args, **_kwargs):
-        pytest.fail("The resident decoded an already projected payload twice")
-
-    def unexpected_settlement(*_args, **_kwargs):
-        pytest.fail("The fresh review called the legacy verdict operation")
-
-    monkeypatch.setattr(revalidation_module, "native_runtime_status", lambda **_kwargs: runtime)
-    monkeypatch.setattr(revalidation_module, "_call", precheck)
-    monkeypatch.setattr(revalidation_module, "_project_input", no_extra_projection)
-    monkeypatch.setattr(revalidation_module, "native_hook_compose", unexpected_settlement)
+    monkeypatch.setattr(revalidation_module, "session", precheck)
     prepared = (
         {
             "precheck": {

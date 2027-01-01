@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None, decide: Decide = _native_decide) -> int:
         return 0
     contract = json.loads(text)
     apply_claim(contract, receipt, claim)
-    CONTRACT.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    CONTRACT.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     sys.path.insert(0, str(ROOT / "scripts"))
     import generate_harness_claims
 

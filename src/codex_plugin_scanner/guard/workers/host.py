@@ -102,6 +102,7 @@ class WorkerHost:
         self._policy_prepare_thread: threading.Thread | None = None
         self._attention: Any = None
         self._installed_authority_admitted = False
+        self._installed_authority_retry: Any = None
 
     def _record(self, code: str) -> None:
         _LOGGER.warning("Guard worker host error: %s", code)
@@ -271,9 +272,10 @@ class WorkerHost:
 
         if self._installed_authority_admitted:
             return
-        from ..extension_control_host import migrate_installed_authority
+        from ..extension_control_host import MigrationRetry
 
-        self._installed_authority_admitted = migrate_installed_authority(self.store, on_phase=on_phase)
+        self._installed_authority_retry = self._installed_authority_retry or MigrationRetry()
+        self._installed_authority_admitted = self._installed_authority_retry.attempt(self.store, on_phase=on_phase)
 
     def _start_private_state_resident(self) -> None:
         """Opens the Windows resident stream beside admission.

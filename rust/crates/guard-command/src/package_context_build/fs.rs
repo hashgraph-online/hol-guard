@@ -8,14 +8,23 @@
 //! (`RuntimeError` for a symlink loop, or an unexpected `stat` failure) become
 //! [`BuildError::Fatal`], which fails the whole build closed.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
-use std::fs::{self, Metadata, OpenOptions};
+use std::fs::{self, Metadata};
+#[cfg(unix)]
+use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 
 use crate::codex_output_py::PyPath;
 
+#[cfg(windows)]
+use super::fs_windows::{absent_error, file_state, open_unlinked};
+use super::windows_paths;
 use super::{BuildError, Built};
 
 pub(super) const MAX_CONFIG_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -32,6 +41,7 @@ pub(super) enum ResolveError {
     /// `OSError`: the path does not exist or a component is unusable.
     Os,
     /// `RuntimeError`: a symlink loop.
+    #[cfg_attr(windows, allow(dead_code))]
     Loop(String),
 }
 
@@ -76,33 +86,53 @@ pub(super) fn normpath(path: &str) -> String {
     format!("{}{}", "/".repeat(initial), parts.join("/"))
 }
 
+#[cfg(unix)]
+fn absent_error(code: i32) -> bool {
+    code == libc::ENOENT || code == libc::ENOTDIR || code == libc::EBADF || code == libc::ELOOP
+}
+
 fn ignored_stat_error(error: &std::io::Error) -> bool {
     match error.raw_os_error() {
-        Some(code) => {
-            code == libc::ENOENT
-                || code == libc::ENOTDIR
-                || code == libc::EBADF
-                || code == libc::ELOOP
-        }
+        Some(code) => absent_error(code),
         None => error.kind() == ErrorKind::InvalidInput,
     }
 }
 
 impl Fs {
-    pub(super) fn new(cwd: &str, home: &str, home_env: Option<&str>) -> Self {
-        Self {
-            cwd: cwd.to_owned(),
-            home: home.to_owned(),
-            home_env: home_env.map(str::to_owned),
-        }
+    pub(super) fn new(cwd: &str, home: &str, home_env: Option<&str>) -> Built<Self> {
+        let fact = |path: &str| {
+            windows_paths::model(path)
+                .ok_or_else(|| BuildError::Fatal("unsupported client process path".to_owned()))
+        };
+        Ok(Self {
+            cwd: fact(cwd)?,
+            home: fact(home)?,
+            // Windows programs take the profile directory, not `HOME`.
+            home_env: home_env.filter(|_| cfg!(unix)).map(str::to_owned),
+        })
     }
 
+    /// The folder the request came from, in the path model.
+    pub(super) fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    /// A path from the request, the environment or a file, in the path model.
+    pub(super) fn input(&self, path: &str) -> Built<String> {
+        windows_paths::model_from(path, &self.cwd)
+            .ok_or(BuildError::Unavailable("unsupported_configuration"))
+    }
+
+    /// The native path to hand to the file system. A path with no native
+    /// spelling names nothing that could be opened; the NUL makes every call
+    /// report it as absent.
     pub(super) fn fs_path(&self, path: &str) -> PathBuf {
-        if is_absolute(path) {
-            PathBuf::from(path)
+        let absolute = if is_absolute(path) {
+            path.to_owned()
         } else {
-            PathBuf::from(&self.cwd).join(path)
-        }
+            join_posix(&self.cwd, path)
+        };
+        PathBuf::from(windows_paths::native(&absolute).unwrap_or_else(|| "\0".to_owned()))
     }
 
     /// `Path.stat()` / `Path.lstat()` where `ENOENT`-like failures mean "absent".
@@ -142,7 +172,8 @@ impl Fs {
     /// `~name` needs a passwd lookup the resident does not perform, so it fails
     /// the build (Python raised or expanded depending on the account).
     pub(super) fn expanduser(&self, path: &str) -> Built<String> {
-        let parsed = PyPath::new(path);
+        let path = self.input(path)?;
+        let parsed = PyPath::new(&path);
         if parsed.is_absolute() {
             return Ok(parsed.to_string());
         }
@@ -182,14 +213,25 @@ impl Fs {
         } else {
             format!("{}/{path}", self.cwd)
         };
+        Self::resolve_absolute(path, &absolute, strict)
+    }
+
+    #[cfg(windows)]
+    fn resolve_absolute(_path: &str, absolute: &str, strict: bool) -> Result<String, ResolveError> {
+        super::fs_windows::resolve(&super::windows_paths::normpath_windows(absolute), strict)
+    }
+
+    #[cfg(unix)]
+    fn resolve_absolute(path: &str, absolute: &str, strict: bool) -> Result<String, ResolveError> {
         let mut seen = BTreeMap::new();
-        let (resolved, complete) = Self::join_realpath("/", &absolute, strict, &mut seen)?;
+        let (resolved, complete) = Self::join_realpath("/", absolute, strict, &mut seen)?;
         if !complete {
             return Err(ResolveError::Loop(format!("Symlink loop from {path}")));
         }
         Ok(normpath(&resolved))
     }
 
+    #[cfg(unix)]
     fn join_realpath(
         start: &str,
         rest: &str,
@@ -278,6 +320,7 @@ impl Fs {
 }
 
 /// `posixpath.split(path)[0]` for an absolute, normalised `path`.
+#[cfg(unix)]
 fn parent_of(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     match trimmed.rfind('/') {
@@ -305,14 +348,28 @@ fn unreadable() -> BuildError {
     BuildError::Unavailable("unreadable_configuration")
 }
 
-fn identity(meta: &Metadata) -> (u64, u64, u64, i128, i128) {
-    (
+/// Open for reading without following a link in the last component.
+#[cfg(unix)]
+fn open_unlinked(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+#[cfg(unix)]
+type FileState = (u64, u64, u64, i128, i128);
+
+/// What must not move while the file is read.
+#[cfg(unix)]
+fn file_state(_file: &File, meta: &Metadata) -> std::io::Result<FileState> {
+    Ok((
         meta.dev(),
         meta.ino(),
         meta.size(),
         i128::from(meta.mtime()) * 1_000_000_000 + i128::from(meta.mtime_nsec()),
         i128::from(meta.ctime()) * 1_000_000_000 + i128::from(meta.ctime_nsec()),
-    )
+    ))
 }
 
 impl ContextFiles {
@@ -338,26 +395,25 @@ impl ContextFiles {
         } else {
             path.to_owned()
         };
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(fs_facts.fs_path(&resolved))
-            .map_err(|_| unreadable())?;
+        let file = open_unlinked(&fs_facts.fs_path(&resolved)).map_err(|_| unreadable())?;
         let before = file.metadata().map_err(|_| unreadable())?;
         if !before.is_file() {
             return Err(BuildError::Unavailable("unsupported_configuration"));
         }
-        if before.size() > maximum_bytes || self.total_bytes + before.size() > MAX_CONTEXT_BYTES {
+        let state = file_state(&file, &before).map_err(|_| unreadable())?;
+        if before.len() > maximum_bytes || self.total_bytes + before.len() > MAX_CONTEXT_BYTES {
             return Err(BuildError::Unavailable("oversized_configuration"));
         }
         let mut payload =
-            Vec::with_capacity(usize::try_from(before.size().min(READ_CHUNK_BYTES)).unwrap_or(0));
+            Vec::with_capacity(usize::try_from(before.len().min(READ_CHUNK_BYTES)).unwrap_or(0));
         (&file)
-            .take(before.size())
+            .take(before.len())
             .read_to_end(&mut payload)
             .map_err(|_| unreadable())?;
         let after = file.metadata().map_err(|_| unreadable())?;
-        if payload.len() as u64 != before.size() || identity(&before) != identity(&after) {
+        if payload.len() as u64 != before.len()
+            || file_state(&file, &after).map_err(|_| unreadable())? != state
+        {
             return Err(BuildError::Unavailable(
                 "configuration_changed_during_review",
             ));

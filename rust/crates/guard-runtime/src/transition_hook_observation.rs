@@ -10,6 +10,12 @@ const PROBE_SCHEMA: &str = "hol-guard.transition-hook-probe.v1";
 const OBSERVATION_SCHEMA: &str = "hol-guard.transition-hook-observation.v1";
 const REQUEST_PREFIX: &str = "transition-hook-";
 
+const REQUEST_HEX_LEN: usize = 32;
+
+pub(crate) fn probe_transport() -> Value {
+    json!({"field": PROBE_FIELD, "schema": PROBE_SCHEMA, "request": format!("{REQUEST_PREFIX}[0-9a-f]{{{REQUEST_HEX_LEN}}}")})
+}
+
 fn lowercase_hex(text: &str) -> bool {
     text.bytes()
         .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
@@ -22,9 +28,9 @@ fn canonical_uuid(text: &str) -> bool {
         && text.split('-').all(lowercase_hex)
 }
 
-fn request_id(text: &str) -> bool {
+pub(crate) fn request_id(text: &str) -> bool {
     text.strip_prefix(REQUEST_PREFIX)
-        .is_some_and(|rest| rest.len() == 32 && lowercase_hex(rest))
+        .is_some_and(|rest| rest.len() == REQUEST_HEX_LEN && lowercase_hex(rest))
 }
 
 /// The `(operation_id, request_id)` a payload's probe names, if it is valid.
@@ -79,16 +85,15 @@ pub(crate) fn observe(payload: &Value, receipt: &Value) -> Option<Value> {
     }))
 }
 
+pub(crate) const RESPONSE_FIELD: &str = "guard_transition_observation";
+
 /// Carry a checked probe observation on the final harness response.
 pub(crate) fn attach(reply: &mut Value, transition: Option<&Value>) {
     let observation = transition
         .and_then(|transition| transition.get("observation"))
         .filter(|observation| observation.is_object());
     if let (Some(reply), Some(observation)) = (reply.as_object_mut(), observation) {
-        reply.insert(
-            "guard_transition_observation".to_owned(),
-            observation.clone(),
-        );
+        reply.insert(RESPONSE_FIELD.to_owned(), observation.clone());
     }
 }
 

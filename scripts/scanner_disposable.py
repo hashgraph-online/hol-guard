@@ -19,7 +19,7 @@ from pathlib import Path, PurePosixPath
 
 from mcp.types import CallToolResult, InitializeResult
 
-from codex_plugin_scanner.guard.schemas.release_scan import _files, _read
+from codex_plugin_scanner.guard.schemas.release_scan import _files, _source
 from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.release_binding import compare_release_write
 from codex_plugin_scanner.release_measurement import ReleaseSource
@@ -387,7 +387,7 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
 
 
 def _snapshot(root: Path, commit: Path) -> ReleaseSource:
-    return ReleaseSource(_read(str(commit), 65536), _files(root))
+    return _source(commit, _files(root))
 
 
 def main(argv=None) -> int:

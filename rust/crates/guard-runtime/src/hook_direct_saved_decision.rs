@@ -126,6 +126,15 @@ fn answer_once(
         control_digest,
     };
     let receipt = parsed.get("receipt");
+    if cfg!(windows) {
+        // The daemon alone applies saved decisions on Windows.
+        if !receipt::asked(context) {
+            return Err(HookDirectDefer::SavedDecision);
+        }
+        let response = receipt::undecided(context, &result, receipt, &input)?;
+        parsed["harness_response"] = response;
+        return Ok(parsed);
+    }
     let (artifact_id, exact) = query::exact_action(&input, &result, receipt)?;
     let encoded = serde_json::to_vec(&exact).map_err(|_| HookDirectDefer::SavedDecision)?;
     if encoded.len() * ESCAPE_FACTOR + ENVELOPE_BYTES > NATIVE_EXACT_ACTION_MAX_BYTES {
@@ -212,10 +221,8 @@ fn answer_once(
     // so it never weakens a block, a floor or a risk signal on the operands.
     let reason = result.get("reason_code").and_then(Value::as_str);
     if custom == Some(ReviewVerdict::Allowed) && overridable(&result) && grant_lifts(reason) {
-        let mut allowed = result.clone();
-        for key in ["decision", "minimum_action", "policy_action"] {
-            allowed.insert(key.to_owned(), json!("allow"));
-        }
+        let allowed =
+            crate::runtime_known_vulnerable::granted(Path::new(context.guard_home), &result);
         let response =
             render(context.harness, &allowed, "accepted").ok_or(HookDirectDefer::SavedDecision)?;
         admit_if_accepted(context, &response, true);
@@ -229,6 +236,8 @@ fn answer_once(
             admit_if_accepted(context, &response, !handed);
             (response, None)
         }
+        // A launcher's question about its own step asks nobody.
+        None if receipt::asked(context) => (receipt::standing(context, &result), None),
         None => {
             // Past the ask cap the session is paused, and no card is filed (BPN-T069).
             let call = live::call(context);
@@ -438,6 +447,9 @@ pub(crate) mod consume;
 
 #[path = "hook_direct_saved_live.rs"]
 mod live;
+
+#[path = "hook_direct_saved_receipt.rs"]
+mod receipt;
 
 #[path = "hook_direct_saved_portable.rs"]
 mod portable;

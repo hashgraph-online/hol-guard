@@ -361,7 +361,21 @@ pub(crate) fn dispatch(
         "record_inventory_artifact" => inventory::record_inventory_artifact(connection, args),
         "mark_inventory_removed" => inventory::mark_removed(connection, args),
         "list_artifact_inventory" => inventory::list_inventory(connection, args),
+        crate::guard_store_fleet_prepared_v3::PREPARE => {
+            if source != "default"
+                || std::path::Path::new(&request.store_path)
+                    != std::path::Path::new(guard_home).join("guard.db").as_path()
+            {
+                return Err(StoreError::Invalid(
+                    "native_guard_store_fleet_preparation_invalid",
+                ));
+            }
+            crate::guard_store_fleet_prepared_v3::prepare(connection, guard_home, args)
+        }
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
+        "record_consumer_artifact_persistence" => {
+            crate::guard_store_consumer_artifact_persistence::persist(connection, args)
+        }
         "consumer_artifact_history" => {
             crate::guard_store_consumer_history::history(connection, args)
         }
@@ -371,7 +385,7 @@ pub(crate) fn dispatch(
         "next_aibom_trust_attestation_sequence" => {
             inventory::next_attestation_sequence(connection, args)
         }
-        "add_receipt" => receipt_writes::add_receipt(connection, args),
+        m if receipt_writes::handles(m) => receipt_writes::dispatch(connection, m, args),
         "record_tool_call_evidence" => {
             tool_call_evidence::record_tool_call_evidence(connection, args)
         }
@@ -400,6 +414,9 @@ pub(crate) fn dispatch(
         }
         "get_approval_request" => {
             approval_reads::get_approval_request(connection, guard_home, args, owner)
+        }
+        "get_launch_approval_rows" => {
+            approval_reads::launch_rows(connection, guard_home, args, owner)
         }
         "get_raw_approval_request_snapshot" => approval_reads::raw_row::get(connection, args),
         "list_approval_requests" => {
@@ -562,7 +579,7 @@ pub(crate) fn dispatch(
         "maintain_storage" => storage_maintenance::maintain(connection, args),
         "run_storage_housekeeping" => storage_maintenance::housekeeping(connection),
         _ if connect::handles(method) => connect::dispatch(connection, method, args),
-        _ if state_ops::handles(method) => state_ops::dispatch(connection, method, args),
+        _ if state_ops::scopes(method) => state_ops::scoped(connection, method, args, request),
         _ if local_cli_reads::handles(method) => {
             local_cli_reads::dispatch(connection, method, args)
         }

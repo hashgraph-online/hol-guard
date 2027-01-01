@@ -107,6 +107,12 @@ pub(crate) fn git_fetch_every_remote(arguments: &[String]) -> Option<bool> {
     git::fetch_reach(arguments)
 }
 
+/// Whether a refspec copies one branch of `origin` onto the tracking ref of
+/// the same name, as a single-branch clone configures.
+pub(crate) fn tracked_ref(value: &str) -> Option<&str> {
+    git::tracked_ref(value)
+}
+
 /// The arguments after leading `-C` routes that stay within the workspace,
 /// whatever the subcommand. Remote and worktree proofs start from here.
 pub(crate) fn git_routed_arguments<'a>(

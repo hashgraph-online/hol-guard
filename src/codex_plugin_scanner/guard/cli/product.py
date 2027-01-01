@@ -138,6 +138,7 @@ def _build_guard_product_payload(
         "harnesses": harnesses,
         "connector_setup": connector_setup_status(store, approval_center_url),
         "browser_protection": browser_protection(context),
+        "blood_problem_list": store.get_sync_payload("blood_problem_list_status_v1"),
         "cloud_state": cloud_facts["cloud_state"],
         "cloud_state_label": copy["cloud_state_label"],
         "cloud_state_detail": copy["cloud_state_detail"],

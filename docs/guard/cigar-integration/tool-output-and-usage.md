@@ -54,6 +54,30 @@ Expect less on real work. The chats in the first table were long, and many of th
 
 Your size can be larger than the one measured here. These chats went on with about 30,000 tokens after a summary. Real chats with long instructions or many tools go on with more, and at 60,000 they would be summed up again after a few requests. So [Guard leaves room above your own chats](runtime-controls.md#codex-summary-size). For larger sizes there is less evidence: one round of long chats at 90,000 tokens cost about as little as the same round at 60,000, and sizes above that were only worked out from the token counts of one developer's chats, where 100,000 to 150,000 came out best.
 
+### What it does on Claude Code
+
+`hol-guard context lean on --app claude-code` was measured on 2026-12-27 with Claude Code (Claude Haiku 4.5) in long chats of 36 tasks each. Every chat was run with the same tasks in the same order without Guard and with Guard plus the 48,000 token size. "Tokens" counts everything sent and received, cached or not.
+
+| Setup | Chats | Tokens | Paid | Tasks right, no Guard | Tasks right, this setup |
+|---|---|---|---|---|---|
+| Guard and the size | 6 | -63% | -45% | 136 of 216 | 166 of 216 |
+| Guard, the size and `--no-subagents` | 3 | -72% | -57% | 66 of 108 | 82 of 108 |
+
+The second row was measured in three of the six chats, against the same chats without Guard. In those three the first setup alone saved 62% of the tokens. Single chats ranged from -54% to -68% with the first setup and from -68% to -76% with the second.
+
+What these numbers do not show:
+
+- These were long chats with many separate tasks. A chat that never reaches the size gets no notes and no summary, and saves only what Guard's hooks save by themselves.
+- Only Haiku was measured. More tasks came out right here, but a larger model may gain less or nothing.
+- No task in the test used a sub-agent, with or without the option. What losing them costs on work that needs them was not measured.
+- The measured setup used separate hook scripts, not the version in Guard.
+
+The version in Guard was measured by itself on 2026-12-30, in two more chats of 36 tasks. It saved 68% of the tokens (67% and 70%) and 54% of what was paid, with 54 of 72 tasks right against 39 without Guard. Two chats show the direction, not an exact rate.
+
+With `--no-workflows`, the same two chats saved 71% of the tokens (70% and 72%) and 56% of what was paid, with 54 of 72 tasks right. Sub-agents were available, but no task used one, and no task needed a workflow.
+
+The first version of it did worse: its notes left too little room for your own messages. In three chats it saved 64% of the tokens and 46% of what was paid, but got 67 of 108 tasks right against 71 without Guard, and in the last of them only 21 of 36 against 29. Mostly tasks that needed a rule or fact from early in the chat went wrong. The messages now get all the room the current job leaves. The cause was found on the same set of tasks, so your own chats can come out differently.
+
 ### A long list of jobs in one message
 
 A chat that works through a long list by itself loses more. On 2026-12-23 Codex got one message asking it to do all 75 jobs listed in a file, in four chats for each setup. The size here was 70,000. The limit halved the bill again, but fewer jobs came out right:

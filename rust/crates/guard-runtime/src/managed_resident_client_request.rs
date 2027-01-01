@@ -55,7 +55,7 @@ pub(crate) fn request_evidence_owner(
 }
 
 // Ordinary startup may use the caller's remaining budget, never more than nine
-// seconds. Daemon lifecycle cold start may use the caller's budget up to the
+// seconds, or twenty for a package launcher. Daemon lifecycle cold start may use the caller's budget up to the
 // thirty-second ceiling in the parent module.
 const CLIENT_START_TIMEOUT: Duration = Duration::from_millis(9_000);
 const DAEMON_LIFECYCLE_START_TIMEOUT: Duration =
@@ -74,6 +74,9 @@ fn startup_limit(payload: &[u8]) -> Duration {
         .and_then(|value| value.get("operation")?.as_str())
     {
         Some("daemon_lifecycle_decide") => DAEMON_LIFECYCLE_START_TIMEOUT,
+        // A package launcher waits for a service that is only starting; its
+        // own budget says how long.
+        Some("package_intent_parse") => super::client_timeout(payload).max(CLIENT_START_TIMEOUT),
         _ => CLIENT_START_TIMEOUT,
     }
 }
@@ -230,6 +233,8 @@ pub(super) fn client_request_with_deadline(
     overall_deadline: Instant,
     client_lease: &lease::ClientLease,
 ) -> Result<Vec<u8>, String> {
+    let grant = crate::local_cli_hook_grant_plan::prepare(payload);
+    let payload = grant.as_deref().unwrap_or(payload);
     let handoff = crate::resident_hook_handoff::prepare(payload)?;
     let payload = handoff
         .as_ref()
@@ -260,6 +265,12 @@ pub(super) fn client_request_with_deadline(
     }
     if let Some(plan) = &handoff {
         result = result.and_then(|reply| plan.project(reply));
+    }
+    if grant.is_some() {
+        result = result.map(|reply| {
+            crate::local_cli_hook_grant_plan::project(payload, &reply)
+                .unwrap_or_else(crate::local_cli_hook_grant_plan::rejected)
+        });
     }
     let result = result.map(|reply| {
         crate::codex_request_resume_worker::project(payload, &reply, overall_deadline)
@@ -301,6 +312,9 @@ fn client_request_with_deadline_inner(
         Ok((digest, update_lock))
     })?;
     if let Some(answer) = crate::runner_authority_op::client_identity(state_base, payload) {
+        return answer;
+    }
+    if let Some(answer) = crate::hook_adapter_op::codex_live_input::client_projection(payload) {
         return answer;
     }
     let mut ask_owner = || {

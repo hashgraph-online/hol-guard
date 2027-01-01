@@ -38,10 +38,12 @@ RETRY_CASE = "browser-task-retry-while-pending"
 BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE, RELAY_LINK_ORACLE})
 
 # The state of Claude Code's built-in browsers: the agent opened the page, the product asks the
-# person about a new site itself, and each result ends with the product's own list of tabs.
+# person about a new site itself, and each result ends with the product's own list of tabs. The
+# reference driver belongs here too: it starts a browser of its own, and each of its results names
+# the page it ended on in the driver's own words.
 PRODUCT_OPENED_SITE = "product-opened-site"
 PRODUCT_HARNESS = "claude-code"
-PRODUCT_DRIVER_PREFIXES = ("mcp__claude_browser__", "mcp__claude-in-chrome__")
+PRODUCT_DRIVER_PREFIXES = ("mcp__claude_browser__", "mcp__claude-in-chrome__", "mcp__playwright__")
 
 # PRD 8.2 state presets, in the order the PRD lists them. The benign gate's ``state`` field uses
 # the same names.

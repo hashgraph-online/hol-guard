@@ -15,6 +15,7 @@ pub(super) fn run() -> Result<(), String> {
     if let Some(result) = hook_commands::route(&args)
         .or_else(|| claude_question_save_command::route(&args))
         .or_else(|| release_commands::route(&args))
+        .or_else(|| managed_resident::client_stream_route(&args))
     {
         return result;
     }
@@ -23,6 +24,22 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if command == "sqlite-store-fresh-init" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&sqlite_store_probe::recovery_schema::fresh_command(&bytes)?)
+        }
+        #[cfg(feature = "agent_network_mls")]
+        [command, flag, home, input]
+            if command == "cluster-inbox" && flag == "--guard-home"
+                && matches!(input.as_str(), "--stdin" | "--hosted-stdin") =>
+        {
+            let result = agent_network_local::inbox_setup::run(
+                std::path::Path::new(home),
+                &read_stdin_bounded()?,
+                input == "--hosted-stdin",
+            );
+            write_json(&result)?;
+            if result.get("error").is_some() {
+                std::process::exit(1);
+            }
+            Ok(())
         }
         [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -145,6 +162,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
         }
+        #[cfg(unix)]
+        [command, guard_home] if command == contained_background::COMMAND => {
+            std::process::exit(contained_background::run(guard_home.as_ref()))
+        }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
         }
@@ -192,11 +213,11 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(cursor_hook_bridge::run(python_argv))
         }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND => {
+        [command, python_argv @ ..]
+            if command == cursor_hook_bridge::FROZEN_BRIDGE_COMMAND
+                || command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND =>
+        {
             std::process::exit(cursor_hook_bridge::run_frozen(python_argv))
-        }
-        [command, python_argv @ ..] if command == cursor_hook_bridge::FROZEN_MANAGED_COMMAND => {
-            std::process::exit(cursor_hook_bridge::run_frozen_managed(python_argv))
         }
         [command, config] if command == cline_hook_worker::WORKER_COMMAND => {
             std::process::exit(cline_hook_worker::run(config))
@@ -303,7 +324,9 @@ pub(super) fn run() -> Result<(), String> {
             let response = harness_version_compat::discovery::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
         }
-        [command, flag] if command == hook_removal_presence::COMMAND && flag == "--scope-stdin" => {
+        [command, flag]
+            if command == hook_removal_presence::COMMAND && flag == hook_removal_presence::SCOPE_FLAG =>
+        {
             let scope = hook_removal_presence::read_scope(io::stdin().lock())?;
             io::stdout()
                 .write_all(scope.as_bytes())
@@ -313,7 +336,7 @@ pub(super) fn run() -> Result<(), String> {
             std::process::exit(hook_removal_presence::run(affected))
         }
         [command, flag, payload]
-            if command == hook_removal_presence::COMMAND && flag == "--plan" =>
+            if command == hook_removal_presence::COMMAND && flag == hook_removal_presence::PLAN_FLAG =>
         {
             std::process::exit(hook_removal_presence::run_planned(payload))
         }
@@ -652,6 +675,10 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_integration_summary::project(&bytes)?)
         }
+        [command, flag] if command == crate::scanner_cisco_security::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_cisco_security::project(&bytes)?)
+        }
         [command, flag] if command == scanner_artifact_graph::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&scanner_artifact_graph::run(&bytes)?)
@@ -666,10 +693,31 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_dsh_validation::project(&bytes)?)
         }
+        [command, flag]
+            if command == crate::scanner_mcp_manifest_trust::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_mcp_manifest_trust::project(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::scanner_skill_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_skill_trust_rubric::project(&bytes)?)
+        }
+        [command, flag] if command == scanner_category_validation::COMMAND && flag == "--stdin" => {
+            let response = scanner_category_validation::run(io::stdin().lock())
+                .map_err(|error| error.to_string())?;
+            write_bytes_response(&response)
+        }
         [command, flag] if command == scanner_manifest_validation::COMMAND && flag == "--stdin" => {
             let response = scanner_manifest_validation::run(io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == scanner_rule_guidance::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&scanner_rule_guidance::run(&bytes)?)
         }
         [command, flag] if command == scanner_sarif_projection::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
@@ -704,6 +752,10 @@ pub(super) fn run() -> Result<(), String> {
         [command, flag] if guard_repair_report::is_command(command) && flag == "--stdin" => {
             let response = guard_repair_report::run_command(io::stdin().lock())?;
             write_bytes_response(&response)
+        }
+        [command, flag] if command == "durable-runtime-publish" && flag == "--stdin" => {
+            let response = crate::harness_adapter::durable_runtime::publish_self(io::stdin().lock())?;
+            write_json(&response)
         }
         [command, flag] if durable_runtime_collapse::is_command(command) && flag == "--stdin" => {
             let response = durable_runtime_collapse::run_command(io::stdin().lock())?;
@@ -806,11 +858,6 @@ pub(super) fn run() -> Result<(), String> {
             )?;
             write_bytes_response(&response)
         }
-        [command, flag, state_dir]
-            if command == "resident-client-stream" && flag == "--stdin" =>
-        {
-            managed_resident::client_stream(std::path::Path::new(state_dir))
-        }
         [command, flag, state_dir, retire_flag, hold_flag, guard_home]
             if command == "resident-stop"
                 && flag == "--state-dir"
@@ -892,10 +939,22 @@ pub(super) fn run() -> Result<(), String> {
             write_json(&crate::harness_scanner_coverage::project(&bytes)?)
         }
         [command, flag]
+            if command == crate::aibom_scanner_attribution::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::aibom_scanner_attribution::project_batch(&bytes)?)
+        }
+        [command, flag]
             if command == crate::harness_scanner_coverage::REPORT_COMMAND && flag == "--stdin" =>
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::harness_scanner_coverage::project_report(&bytes)?)
+        }
+        [command, flag]
+            if command == crate::scanner_plugin_trust_rubric::COMMAND && flag == "--stdin" =>
+        {
+            let bytes = read_stdin_bounded()?;
+            write_json(&crate::scanner_plugin_trust_rubric::project(&bytes)?)
         }
         [command, flag] if command == "command-model" && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

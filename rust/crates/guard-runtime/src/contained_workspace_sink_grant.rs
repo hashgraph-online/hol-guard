@@ -19,10 +19,10 @@ use guard_contracts::{LocalCliHookRequestV1, LOCAL_CLI_HOOK_REQUEST_SCHEMA};
 
 use super::*;
 use crate::contained_workspace_grant_plan::ExpectedGrant;
-use crate::local_cli_hook_contained::{grant_capabilities, ALLOW_CONTAINED_WITH_GRANT};
+use crate::local_cli_hook_contained::ALLOW_CONTAINED_WITH_GRANT;
+use crate::local_cli_hook_grant_plan;
 
-pub(super) const GRANT_CHANGED: &str = "The local CLI grant changed before launch.";
-const GRANT_BLOCKED: &str = "This device blocked the local CLI this command launches.";
+use crate::local_cli_hook_contained::{GRANT_BLOCKED, GRANT_CHANGED};
 const STORE_BUSY_MILLISECONDS: u64 = 2_000;
 
 /// The store question the hook asked, asked again for a sandbox requirement.
@@ -80,27 +80,7 @@ pub(super) fn prepare_input(grant: &Value) -> Value {
 /// What the plan must carry for `grant`; the state directory is the one the
 /// command crate derives, `<canonical home>/.<name>`.
 pub(super) fn expected(grant: &Value, home: &str) -> Outcome<ExpectedGrant> {
-    let invalid = || Failure::invalid(INVALID_PLAN);
-    let identity_hash = grant["identity_hash"]
-        .as_str()
-        .ok_or_else(invalid)?
-        .to_owned();
-    let capabilities = grant_capabilities(&grant["capabilities"]).map_err(|()| invalid())?;
-    let stateful = capabilities
-        .iter()
-        .any(|name| name.starts_with("state-dir-"));
-    let state_dir = match (stateful, grant["name"].as_str()) {
-        (false, _) => None,
-        (true, Some(name)) => std::fs::canonicalize(home)
-            .ok()
-            .and_then(|home| home.join(format!(".{name}")).to_str().map(str::to_owned)),
-        (true, None) => return Err(invalid()),
-    };
-    Ok(ExpectedGrant {
-        identity_hash,
-        capabilities,
-        state_dir,
-    })
+    local_cli_hook_grant_plan::expected(grant, home).ok_or_else(|| Failure::invalid(INVALID_PLAN))
 }
 
 /// Make the CLI's state directory reachable where it looks for it, under the
@@ -113,25 +93,14 @@ pub(super) fn link_state(
     expected: Option<&ExpectedGrant>,
     capabilities: &Value,
 ) -> Outcome<()> {
-    let stateful = capabilities.as_array().is_some_and(|names| {
-        names.iter().any(|name| {
-            name.as_str()
-                .is_some_and(|name| name.starts_with("state-dir-"))
-        })
-    });
-    let Some(state) = expected
-        .filter(|_| stateful)
-        .and_then(|expected| expected.state_dir.as_deref())
-        .map(Path::new)
+    let Some(state) =
+        expected.and_then(|grant| local_cli_hook_grant_plan::state_link(grant, capabilities))
     else {
         return Ok(());
     };
     let name = state
         .file_name()
         .ok_or_else(|| Failure::invalid(INVALID_PLAN))?;
-    if !std::fs::symlink_metadata(state).is_ok_and(|meta| meta.file_type().is_dir()) {
-        return Ok(());
-    }
     std::os::unix::fs::symlink(state, private.join("home").join(name)).map_err(|_| {
         Failure::new(
             SANDBOX_UNAVAILABLE,
@@ -159,11 +128,7 @@ impl<'a> LoopbackNote<'a> {
     pub(super) fn new(store: &'a LocalCliHookRequestV1, grant: Option<&'a Value>) -> Self {
         // A grant that already has local network access needs no suggestion.
         let grant = grant
-            .filter(|grant| {
-                grant["capabilities"]
-                    .as_array()
-                    .is_none_or(|names| !names.iter().any(|name| name == "loopback-network"))
-            })
+            .filter(|grant| local_cli_hook_grant_plan::loopback_cause(grant).is_some())
             .and_then(|grant| Some((grant["cli_id"].as_str()?, grant["identity_hash"].as_str()?)));
         Self {
             store_path: &store.store_path,
@@ -201,7 +166,7 @@ fn keep_loopback_cause(
 /// Fails unless the store still decides `first` for the command.
 pub(super) fn unchanged(first: &Option<Value>, now: Outcome<Option<Value>>) -> Outcome<()> {
     match now {
-        Ok(now) if now == *first => Ok(()),
+        Ok(now) if local_cli_hook_grant_plan::unchanged(first.as_ref(), now.as_ref()) => Ok(()),
         _ => Err(Failure::invalid(GRANT_CHANGED)),
     }
 }

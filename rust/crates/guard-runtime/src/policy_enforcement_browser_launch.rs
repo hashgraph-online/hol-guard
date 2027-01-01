@@ -26,6 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
+use guard_command::browser_first_party_drivers::first_party_profile_mode;
 use guard_command::hook_adapter_browser::{server_launch, LaunchLookup, ServerLaunch};
 use serde_json::{Map, Value};
 
@@ -62,7 +63,7 @@ fn home(reported: Option<&str>) -> Option<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        std::env::var_os("HOME")
+        crate::mcp_relay_args::user_home()
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
     }
@@ -186,7 +187,7 @@ fn tool_name_token(name: &str) -> String {
 
 /// Every server entry `harness` reads in a session at `cwd`, from the user's settings and from
 /// the project's. `None` when one of those files cannot be read.
-pub(crate) fn every_entry(
+pub(crate) fn every_server_entry(
     harness: &str,
     home: &Path,
     cwd: &Path,
@@ -237,6 +238,15 @@ fn local_launch(entry: &Map<String, Value>) -> Option<ServerLaunch> {
         return None;
     }
     server_launch(&command, &args)
+}
+
+/// Whether an entry launches a browser of its own rather than one the person uses.
+pub(crate) fn starts_own_browser(entry: &Map<String, Value>) -> bool {
+    use guard_contracts::BrowserProfileModeV1::{RemoteDebugging, Shared};
+    local_launch(entry).is_some_and(|launch| {
+        let mode = first_party_profile_mode(launch.args.iter().map(String::as_str));
+        !matches!(mode, RemoteDebugging | Shared)
+    })
 }
 
 /// Whether an entry's launch is Guard's own relay, and the launch it wraps.

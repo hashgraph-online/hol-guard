@@ -19,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
+use crate::dropped::REMOVED_AT_ONCE;
 pub use crate::locks::Pin;
 pub(crate) use crate::locks::{RestoreGate, Sweep};
 use crate::record::{encode, is_call_id, is_digest, CallRecord, Kept, Origin, Prior, CALL_SCHEMA};
@@ -35,7 +36,7 @@ const RECORD_SCRATCH: &str = ".record.json.new";
 mod retirement;
 #[cfg(test)]
 use retirement::mark_retired;
-use retirement::retire_published_call;
+use retirement::{retire_many, retire_published_call};
 
 /// An opened journal.
 #[derive(Clone, Debug)]
@@ -137,6 +138,8 @@ impl Journal {
                 entries: Vec::new(),
             },
             next_blob: 0,
+            kept: 0,
+            holds_tree: false,
             committed: false,
             published: false,
             restore_lock: self.restore_lock.clone(),
@@ -174,6 +177,10 @@ pub struct CallWriter {
     done: PathBuf,
     record: CallRecord,
     next_blob: u64,
+    /// Entries kept so far, whether or not the record still names them.
+    kept: usize,
+    /// Whether a whole directory was to be kept as one blob.
+    pub(super) holds_tree: bool,
     committed: bool,
     /// Whether the record is already in place (see [`CallWriter::publish`]).
     published: bool,
@@ -203,6 +210,7 @@ impl CallWriter {
     }
 
     pub(crate) fn keep(&mut self, path: &[u8], prior: Prior) {
+        self.kept += 1;
         self.record.entries.push(Kept {
             path: encode(path),
             prior,
@@ -282,7 +290,7 @@ impl CallWriter {
                 // A complete, empty snapshot changed nothing. Its atomic
                 // retirement is the logical commit; deferred cleanup cannot
                 // make this no-change settle an error.
-                let _ = retire_published_call(&self.done)?;
+                let _ = self.retire()?;
                 if let Some(session) = self.done.parent() {
                     let _ = fs::remove_dir(session);
                 }
@@ -304,6 +312,15 @@ impl CallWriter {
         Ok(Some(self.record.call.clone()))
     }
 
+    /// Retires this published call, leaving many copies to be removed later.
+    fn retire(&self) -> Result<bool> {
+        if self.kept > REMOVED_AT_ONCE {
+            retire_many(&self.done)
+        } else {
+            retire_published_call(&self.done)
+        }
+    }
+
     /// Removes the call, published or not: the run it guarded never
     /// started, so its record would only restore over later edits.
     pub(crate) fn discard(mut self) -> Result<()> {
@@ -312,7 +329,7 @@ impl CallWriter {
         let _gate = self.published.then(|| self.restore_gate()).transpose()?;
         self.committed = true;
         if self.published {
-            if !retire_published_call(&self.done)? {
+            if !self.retire()? {
                 return Err(JournalError::Unavailable(
                     "a retired call still needs cleanup",
                 ));
@@ -349,10 +366,19 @@ impl CallWriter {
     }
 }
 
+/// How many copies are removed before a failed capture returns.
+const COPIES_REMOVED_AT_ONCE: u64 = REMOVED_AT_ONCE as u64;
+
 impl Drop for CallWriter {
     fn drop(&mut self) {
         if !self.committed && !self.published {
-            let _ = fs::remove_dir_all(&self.staging);
+            // A capture that ran out of time can leave tens of thousands of
+            // copies, and the command waits for its answer.
+            if self.next_blob > COPIES_REMOVED_AT_ONCE || self.holds_tree {
+                self.discard_dir(&self.staging);
+            } else {
+                let _ = fs::remove_dir_all(&self.staging);
+            }
         }
     }
 }

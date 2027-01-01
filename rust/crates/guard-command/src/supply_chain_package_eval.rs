@@ -137,8 +137,9 @@ mod decisions;
 #[path = "supply_chain_package_eval/package_copy.rs"]
 mod package_copy;
 use package_copy::{
-    evidence_id, fix_command, normalize_bundle_action, normalize_package_user_copy,
-    package_display_name, result_package_identity, should_record_package, with_support_metadata,
+    also_flagged, evidence_id, fix_command_in, normalize_bundle_action,
+    normalize_package_user_copy, package_display_name, result_package_identity,
+    should_record_package, with_support_metadata,
 };
 #[path = "supply_chain_package_eval/finalization.rs"]
 mod finalization;
@@ -288,7 +289,7 @@ mod cloud_packages;
 mod cloud_rule_ids;
 use cloud_packages::{
     bun_lockfile_binary_fallback_packages, command_uses_alternate_package_index,
-    deciding_packages_first, package_from_cloud_result,
+    packages_from_cloud_response,
 };
 use cloud_rule_ids::set_cloud_matched_rule_id;
 #[path = "supply_chain_package_eval/local_manifests.rs"]
@@ -341,9 +342,15 @@ mod cache_reuse;
 #[path = "supply_chain_package_eval/orchestration.rs"]
 mod orchestration;
 use orchestration::evaluate_package_request_artifact_uncached;
+#[path = "supply_chain_package_eval/blood_findings.rs"]
+mod blood_findings;
 #[path = "supply_chain_package_eval/source_review.rs"]
 mod source_review;
 use source_review::evaluate_non_registry_sources;
+pub use source_review::{
+    blood_update_intent, blood_update_reasons_require_fresh_approval,
+    blood_update_requires_fresh_approval,
+};
 #[path = "supply_chain_package_eval/guard_free_target.rs"]
 mod guard_free_target;
 #[path = "supply_chain_package_eval/review_triggers.rs"]

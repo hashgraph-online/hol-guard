@@ -40,6 +40,17 @@ fn open(path: &Path) -> Result<File> {
         .map_err(unavailable("cannot open the journal's lock"))
 }
 
+/// The lock file at `path`, held alone until it is dropped, or `None` while
+/// anyone else holds it.
+pub(crate) fn try_exclusive(path: &Path) -> Result<Option<File>> {
+    let file = open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(_) => Err(JournalError::Unavailable("cannot lock the journal")),
+    }
+}
+
 impl Pin {
     pub(crate) fn take(lock: &Path) -> Result<Self> {
         let file = open(lock)?;
@@ -61,11 +72,6 @@ impl RestoreGate {
 impl Sweep {
     /// The hold, or `None` while a run or a restore holds a pin.
     pub(crate) fn try_take(lock: &Path) -> Result<Option<Self>> {
-        let file = open(lock)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Self { _file: file })),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(_) => Err(JournalError::Unavailable("cannot lock the journal")),
-        }
+        Ok(try_exclusive(lock)?.map(|file| Self { _file: file }))
     }
 }

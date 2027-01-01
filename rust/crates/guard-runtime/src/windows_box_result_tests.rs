@@ -36,6 +36,89 @@ fn a_cd_into_a_folder_a_program_removed_fails() {
     assert_eq!(bench.has("src/one.ts"), None);
 }
 
+/// A printed line does not depend on the folder; a program behind it does.
+#[test]
+fn a_line_is_printed_after_a_cd_that_found_no_folder() {
+    let bench = Bench::new(true);
+    let Some(drops) = bench.program("drops", &[Act::Drop("src")]) else {
+        return;
+    };
+    for (rest, printed) in [
+        (" && cd src || echo bad", "bad\n"),
+        (" && cd src || echo \"rc $?\"", "rc 1\n"),
+        ("; cd src || echo bad; echo done", "bad\ndone\n"),
+        (" && cd src && echo ok || echo bad", "bad\n"),
+    ] {
+        bench.put("src/one.ts", "one");
+        let (stdout, stderr, status) = run_wide(&bench, &format!("{drops}{rest}"));
+        assert_eq!((stdout.as_str(), status), (printed, 0), "{rest}: {stderr}");
+        assert!(stderr.contains("bash: cd: "), "{rest}: {stderr}");
+        assert_eq!(bench.has("src/one.ts"), None, "{rest}");
+    }
+    bench.put("src/one.ts", "one");
+    let list = format!("{drops}; cd src || echo bad; touch made.txt");
+    let outcome = bench.start(&requested(&wide(&bench, &list)));
+    let refusal = outcome.result.unwrap_err();
+    assert_eq!(refusal.reason, NOT_APPLIED, "{refusal:?}");
+    assert_eq!(outcome.stdout, "bad\n");
+    assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"));
+    assert_eq!(bench.has("made.txt"), None);
+}
+
+/// A file that took the folder's name does not show that the folder is gone.
+#[test]
+fn a_cd_that_finds_something_else_refuses_the_list() {
+    let bench = Bench::new(true);
+    let Some(tool) = bench.program("swaps", &[Act::Drop("src"), Act::Write("src", "file")]) else {
+        return;
+    };
+    for rest in ["&& cd src || echo bad", "; cd src; echo done", "&& cd src"] {
+        bench.put("src/one.ts", "one");
+        let outcome = bench.start(&requested(&wide(&bench, &format!("{tool} {rest}"))));
+        let refusal = outcome.result.unwrap_err();
+        assert_eq!(refusal.reason, NOT_APPLIED, "{rest}: {refusal:?}");
+        assert_eq!(outcome.stdout, "", "{rest}");
+        assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"), "{rest}");
+    }
+}
+
+#[test]
+fn a_line_behind_two_bars_is_printed_only_after_a_failure() {
+    let bench = Bench::new(true);
+    let (Some(works), Some(fails)) = (
+        bench.program("works", &[Act::Write("made.txt", "made")]),
+        bench.program("fails", &[Act::Exit(3)]),
+    ) else {
+        return;
+    };
+    // What Bash prints and answers for each of them.
+    for (list, printed, ended) in [
+        ("{works} && echo ok || echo bad", "ok\n", 0),
+        ("{fails} && echo ok || echo bad", "bad\n", 0),
+        ("{fails} || echo \"rc $?\"", "rc 3\n", 0),
+        ("{works} || echo bad; echo done", "done\n", 0),
+        ("{fails} || true; echo \"rc $?\"", "rc 0\n", 0),
+        ("{fails} || : ; {fails}", "", 3),
+        ("{fails} || echo one || echo two", "one\n", 0),
+    ] {
+        let text = list.replace("{works}", &works).replace("{fails}", &fails);
+        let (stdout, stderr, status) = run_wide(&bench, &text);
+        assert_eq!(
+            (stdout.as_str(), status),
+            (printed, ended),
+            "{list}: {stderr}"
+        );
+        let made = bench.has("made.txt").is_some();
+        assert_eq!(made, list.contains("{works}"), "{list}");
+        let _ = std::fs::remove_file(bench.workspace.path().join("made.txt"));
+    }
+    // The program behind the failed one is left out with its report.
+    let text = format!("{fails} && {works} && echo ok || echo bad");
+    let (stdout, stderr, status) = run_wide(&bench, &text);
+    assert_eq!((stdout.as_str(), status), ("bad\n", 0), "{stderr}");
+    assert_eq!(bench.has("made.txt"), None);
+}
+
 #[test]
 fn a_folder_the_list_moved_is_not_entered() {
     let bench = Bench::new(true);
@@ -262,4 +345,76 @@ fn the_undo_list_counts_what_landed_and_can_be_restored() {
     text["steps"][0]["rebuildable"] = json!(true);
     std::fs::write(&record, text.to_string()).unwrap();
     assert_eq!(counts(), (2, 1, 2));
+}
+
+/// `PYTHONPATH=<folder>` names a folder of the private copy, so a script finds
+/// the modules it finds in the project, from the folder it is started in.
+#[test]
+fn a_script_imports_from_the_folder_in_front_of_it() {
+    if !on_path("python.exe") {
+        eprintln!("skipped: no Python on PATH");
+        return;
+    }
+    let bench = Bench::new(true);
+    bench.put("lib/sums.py", "def total(a, b):\n    return a + b\n");
+    let script = "import sums\nopen('made.txt', 'w').write('5')\nprint(sums.total(2, 3))\n";
+    bench.put("calc.py", script);
+    bench.put("docs/calc.py", script);
+    let (_, stderr, status) = run_wide(&bench, "python3 calc.py");
+    assert_ne!(status, 0, "{stderr}");
+    assert!(stderr.contains("No module named 'sums'"), "{stderr}");
+    let (stdout, stderr, status) = run_wide(&bench, "PYTHONPATH=lib python3 calc.py; echo done");
+    let printed = stdout.replace("\r\n", "\n");
+    assert_eq!((printed.as_str(), status), ("5\ndone\n", 0), "{stderr}");
+    assert_eq!(bench.has("made.txt").as_deref(), Some("5"));
+    // The folder is read from where the script starts.
+    bench.put("docs/lib/sums.py", "def total(a, b):\n    return a * b\n");
+    let (stdout, stderr, status) = run_wide(&bench, "cd docs && PYTHONPATH=lib python3 calc.py");
+    assert_eq!((stdout.trim_end(), status), ("6", 0), "{stderr}");
+    assert_eq!(bench.has("docs/made.txt").as_deref(), Some("5"));
+}
+
+/// Commands on lines of their own, and a fed program with a filter behind it,
+/// start in the copy and answer as the shell's own run does.
+#[test]
+fn lines_and_a_filtered_heredoc_run_in_the_copy() {
+    if !on_path("python.exe") {
+        eprintln!("skipped: no Python on PATH");
+        return;
+    }
+    let bench = Bench::new(true);
+    bench.put("src/one.txt", "one\ntwo\nthree\n");
+    bench.put("src/calc.py", "print('calc')\n");
+    let fed =
+        "import sys\nprint(open('one.txt').read().strip())\nprint('Warning', file=sys.stderr)";
+    for (text, printed) in [
+        (
+            "cd src\npython3 -B calc.py\n\necho done".to_owned(),
+            "calc\ndone\n",
+        ),
+        (
+            "cd src &&\n  python3 calc.py |\n  tail -1\ncat one.txt".to_owned(),
+            "calc\none\ntwo\nthree\n",
+        ),
+        (
+            format!("cd src && python3 -B - <<'EOF' 2>&1 | grep -v Warning\n{fed}\nEOF"),
+            "one\ntwo\nthree\n",
+        ),
+        (
+            format!("cd src && python3 - <<'EOF' 2>/dev/null | tail -1\n{fed}\nEOF\necho done"),
+            "three\ndone\n",
+        ),
+        (
+            "cd src\ncat gone.txt\npython3 calc.py\necho \"after\"".to_owned(),
+            "calc\nafter\n",
+        ),
+    ] {
+        let (stdout, _, status) = run_wide(&bench, &text);
+        assert_eq!(
+            (stdout.replace("\r\n", "\n").as_str(), status),
+            (printed, 0),
+            "{text}"
+        );
+    }
+    assert_eq!(bench.has("src/calc.py").as_deref(), Some("print('calc')\n"));
 }

@@ -21,6 +21,7 @@ create table workspace_assessment_runs (
 create table guard_supply_chain_bundle_cache (
     workspace_id text primary key, payload_hash text not null, policy_hash text not null
 );
+create table sync_state (state_key text primary key, payload_json text not null);
 ";
 
 fn store() -> Connection {
@@ -310,4 +311,10 @@ fn the_feed_digest_matches_the_python_digest() {
         digest,
         "668fc9a5529fe12a5406c391cc16ef6c455debb67bc86cf6b1c592cf8f2ce4af"
     );
+
+    connection
+        .execute_batch("insert into sync_state values ('blood_problem_list_digest_v1', '\"a\"');")
+        .expect("blood list");
+    let changed = call(&connection, "workspace_assessment_feed_digest", json!({})).expect("digest");
+    assert_ne!(changed, digest);
 }

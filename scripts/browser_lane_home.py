@@ -14,7 +14,7 @@ import contextlib
 import json
 import os
 import re
-import shlex
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -31,8 +31,11 @@ else:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bench_browser_relay import send, start
-from browser_lane_drivers import DRIVERS
+from bench_browser_relay import send
+from browser_lane_drivers import DRIVERS, relay_cause
+from browser_lane_start import ANSWER_SECONDS, started
+from browser_lane_windows import opener as browser_stand_in
+from browser_lane_windows import own_folders, program, split
 from warm_path_probes import _ProxySession, alive_pids, clean_env, ensure_daemon, stop_services
 
 TOOLS = ("claude-code", "codex", "cursor")
@@ -56,11 +59,13 @@ _UNDECIDED = (
     "still starting",
     "could not finish checking",
     "could not finish reviewing",
+    "could not prepare the native policy",
+    "could not check this action right now",
 )
 _UNDECIDED_TRIES = 5
+_UNDECIDED_PAUSE_SECONDS = 2.0
 # Codex holds a call for its hook this long while the person answers; the others give up sooner.
 _HOOK_SECONDS = 150
-_UNDECIDED_PAUSE_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -93,9 +98,11 @@ class Lane:
     hooked: bool = True
     # Which conversation of the agent tool the calls belong to.
     conversation: str = SESSION
-    # The agent's calls so far. The hooks before and after one call name it the same way.
+    # What ran before the lane did, so a stop ends only its own.
+    baseline: set[int] = field(default_factory=set)
     #: Every reply the agent was given, also the ones before a call was tried again.
     heard: list[str] = field(default_factory=list)
+    # The agent's calls so far. The hooks before and after one call name it the same way.
     _call: int = 0
     _begun: set[str] = field(default_factory=set)
     _next: int = 10
@@ -103,7 +110,7 @@ class Lane:
 
     @property
     def cli(self) -> Path:
-        return self.python.parent / "hol-guard"
+        return self.python.parent / ("hol-guard.exe" if os.name == "nt" else "hol-guard")
 
     @property
     def home(self) -> Path:
@@ -123,7 +130,6 @@ class Lane:
 
     def guard(self, *arguments: str, extra_env: dict[str, str] | None = None) -> str:
         """The output of one Guard command, run the way a person would in this home."""
-
         done = subprocess.run(
             [str(self.cli), *arguments],
             env={**self.env, **(extra_env or {})},
@@ -139,7 +145,6 @@ class Lane:
 
     def asks(self) -> list[dict[str, object]]:
         """The browser calls that wait for an answer."""
-
         patience = time.monotonic() + 30
         while True:
             try:
@@ -179,11 +184,9 @@ class Lane:
         opened.write_text("", encoding="utf-8")
         stub = self.root / "stub"
         stub.mkdir(exist_ok=True)
-        opener = stub / "xdg-open"
-        opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opened))}\n', encoding="utf-8")
-        opener.chmod(0o755)
+        opener = browser_stand_in(stub, opened)
         path = f"{stub}{os.pathsep}{self.env['PATH']}"
-        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99"})
+        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99", "BROWSER": str(opener)})
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             lines = opened.read_text(encoding="utf-8").split()
@@ -214,8 +217,7 @@ class Lane:
             argv += DRIVERS[self.driver].unseen
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
-        self.session = _ProxySession(argv, env, self.workspace, self.stderr)
-        start(self.session)
+        self.session = started(lambda: _ProxySession(program(argv, env), env, self.workspace, self.stderr))
         send(self.session, 2, "tools/list", {})
 
     def close_agent(self) -> None:
@@ -223,20 +225,24 @@ class Lane:
             self.session.close()
             self.session = None
 
+    def stop(self) -> None:
+        """Ends the agent's session and every Guard process of this home."""
+        self.close_agent()
+        stop_services(self.cli, self.env, self.home, self.guard_home, self.baseline, self.root)
+
     def agent_call(self, tool: str, arguments: dict[str, object]) -> Answer:
         """One browser call by the agent, tried again while Guard is still warming up."""
-
-        answer = self._heard_once(tool, arguments)
-        for _ in range(_UNDECIDED_TRIES):
+        for left in reversed(range(_UNDECIDED_TRIES + 1)):
+            answer = self._heard_once(tool, arguments)
             if answer.went or not any(words in answer.text for words in _UNDECIDED):
                 break
-            time.sleep(_UNDECIDED_PAUSE_SECONDS)
-            answer = self._heard_once(tool, arguments)
+            print(f"{tool}: no decision ({relay_cause(self.stderr)}), {left} left: {answer.text[:99]}", file=sys.stderr)
+            if left:
+                time.sleep(_UNDECIDED_PAUSE_SECONDS)
         return answer
 
     def _heard_once(self, tool: str, arguments: dict[str, object]) -> Answer:
-        answer = self._call_once(tool, arguments)
-        self.heard.append(answer.text)
+        self.heard.append((answer := self._call_once(tool, arguments)).text)
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:
@@ -254,7 +260,8 @@ class Lane:
             send(session, self._next, "tools/list", {})
         self._next += 1
         request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
-        _, answer = session.request({**request, "params": {"name": tool, "arguments": arguments}})
+        call = {**request, "params": {"name": tool, "arguments": arguments}}
+        _, answer = session.request(call, seconds=ANSWER_SECONDS)
         if self.hooked:
             self._after(tool, arguments, answer)
         return read_answer(answer)
@@ -286,15 +293,12 @@ class Lane:
         payload = self._payload(event, tool, arguments)
         if self.tool == "cursor":
             payload["result_json"] = json.dumps(result or {})
-        elif self.tool == "codex":
-            payload["tool_response"] = result or {}
         else:
-            payload["tool_response"] = content or []
+            payload["tool_response"] = (result or {}) if self.tool == "codex" else (content or [])
         taken_in(event, self._run_hooks(event, tool, payload))
 
     def tell(self, command: str, output: str) -> None:
         """Tell the tool's hook what a command of its own shell gave the agent."""
-
         if not self.hooked:
             return
         event = _AFTER_COMMAND[self.tool]
@@ -302,10 +306,8 @@ class Lane:
         payload = {**self._payload(event, "Bash", {"command": command}), "tool_name": "Bash"}
         if self.tool == "cursor":
             payload |= {"tool_name": "Shell", "command": command, "output": output}
-        elif self.tool == "codex":
-            payload["tool_response"] = output
         else:
-            payload["tool_response"] = {"stdout": output}
+            payload["tool_response"] = output if self.tool == "codex" else {"stdout": output}
         taken_in(event, self._run_hooks(event, "Bash", payload, name="Bash"))
 
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
@@ -381,7 +383,7 @@ def handler_argv(handler: dict[str, object]) -> list[str]:
     """A handler's command, kept as a list or as one shell line, with its arguments after it."""
 
     command, arguments = handler.get("command"), handler.get("args")
-    argv = shlex.split(command) if isinstance(command, str) else command
+    argv = split(command) if isinstance(command, str) else command
     return [str(part) for given in (argv, arguments) if isinstance(given, list) for part in given]
 
 
@@ -480,9 +482,12 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
         for directory in (made.guard_home, made.workspace):
             directory.mkdir(parents=True)
         made.guard_home.chmod(0o700)
-        # Playwright only starts a visible browser when it sees a display. The lane has none.
-        made.env.pop("DISPLAY", None)
-        baseline = alive_pids()
+        own_folders(made.env, made.home)
+        # By path, because `ci` also names the folder beside this file.
+        keychain = Path(__file__).resolve().parents[1] / "ci/gauntlet/fixture_keychain.py"
+        runpy.run_path(str(keychain))["stage_fixture_keychain"](made.home)
+        made.env.pop("DISPLAY", None)  # The lane has none, and Playwright must not think so.
+        made.baseline = alive_pids()
         try:
             made.guard("install", tool, "--workspace", str(made.workspace), "--json")
             if guard_config:
@@ -492,5 +497,4 @@ def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "play
             ensure_daemon(made.cli, made.env, made.home, made.guard_home, made.workspace)
             yield made
         finally:
-            made.close_agent()
-            stop_services(made.cli, made.env, made.home, made.guard_home, baseline, root)
+            made.stop()

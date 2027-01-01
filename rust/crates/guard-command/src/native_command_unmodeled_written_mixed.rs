@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use crate::native_command_controls::unmodeled::compound::inline_sources::commands;
 use crate::pretool::PathContext;
 
-use super::{folders, launch, runs, steps, unquoted_path, Step};
+use super::{folders, launch, read_steps, runs, unquoted_path, Step};
 
 /// The most text of an overwritten script that is read.
 const EARLIER_TEXT_LIMIT: u64 = 256 * 1024;
@@ -58,7 +58,7 @@ pub(in super::super) fn without_written_launches(
     shell: &str,
     context: PathContext<'_>,
 ) -> Option<Remaining> {
-    let steps = steps(&launch::with_leading_settings(text))?;
+    let steps = read_steps(text)?;
     let (mut own, mut earlier) = (Vec::new(), Vec::new());
     for (index, step) in steps.iter().enumerate() {
         let Some(run) = launch(&step.words).filter(|_| !step.fed) else {

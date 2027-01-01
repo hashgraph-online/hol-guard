@@ -10,17 +10,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
+from .headless_receipt_facts import _text, project_headless_facts, validate_headless_summary
 from .receipts.manager import build_receipt
 from .stable_digest import stable_digest_hex
 from .store import GuardStore
-
-
-def _text(value: object) -> str | None:
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
 
 
 def cursor_receipt_context(
@@ -86,6 +83,49 @@ def record_headless_receipt(
 ) -> dict[str, object]:
     """Stores the action's receipt and returns the summary the reply carries."""
 
+    selected_runtime_status = None
+    native = getattr(store, "record_headless_receipt_facts", None)
+    if callable(native):
+        from .native_guard_store import (
+            HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+            HEADLESS_RECEIPT_FEATURE,
+            HEADLESS_RECEIPT_UNSUPPORTED,
+            NativeGuardStoreUnavailable,
+        )
+        from .native_runtime import native_runtime_status
+
+        status = native_runtime_status()
+        selected_runtime_status = status
+        if not status.available or not status.compatible or status.identity is None or status.capabilities is None:
+            raise NativeGuardStoreUnavailable("Guard headless receipt native runtime unavailable.")
+        if (
+            HEADLESS_RECEIPT_FEATURE in status.capabilities.features
+            and HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE in status.capabilities.features
+        ):
+            facts = project_headless_facts(
+                harness=harness,
+                operation=operation,
+                payload=payload,
+                result=result,
+                workspace_id=workspace_id,
+                location_id=location_id,
+                cloud_sync=cloud_sync,
+                policy_decision=policy_decision,
+                capabilities_summary=capabilities_summary,
+                artifact_name=artifact_name,
+                scanner_evidence_extra=scanner_evidence_extra,
+                receipt_id=f"guard-receipt-{uuid4()}",
+                timestamp=datetime.now(timezone.utc).isoformat(),
+            )
+            if facts is not None:
+                # A current dispatch may already have written the receipt.
+                # Never fall back after a refused, malformed or lost result.
+                answer = native(facts, selected_runtime_status=status)
+                if answer is not HEADLESS_RECEIPT_UNSUPPORTED:
+                    return validate_headless_summary(facts, answer)
+                # Exact authenticated foreign refusal means no receipt was written.
+                # The same selected client may send the old receipt contract once.
+
     cursor = cursor_receipt_context(
         harness=harness, operation=operation, payload=payload, result=result, cloud_sync=cloud_sync
     )
@@ -133,7 +173,10 @@ def record_headless_receipt(
         scanner_evidence=(scanner_evidence,),
         approval_source="guard-cloud-headless",
     )
-    store.add_receipt(receipt)
+    if selected_runtime_status is None:
+        store.add_receipt(receipt)
+    else:
+        store.add_receipt(receipt, selected_runtime_status=selected_runtime_status)
     summary: dict[str, object] = {
         "id": receipt.receipt_id,
         "operation": operation,

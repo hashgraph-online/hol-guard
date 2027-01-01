@@ -24,7 +24,7 @@ use std::time::Duration;
 use guard_contracts::{
     GuardHookEdgeResultV2, GuardHookEnvelopeV2, GuardHookLocalCliRuleV1, HookLocalCliRuleRequestV1,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use crate::hook_direct::local_cli::block;
 use crate::hook_direct::local_cli::rule_op::{self, RuleVerdict};
@@ -111,9 +111,18 @@ fn settle_within(
         if !allowed {
             return Ok(None);
         }
-        let mut allowed = result.clone();
-        for key in ["decision", "minimum_action", "policy_action"] {
-            allowed.insert(key.to_owned(), json!("allow"));
+        let mut allowed = crate::runtime_known_vulnerable::granted(
+            Path::new(&envelope.source.guard_home),
+            result,
+        );
+        // What the grant answered is the program before the Git command, so the
+        // allow carries the code of that review and not one about Git.
+        if allowed.get("reason_code").and_then(Value::as_str) == Some(remainder::GIT_AFTER_PROGRAM)
+        {
+            allowed.insert(
+                "reason_code".to_owned(),
+                "native_command_review_required".into(),
+            );
         }
         // An allow too large to render leaves the review standing.
         let Some(response) =

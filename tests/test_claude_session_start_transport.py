@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,12 +10,13 @@ import pytest
 
 from codex_plugin_scanner.guard import (
     claude_hook_entry,
-    native_claude_session_start_transport,
     native_daemon_manage,
     native_runtime,
 )
 from codex_plugin_scanner.guard.mdm import runtime_request
-from codex_plugin_scanner.guard.native_claude_session_start_transport import claude_session_start
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+
+_LAUNCH = offline_availability()["claude_entry"]["launch"]
 
 
 @pytest.mark.parametrize(
@@ -37,7 +39,7 @@ def test_legacy_transport_defers_only_before_effects(
         return reply
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
-    assert claude_session_start(tmp_path, lambda: {"argv": ["fixture"]}) == (None, None)
+    assert native_daemon_manage.managed_launch(tmp_path, _LAUNCH, lambda: {"argv": ["fixture"]}) == (None, None)
     assert captured == ([{"argv": ["fixture"]}] if supported else [])
 
 
@@ -50,7 +52,7 @@ def test_force_admitted_version_mismatch_defers_before_launch(monkeypatch: pytes
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda **_kwargs: status)
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", lambda *_args, **_kwargs: pytest.fail("launched"))
-    assert claude_session_start(tmp_path, lambda: pytest.fail("captured")) == (None, None)
+    assert native_daemon_manage.managed_launch(tmp_path, _LAUNCH, lambda: pytest.fail("captured")) == (None, None)
 
 
 def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -59,7 +61,7 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
     configuration = {"launch": {"fixture": True}}
     preparations = []
     clock = SimpleNamespace(now=1.0)
-    monkeypatch.setattr(native_claude_session_start_transport, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(native_daemon_manage, "time", SimpleNamespace(monotonic=lambda: clock.now))
 
     def prepare(guard_home: Path, *, home_dir: Path | None) -> dict[str, object]:
         assert guard_home == tmp_path
@@ -81,7 +83,7 @@ def test_compatibility_reuses_prepared_launch(monkeypatch: pytest.MonkeyPatch, t
 
     monkeypatch.setattr(native_daemon_manage, "_ensure_request_extra", prepare)
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
-    output, resume = claude_session_start(tmp_path, lambda: {"argv": ["fixture"]})
+    output, resume = native_daemon_manage.managed_launch(tmp_path, _LAUNCH, lambda: {"argv": ["fixture"]})
     assert output is None
     assert resume is not None
     clock.now = 20.0
@@ -101,10 +103,19 @@ def test_unconfirmed_preparation_cannot_launch_through_compatibility(
 
     monkeypatch.setattr(native_daemon_manage, "_daemon_manage", dispatch)
     with pytest.raises(RuntimeError, match="did not confirm"):
-        claude_session_start(tmp_path, lambda: pytest.fail("facts were not sent"))
+        native_daemon_manage.managed_launch(tmp_path, _LAUNCH, lambda: pytest.fail("facts were not sent"))
 
 
-@pytest.mark.parametrize("reply", [None, {"status": "completed"}, {"status": "unknown"}])
+@pytest.mark.parametrize(
+    "reply",
+    [
+        None,
+        {"status": "completed"},
+        {"status": "unknown"},
+        {"status": "compatibility", "output": "ambiguous"},
+        {"status": "completed", "output": "ambiguous", "error": ""},
+    ],
+)
 def test_frozen_session_start_never_replays_an_ambiguous_reply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reply: dict[str, str] | None
 ) -> None:
@@ -124,6 +135,25 @@ def test_frozen_session_start_never_replays_an_ambiguous_reply(
         claude_hook_entry.run_frozen_claude_hook(
             [claude_hook_entry.CLAUDE_GUARD_SESSION_START_HOOK_MARKER, str(tmp_path), str(Path.home())]
         )
+
+
+@pytest.mark.parametrize("state", ["held", "owner", "serving"])
+def test_reentrant_session_skips_managed_launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str) -> None:
+    from codex_plugin_scanner.guard import native_harness_client, native_owned
+
+    request: dict[str, object] = {"held_dirs": ["held"] if state == "held" else []}
+    if state == "owner":
+        request["owner"] = "owner"
+    monkeypatch.setattr(native_owned, "owner_request", lambda *_args, **_kwargs: request)
+    monkeypatch.setattr(native_daemon_manage, "managed_launch", lambda *_args: pytest.fail("second manager"))
+
+    def query(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("legacy query")
+
+    monkeypatch.setattr(native_harness_client, "ask", query)
+    serving = claude_hook_entry.serving_daemon_url("serving")
+    with serving if state == "serving" else nullcontext(), pytest.raises(SystemExit, match="legacy query"):
+        claude_hook_entry._run_session_start_from_argv([str(tmp_path), str(tmp_path / "home")])
 
 
 @pytest.mark.parametrize("include_workspace", [False, True])

@@ -10,8 +10,10 @@
 //! one to the sandbox. The launch checks run outside a call and are not
 //! limited here.
 
+use super::super::removal::inner_checkouts::search;
 use super::TIMED_OUT_REVIEW;
 use crate::pretool::post_merge_hook::memo;
+use crate::pretool::windows_container;
 use guard_contracts::PreToolResultV1;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -19,6 +21,18 @@ use std::time::{Duration, Instant};
 /// What every screen of one call may take together. A hook answers within
 /// about six seconds, and the ordinary decision needs up to two of them.
 const CALL_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 2_000 });
+
+/// What a call gets while a test answers for the host. A test asserts the
+/// decision, which must not depend on how busy the machine running it is.
+const TEST_BUDGET: Duration = Duration::from_secs(60);
+
+fn call_budget() -> Duration {
+    if windows_container::answered_for_the_host() {
+        TEST_BUDGET
+    } else {
+        CALL_BUDGET
+    }
+}
 
 /// How long the entry screens may run once the decision's own budget is spent.
 const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
@@ -63,7 +77,8 @@ pub(in crate::pretool) struct CallScope {
 pub(in crate::pretool) fn open_call() -> CallScope {
     let outermost = LEFT.with(Cell::get).is_none();
     if outermost {
-        LEFT.with(|left| left.set(Some(CALL_BUDGET)));
+        LEFT.with(|left| left.set(Some(call_budget())));
+        search::call_began();
     }
     CallScope { outermost }
 }
@@ -72,12 +87,13 @@ impl Drop for CallScope {
     fn drop(&mut self) {
         if self.outermost {
             LEFT.with(|left| left.set(None));
+            search::call_ended();
         }
     }
 }
 
 /// One pass over the screens, charged to its call when dropped.
-pub(super) struct Screens {
+pub(in crate::pretool) struct Screens {
     started: Option<Instant>,
     /// The screens ask the same repository many questions.
     _read: memo::Pass,
@@ -86,7 +102,7 @@ pub(super) struct Screens {
 /// Start a pass. A pass inside another one runs under the outer limit and is
 /// charged with it.
 #[must_use]
-pub(super) fn begin() -> Screens {
+pub(in crate::pretool) fn begin() -> Screens {
     let _read = memo::begin();
     if LIMIT.with(Cell::get).is_some() {
         return Screens {
@@ -95,7 +111,7 @@ pub(super) fn begin() -> Screens {
         };
     }
     let now = Instant::now();
-    let left = LEFT.with(Cell::get).unwrap_or(CALL_BUDGET);
+    let left = LEFT.with(Cell::get).unwrap_or_else(call_budget);
     LIMIT.with(|limit| limit.set(Some(now + left)));
     Screens {
         started: Some(now),

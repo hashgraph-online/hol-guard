@@ -67,6 +67,17 @@ pub(crate) fn budget_spent_code() -> &'static str {
     crate::request_context_op::BUDGET_EXCEEDED
 }
 
+/// Whether `message` names a preparation that ran out of budget while it read folders.
+#[cfg(target_os = "linux")]
+pub(crate) fn ran_out_reading(message: &str) -> bool {
+    prepare::ran_out_reading(message)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn ran_out_reading(_message: &str) -> bool {
+    false
+}
+
 /// Give up every capability and any way to gain one, for this process and all
 /// it starts, and check that the kernel says so.
 #[cfg(target_os = "linux")]

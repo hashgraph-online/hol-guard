@@ -172,6 +172,31 @@ def restore_signal_delivery() -> None:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, names)
 
 
+def worker_result(case: dict[str, Any], broker_diagnostics: dict[str, Any]) -> dict[str, Any]:
+    """The parts of a case record the lane reads back from its worker."""
+    return {
+        "assessment": case["assessment"],
+        "guard_observations": case["guard_observations"],
+        # A scripted run's per-command routes and exits, for the box compatibility report.
+        **({"scripted": case["scripted"]} if "scripted" in case else {}),
+        # Whether the lane finished the run. A host twin is re-run on these, not on its
+        # assessment; an error is named by its class and reason code, never by a path.
+        **{key: case[key] for key in ("returncode", "timed_out", "execution_error") if key in case},
+        **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
+        # Redacted when recorded; names the refusal a bare class name hides.
+        **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
+        # How many hook calls a hook fault hit, so a run put down to the lane can be explained.
+        **({"fault_hits": case["fault_hits"]} if "fault_hits" in case else {}),
+        # Which cleanup step failed and its error class, for a run put down to its lifecycle.
+        **({"cleanup_failed_steps": case["cleanup_failed_steps"]} if case.get("cleanup_failed_steps") else {}),
+        **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
+        # Per-run stage timers of the contained runs, for the box overhead ranking.
+        **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
+        # Whether the sandbox was on for this case's harness on this host.
+        **({"sandbox_in_effect": case["sandbox_in_effect"]} if "sandbox_in_effect" in case else {}),
+    }
+
+
 def main() -> int:
     """Run one catalog case from a JSON spec on stdin and write its private result file."""
     spec = json.loads(sys.stdin.read())
@@ -267,27 +292,7 @@ def main() -> int:
     result = Path(spec["result"])
     temporary = result.with_suffix(".tmp")
     temporary.write_text(
-        json.dumps(
-            {
-                "assessment": case["assessment"],
-                "guard_observations": case["guard_observations"],
-                # A scripted run's per-command routes and exits, for the box compatibility report.
-                **({"scripted": case["scripted"]} if "scripted" in case else {}),
-                # Whether the lane finished the run. A host twin is re-run on these, not on its
-                # assessment; an error is named by its class and reason code, never by a path.
-                **{key: case[key] for key in ("returncode", "timed_out", "execution_error") if key in case},
-                **({"broker_diagnostics": broker_diagnostics} if broker_diagnostics else {}),
-                # Redacted when recorded; names the refusal a bare class name hides.
-                **({"execution_error_chain": case["execution_error_chain"]} if "execution_error_chain" in case else {}),
-                # How many hook calls a hook fault hit, so a run put down to the lane can be explained.
-                **({"fault_hits": case["fault_hits"]} if "fault_hits" in case else {}),
-                **({"fixture_links": case["fixture_links"]} if "fixture_links" in case else {}),
-                # Per-run stage timers of the contained runs, for the box overhead ranking.
-                **({"box_stages": case["box_stages"]} if case.get("box_stages") else {}),
-                # Whether the sandbox was on for this case's harness on this host.
-                **({"sandbox_in_effect": case["sandbox_in_effect"]} if "sandbox_in_effect" in case else {}),
-            }
-        ),
+        json.dumps(worker_result(case, broker_diagnostics)),
         encoding="utf-8",
     )
     os.replace(temporary, result)

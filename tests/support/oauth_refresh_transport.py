@@ -15,10 +15,11 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 
+from tests.support.cloud_transport_error_oracles import _is_guard_cloud_unreachable_error, parse_retry_after_header
+
 from codex_plugin_scanner.guard.cli.oauth_client import GuardDpopKeyMaterial
 from codex_plugin_scanner.guard.mdm import network
 from codex_plugin_scanner.guard.runtime import runner
-from codex_plugin_scanner.guard.runtime.sync_retry_delay import parse_retry_after_header
 
 _TIMEOUT_SECONDS = 20
 _MAX_NONCE_RETRIES = 3
@@ -125,7 +126,7 @@ def cloud_oauth_refresh_over_urllib(call: Mapping[str, object]) -> dict[str, obj
                 return {"outcome": "unreachable", "reason": _error_reason(error, raw_body)}
             return {"outcome": "failed", "reason": _error_reason(error, raw_body)}
         except OSError as error:
-            if runner._is_guard_cloud_unreachable_error(error):
+            if _is_guard_cloud_unreachable_error(error):
                 return {"outcome": "unreachable", "reason": str(error)}
             return {"outcome": "failed", "reason": runner._sync_url_error_message(error)}
         try:

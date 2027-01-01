@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import errno
 import os
+import re
+import sys
 from os import link as _link
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .mdm.runtime_request import runtime_answer
-from .native_runtime import native_bundled_helper_status
+from .native_runtime import native_bundled_helper_status, native_runtime_status
+from .native_runtime_absence import native_runtime_hostless
 
 # SHA-256 of the exact concatenated generated recovery manifest, not a
 # database or schema version supplied by the request.
+_FEATURE = "native-sqlite-store-fresh-init-v1"
 _SCHEMA_SHA256 = "5f8a194175fd39d203fadeb477373c8f42ca35f239ec7f51663d06dff6013515"
 
 
@@ -39,6 +43,35 @@ def _fresh_destination(home: Path) -> bool:
     return True
 
 
+def _linux_fat_mount(directory: Path) -> bool:
+    """Only a positively identified FAT filesystem explains EPERM as no hard links."""
+    if sys.platform != "linux":
+        return False
+    try:
+        path = directory.resolve(strict=True)
+        before = path.stat()
+        device = f"{os.major(before.st_dev)}:{os.minor(before.st_dev)}"
+        candidates: list[tuple[int, str]] = []
+        # The kernel octal-escapes mount point whitespace and backslashes.
+        # Match the mount's device and closest containing mount point.
+        for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+            left, right = line.split(" - ", 1)
+            fields = left.split()
+            if fields[2] != device:
+                continue
+            mount = Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), fields[4]))
+            if path == mount or mount in path.parents:
+                candidates.append((len(mount.parts), right.split()[0]))
+        after = path.stat()
+        if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino) or not candidates:
+            return False
+        deepest = max(depth for depth, _ in candidates)
+        matching = [kind for depth, kind in candidates if depth == deepest]
+        return len(matching) == 1 and matching[0] in {"vfat", "msdos", "exfat"}
+    except (IndexError, OSError, RuntimeError, UnicodeError, ValueError):
+        return False
+
+
 def _hardlink_supported(directory: Path) -> bool:
     # Probe only within the private staging filesystem, never the live store.
     # The native owner still performs the authoritative no-replace link.
@@ -50,6 +83,8 @@ def _hardlink_supported(directory: Path) -> bool:
         except OSError as error:
             if error.errno in (errno.ENOTSUP, errno.EOPNOTSUPP):
                 return False
+            if error.errno == errno.EPERM and _linux_fat_mount(Path(probe)):
+                return False
             raise RuntimeError("Guard could not verify its fresh store publication support.") from error
     return True
 
@@ -59,10 +94,23 @@ def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
     home = home.resolve(strict=True)
     if not _fresh_destination(home) or os.name != "posix":
         return False
+    hostless = native_runtime_hostless()
+    selected = native_runtime_status(deadline_monotonic=deadline)
+    if not selected.available or not selected.compatible or selected.identity is None or selected.capabilities is None:
+        if hostless and native_runtime_hostless() and _fresh_destination(home):
+            return False
+        raise RuntimeError("Guard could not verify its selected fresh store runtime.")
+    if _FEATURE not in selected.capabilities.features:
+        if not _fresh_destination(home):
+            raise RuntimeError("Guard fresh store destination changed before initialization.")
+        return False  # verified installed prior runtime
     bundled = native_bundled_helper_status(deadline_monotonic=deadline)
     if not bundled.available or not bundled.compatible or bundled.identity is None:
-        _fresh_destination(home)
-        return False
+        raise RuntimeError("Guard could not verify its bundled fresh store runtime.")
+    if selected.identity.sha256 != bundled.identity.sha256:
+        if not _fresh_destination(home):
+            raise RuntimeError("Guard fresh store destination changed before initialization.")
+        return False  # verified mixed-runtime compatibility, before dispatch
     dispatched = False
     unsupported_link = False
     request_id = uuid4().hex
@@ -89,20 +137,23 @@ def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
             }
 
         response = runtime_answer(
-            "native-sqlite-store-fresh-init-v1",
+            _FEATURE,
             "sqlite-store-fresh-init",
             build_request,
             output_limit=4096,
             deadline=deadline,
             bounded_input=True,
             required_runtime_sha256=bundled.identity.sha256,
+            reject_duplicate_reply_keys=True,
             on_dispatch=mark_dispatch,
         )
         if not dispatched:
             fresh = _fresh_destination(home)
-            if unsupported_link and not fresh:
+            if unsupported_link and fresh:
+                return False
+            if not fresh:
                 raise RuntimeError("Guard fresh store destination changed before initialization.")
-            return False
+            raise RuntimeError("Guard could not dispatch its verified fresh store runtime.")
         if (
             response
             != {

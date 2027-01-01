@@ -22,14 +22,16 @@ mod proof;
 
 #[path = "git_remote_route.rs"]
 mod route;
+pub(super) use route::entered_on_its_own_line;
 use route::{leading_routes, read_route};
+use route::{opens_a_file_in_the_shell, opens_no_file};
 
 #[path = "git_remote_pull.rs"]
 pub(super) mod pull;
 
 use proof::{
     every_remote_is_origin, fast_forward_inert, lfs_endpoint_overridden, lfsconfig_absent,
-    tracks_origin, transport_proven,
+    listing_pager_free, tracking_refs_direct, tracks_origin, transport_proven,
 };
 use pull::Operation;
 
@@ -55,6 +57,7 @@ pub(super) fn exact_safe_command(
         .position(|segment| segment.executable.as_deref() == Some("cd"))
         .and_then(|cd_index| {
             super::worktree_add::verified_worktree_cwd_context(model, cd_index, context)
+                .or_else(|| entered_on_its_own_line(model, cd_index, context))
         });
     let context = super::PathContext {
         cwd: cwd_proof
@@ -126,13 +129,10 @@ pub(super) fn exact_safe_command(
             fetch_pipeline = true;
             continue;
         }
-        // Only a bounded `head`/`tail` of stdin may read the fetch's output.
+        // Only a filter of stdin, such as `tail -3`, `cut -f1` or `grep main`,
+        // may read the fetch's output.
         if fetch_pipeline
-            && !(segment
-                .executable
-                .as_deref()
-                .is_some_and(|value| matches!(super::executable_basename(value), "head" | "tail"))
-                && super::safe_reads::safe_head_tail_stdin_arguments(&segment.arguments)
+            && !(super::segment_proof::stdin_filter_segment(segment)
                 && super::git_worktree::trusted_pipeline_command(
                     segment.executable.as_deref().unwrap_or_default(),
                     context,
@@ -141,10 +141,14 @@ pub(super) fn exact_safe_command(
         {
             return None;
         }
-        // A merge may check out a link to a file outside the checkout, which
-        // a read screened before it ran would then follow. Git reads take
-        // blobs from objects and never follow one.
-        if ((merged && !fetch_pipeline)
+        // A merge or a pull may check out a link to a file outside the
+        // checkout, which a read screened before it ran would then follow. A
+        // step that opens no file cannot, and Git reads take blobs from
+        // objects and never follow one.
+        if rewrote.is_some() && opens_a_file_in_the_shell(segment) {
+            return None;
+        }
+        if ((rewrote.is_some() && !opens_no_file(segment))
             || !super::segment_proof::exact_safe_segment_with_context(
                 model, segment, false, context,
             ))
@@ -315,7 +319,7 @@ fn proven(
         .map(String::as_str);
     let proven = super::git_probe::memoized(memo_key(segment, context), || {
         Some(prove(
-            segment.executable.as_deref()?,
+            segment,
             leading,
             operation,
             target,
@@ -562,18 +566,8 @@ fn parse<'a>(
     }
 }
 
-/// Whether no pager is configured for the listing itself.
-///
-/// Git pages `ls-remote` as it pages any other builtin, under that command's
-/// own `pager.ls-remote` key, so the fetch's key says nothing about it. With
-/// one set and stdout a terminal, an approved listing starts the program it
-/// names.
-fn listing_pager_free(effective: &config::GitConfig) -> bool {
-    !pull::pager_enabled(effective, "ls-remote")
-}
-
 fn prove(
-    executable: &str,
+    segment: &CommandSegmentV1,
     leading: &[String],
     operation: Operation,
     target: Option<&str>,
@@ -582,7 +576,7 @@ fn prove(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
     let Some(probe) = Probe::new(
-        executable,
+        segment.executable.as_deref().unwrap_or_default(),
         leading,
         context,
         deadline,
@@ -616,6 +610,7 @@ fn prove(
     // and hooks, which this probe does not read.
     transport_proven(&effective, &repository, &probe)
         && (!operation.every_remote || every_remote_is_origin(&effective, &probe))
+        && tracking_refs_direct(&effective, &segment.arguments, &probe)
         && !effective.keys().any(|key| key.starts_with("submodule."))
         && probe.hooks_inert_in_a_stable_tree([
             "pre-auto-gc",

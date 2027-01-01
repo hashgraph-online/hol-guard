@@ -103,8 +103,12 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
             // The launch is read before the envelope moves, and observed only
             // once the answer stands; the observer never delays or fails it.
             let observation = crate::local_cli_observer::edge_candidate(&request);
+            let answered = crate::hook_direct::saved_decision::site_grant::AnsweredCall::of(&request);
             let answer = crate::edge::evaluate_envelope_with_store(*request, policy_store);
-            if answer.is_ok() {
+            if let Ok(answer) = &answer {
+                if let Some(answered) = answered {
+                    answered.after(answer);
+                }
                 crate::local_cli_observer::offer(observation);
             }
             answer
@@ -196,7 +200,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                     if binding.content_class == "encrypted_context" && review.decision == "allow" {
                         let dispatch = crate::agent_network_local::dispatch_context(
                             home,
-                            || store.network_dispatch_generation(),
+                            || store.context_delivery_generation(binding.policy_generation),
                             binding,
                         );
                         let mut response = serde_json::json!({

@@ -262,7 +262,13 @@ pub(super) fn settle(
                     opened.remember();
                 }
                 match acted {
-                    Some((call, true)) => call.acted_soon(),
+                    Some((call, true)) => {
+                        call.acted_soon();
+                        if filled.is_some_and(crate::browser_fill::Fill::types) {
+                            let pending = policy_store.mcp_relay_pending();
+                            pending.note_fill(&ticket, call.clone());
+                        }
+                    }
                     Some((call, false)) => call.watched_soon(),
                     None => {}
                 }
@@ -284,6 +290,9 @@ pub(super) fn settle(
         Some(block) if policy_store.direct_evidence().offer(evidence) => {
             if let (Some(held), Some(call)) = (held, resolved.live.as_ref()) {
                 call.answered_soon(held);
+            }
+            if let Some(call) = &leaving {
+                call.refused();
             }
             if let Some(call) = leaving.filter(|_| decision.source == REASON_CODE) {
                 call.held(&decision.summary);

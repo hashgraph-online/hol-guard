@@ -90,6 +90,18 @@ fn a_user_risk_action_overrides_the_level_default() {
 }
 
 #[test]
+fn blood_reviews_preserve_checksum_blocks() {
+    let strict = triggers("balanced", &[(PACKAGE_LOCKFILE_DRIFT, "block")]);
+    for code in ["blood_ask", "blood_recent", "blood_access", "blood_expired"] {
+        let review = trigger_reason(code, "Review release");
+        let drift = trigger_reason("blood_hash_mismatch", "Checksum mismatch");
+        assert_eq!(strict.resolve_reasons([&review]), Some("ask"));
+        assert_eq!(strict.resolve_reasons([&review, &drift]), Some("block"));
+        assert_eq!(strict.resolve_reasons([&drift, &review]), Some("block"));
+    }
+}
+
+#[test]
 fn a_tunable_review_is_recorded_quietly_under_balanced() {
     let mut result = result_with(vec![package(
         "ask",
@@ -344,4 +356,20 @@ fn an_opt_in_trigger_raises_every_quieter_package() {
             .any(|reason| optional_string(reason.get("code")).as_deref()
                 == Some(PACKAGE_INSTALL_CODE))
     );
+}
+
+#[test]
+fn fixed_blood_release_reviews_preserve_the_independent_checksum_setting() {
+    for warning in ["blood_access", "blood_recent", "blood_expired"] {
+        for (setting, expected) in [("block", "block"), ("allow", "ask")] {
+            let mut result = result_with(vec![package("ask", &["blood_hash_mismatch", warning])]);
+            resolve_packages(
+                &triggers("balanced", &[(PACKAGE_LOCKFILE_DRIFT, setting)]),
+                &mut result,
+                false,
+            );
+            assert_eq!(decision_of(&result.packages[0]), expected, "{warning}");
+            assert_eq!(package_reasons(&result.packages[0]).len(), 2);
+        }
+    }
 }

@@ -49,8 +49,8 @@ test("Cluster sections reflow at double text size on narrow screens", async ({ p
   await expect(list).toContainText("Member");
   await page.addStyleTag({ content: 'nav[aria-label="Cluster sections"] button { font-size: 28px !important; }' });
   const tabs = page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button");
-  for (const count of [6, 4]) {
-    if (count === 4) await page.getByRole("button", { name: "Design", exact: true }).click();
+  for (const count of [4, 5]) {
+    if (count === 5) await page.getByRole("button", { name: "Design", exact: true }).click();
     await expect(tabs).toHaveCount(count);
     for (const width of [320, 375]) {
       await page.setViewportSize({ width, height: 812 });
@@ -190,7 +190,7 @@ test("a focus read cannot restore a revoked agent or report a failed read as emp
   await expect.poll(() => reads).toBe(3);
   await expect(page.getByText("Loading agents…")).toBeVisible();
   releaseWrite();
-  await expect(page.getByText("revoked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
   await expect(updateError).toHaveCount(0);
   const received = page.waitForResponse("**/v1/agent-network/agents");
   releaseRead();

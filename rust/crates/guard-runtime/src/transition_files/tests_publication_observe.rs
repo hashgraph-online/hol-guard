@@ -225,6 +225,28 @@ fn ask(home: &std::path::Path, extra: Value) -> Value {
 }
 
 #[test]
+fn an_invalid_manifest_returns_the_repair_message_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let config = home.join("config.toml");
+    std::fs::write(&config, b"").unwrap();
+    let path = crate::codex_hook_paths_op::manifest_path(&home, &config);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, b"{").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let error = fault(&ask(&home, json!({})));
+    assert_eq!(error["integrity"], "codex_hook_manifest_invalid");
+    assert_eq!(
+        error["message"],
+        crate::codex_hook_manifest_refusal::refusal("codex_hook_manifest_invalid").1
+    );
+}
+
+#[test]
 fn an_observation_refuses_before_it_launches_anything() {
     let home = tempfile::tempdir().unwrap();
     let transition = |reason: &str| json!({ "transition": reason });

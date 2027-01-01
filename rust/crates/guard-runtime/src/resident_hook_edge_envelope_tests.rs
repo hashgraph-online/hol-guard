@@ -2,6 +2,42 @@ use super::{bash_envelope, for_foreign_peer, materialize, CLIENT_SCHEMA};
 use guard_contracts::{GuardHookEnvelopeV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA};
 use serde_json::{json, Value};
 
+#[test]
+fn edge_transport_matches_advertised_features_and_worker_names() {
+    use crate::hook_payload_facts_op as facts;
+    let plan = super::transport();
+    let features = crate::capabilities().features;
+    let advertised = |value: &Value| {
+        let feature = value.as_str().unwrap();
+        assert!(features.iter().any(|entry| entry == feature), "{feature}");
+    };
+    for key in ["required", "rules", "review"] {
+        plan[key].as_array().unwrap().iter().for_each(advertised);
+    }
+    for key in ["view", "binding"] {
+        advertised(&plan[key]);
+    }
+    plan["optional"]
+        .as_object()
+        .unwrap()
+        .values()
+        .for_each(advertised);
+    for &alias in facts::PRE_EVENTS
+        .iter()
+        .chain(facts::POST_EVENTS)
+        .chain(facts::PROMPT_EVENTS)
+    {
+        let event = crate::edge::canonical_event(alias).unwrap();
+        let payload = serde_json::Map::from_iter([("event".into(), json!(alias))]);
+        assert_eq!(json!(facts::runtime_event(&payload)), json!(event));
+        plan["events"][&event]["requires"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .for_each(advertised);
+    }
+}
+
 fn client_request() -> Value {
     json!({
         "schema": CLIENT_SCHEMA,

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from .native_policy_snapshot_constants import (
     _MAX_GENERATION,
@@ -26,6 +27,32 @@ def _utf8_size_v3(value: str) -> int | None:
         return len(value.encode("utf-8"))
     except UnicodeEncodeError:
         return None
+
+
+def bounded_text(value: object, limit: int) -> str:
+    """Keep invalid observations representable without sending a partial string."""
+    if not isinstance(value, str) or len(value) > limit:
+        return ""
+    size = _utf8_size_v3(value)
+    return value if size is not None and size <= limit else ""
+
+
+def bounded_text_map(values: Mapping[str, str], count: int, limit: int) -> dict[str, str]:
+    if any(isinstance(key, str) and _utf8_size_v3(key) is None for key in values):
+        raise NativePolicySnapshotError("native_policy_snapshot_build_invalid")
+    if len(values) > count:
+        return {"": ""}
+    return {bounded_text(k, limit): bounded_text(v, limit) for k, v in values.items()}
+
+
+def bounded_arguments(values: Sequence[str], count: int, limit: int) -> list[str]:
+    return [bounded_text(v, limit) for v in values] if len(values) <= count else []
+
+
+def bounded_base64(value: bytes, limit: int) -> str:
+    if not isinstance(value, bytes) or len(value) > limit:
+        return ""
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 
 def _valid_bounded_string_v3(value: object, *, allow_empty: bool = False) -> bool:

@@ -356,6 +356,20 @@ fn admissible(root: &Path, workspace: &Path, home: Option<&Path>) -> bool {
     own_steps(root) && root.is_dir() && holds_only_own_files(root)
 }
 
+/// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.
+pub(in crate::pretool) fn behind_root_alias(path: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        for alias in ["/tmp", "/var"] {
+            if let Ok(rest) = path.strip_prefix(alias) {
+                return Path::new("/private")
+                    .join(alias.trim_start_matches('/'))
+                    .join(rest);
+            }
+        }
+    }
+    path.to_path_buf()
+}
+
 /// Whether `path`, spelled canonically, lies below a temporary directory.
 pub(in crate::pretool) fn in_temporary(path: &Path) -> bool {
     temporary_roots()

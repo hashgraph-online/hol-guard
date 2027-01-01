@@ -114,7 +114,7 @@ export function useAgentPicker(active: boolean, preferExisting: boolean, suggest
   const picker = <>
     <fieldset className="grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2">
       <legend className="mb-1 font-medium">Which agent should people see?</legend>
-      {[true, false].map(existing => <label key={String(existing)} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50">
+      {[true, false].map(existing => <label key={String(existing)} className="flex cursor-pointer items-start gap-2 rounded-xl border border-brand-dark/15 p-3 has-[:checked]:border-brand-blue has-[:checked]:bg-surface-1">
         <input type="radio" name={id} className="mt-1" checked={existing === (owned !== undefined)}
           onChange={() => {
             firstLookup.current = existing;

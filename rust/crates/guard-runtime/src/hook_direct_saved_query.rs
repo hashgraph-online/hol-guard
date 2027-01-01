@@ -72,9 +72,27 @@ pub(super) fn exact_action(
     Ok((artifact_id, query))
 }
 
-/// Whether `str(Path(path))` is `path` for an absolute POSIX path, so the
-/// daemon sends the same text.
+/// Whether `str(Path(path))` is `path` for an absolute path, so the daemon
+/// sends the same text.
 fn clean_path(path: &str) -> bool {
+    clean_posix_path(path) || (cfg!(windows) && clean_drive_path(path))
+}
+
+/// A path from a drive's root, spelled with backslashes alone. A share or a
+/// device path is left to the daemon.
+fn clean_drive_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || &bytes[1..3] != b":\\" {
+        return false;
+    }
+    let rest = &path[3..];
+    rest.is_empty()
+        || rest.split('\\').all(|component| {
+            !component.is_empty() && component != "." && !component.contains(['/', ':'])
+        })
+}
+
+fn clean_posix_path(path: &str) -> bool {
     if path == "/" {
         return true;
     }

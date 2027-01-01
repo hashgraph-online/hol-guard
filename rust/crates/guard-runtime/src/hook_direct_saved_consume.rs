@@ -383,4 +383,4 @@ pub(crate) fn repair_store_permissions(_guard_home: &Path) {}
 
 #[cfg(test)]
 #[path = "hook_direct_saved_consume_tests.rs"]
-mod tests;
+pub(super) mod tests;

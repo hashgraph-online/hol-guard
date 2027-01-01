@@ -4,8 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{ser::SerializeMap, Deserialize, Serialize, Serializer};
 
+#[path = "scanner_release_task_coverage.rs"]
+mod task_coverage;
+
 pub(crate) const COMMAND: &str = "scanner-release-diff";
 pub(crate) const FEATURE: &str = "native-scanner-release-diff-v1";
+pub(crate) const TASK_COVERAGE_FEATURE: &str = task_coverage::FEATURE;
 const WIRE_SCHEMA: &str = "guard.scanner-release-diff.v1";
 const SCHEMA: &str = "release-diff.v1";
 const INVALID: &str = "scanner_release_diff_invalid";
@@ -18,6 +22,7 @@ struct Request {
     current: Side,
     baseline: Side,
     projection_unavailable: bool,
+    task_coverage: Option<task_coverage::TaskCoverage>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +130,8 @@ struct Reply<'a> {
     score_change: Option<i64>,
     findings: FindingChanges,
     capabilities: CapabilityChanges<'a>,
+    #[serde(rename = "reason", skip_serializing_if = "Option::is_none")]
+    task_reason: Option<&'static str>,
 }
 
 type FindingKey = (String, Option<String>, Option<i64>);
@@ -338,7 +345,10 @@ fn release_diff(mut request: Request) -> Result<Vec<u8>, String> {
     } else {
         None
     };
-    let findings = finding_changes(request.current.findings, request.baseline.findings);
+    let findings = finding_changes(
+        std::mem::take(&mut request.current.findings),
+        std::mem::take(&mut request.baseline.findings),
+    );
     let has_candidates = request.current.observed.is_some()
         && request.baseline.observed.is_some()
         && discovery_comparable(request.current.evidence.as_deref())
@@ -383,6 +393,14 @@ fn release_diff(mut request: Request) -> Result<Vec<u8>, String> {
     } else {
         "unknown"
     };
+    let task_unknown = request.task_coverage.as_ref().is_some_and(|coverage| {
+        task_coverage::apply(
+            &mut capabilities,
+            &request.current,
+            &request.baseline,
+            coverage,
+        )
+    });
     let changed = !findings.new.is_empty()
         || !findings.resolved.is_empty()
         || !findings.severity_changed.is_empty()
@@ -395,7 +413,7 @@ fn release_diff(mut request: Request) -> Result<Vec<u8>, String> {
         schema_version: SCHEMA,
         status: if changed {
             "changed"
-        } else if unavailable {
+        } else if unavailable || task_unknown {
             "unknown"
         } else {
             "unchanged"
@@ -408,6 +426,7 @@ fn release_diff(mut request: Request) -> Result<Vec<u8>, String> {
         score_change,
         findings,
         capabilities,
+        task_reason: (task_unknown && !unavailable).then_some("task_coverage_unavailable"),
     })
 }
 

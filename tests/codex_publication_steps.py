@@ -32,6 +32,7 @@ from tests.codex_hook_publication_helpers import (
     load_hook_manifest_baseline,
     manifest_bindings,
 )
+from tests.codex_manifest_support import manifest_spec
 
 
 def prepare_hook_publication(
@@ -94,10 +95,14 @@ def record_owned_hook_config_publication(home: Path, config: Path, identity: tup
     )
 
 
+def _remove_record(home: Path) -> None:
+    publication("remove", home)
+
+
 def commit_hook_publication(home: Path) -> None:
     recovery._owned(home)
     publication("commit", home)
-    recovery._remove_record(home)
+    _remove_record(home)
 
 
 def _decoded(value: object) -> bytes | None:
@@ -224,7 +229,7 @@ def plan_install(context: HarnessContext, *, enroll: bool) -> _Plan:
     from codex_plugin_scanner.guard.codex_hook_recovery import _snapshot
     from codex_plugin_scanner.guard.shims import shim_interpreter
 
-    spec = codex._hook_manifest_spec(context)
+    spec = manifest_spec(context)
     previous = load_hook_manifest_baseline(spec)
     paths = codex.codex_paths(context)
     pairs = tuple((source.config, source.hooks) for source in paths.sources)
@@ -320,7 +325,7 @@ def stepwise_install_owned(context: HarnessContext) -> dict[str, object]:
     from tests.codex_hook_publication_helpers import _spec_payload
 
     assert_transition_mutation_allowed(context.guard_home)
-    spec = codex._hook_manifest_spec(context)
+    spec = manifest_spec(context)
     flow.check_sources(context, tuple((source.config, source.hooks) for source in codex.codex_paths(context).sources))
     config = os.path.abspath(spec.config_path.expanduser())
     target = publication_op("target", context.guard_home, config=config)

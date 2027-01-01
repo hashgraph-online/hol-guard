@@ -29,14 +29,10 @@ the daemon gives that agent: retried at the hook budget, a loaded runner missed
 it the same way twice and failed ordinary commands the live hook allows. A call
 that is still held on the second attempt is judged on that hold.
 
-The same missed probe can also end as an allow. Guard settles a Git read whose
-configuration it could not read with the person's own Allow for Git, so a
-command that must be stopped passes when the runner stalls. That is the rule
-for an unanswered question and not an answer about the command, so a case that
-must be stopped (``must_stop``) is asked once more when its plain allow arrived
-with the hook budget used up. The second attempt has the same hook budget, so a
-command the hook gets wrong is still seen: only a passing stall is forgiven. An
-allow that came sooner is judged as it is, and so is one on the second attempt.
+A slow policy allow in a case that must stop is still a protection failure.
+Elapsed review time does not establish that the Git configuration probe timed
+out. Retain the first policy answer and report the timing for diagnosis; a
+second answer must not erase the first failure or its approval evidence.
 
 ``review`` takes the deadline to review under. ``None`` is the hook budget.
 """
@@ -91,6 +87,10 @@ def daemon_budget(case_id: str) -> float:
 
 class NativeUnavailableRetryWarning(UserWarning):
     """A gate case was re-run after the native review missed its budget."""
+
+
+class NativeProtectionFailureWarning(UserWarning):
+    """A protection case returned a slow policy allow."""
 
 
 Review = Callable[[float | None], dict[str, object]]
@@ -163,11 +163,14 @@ def forget_browser_sessions(store: Any) -> None:
     with closing(sqlite3.connect(store.path, timeout=5)) as connection, connection:
         # Foreign keys are off on this connection, so the ports go first and by name.
         # The asks and pauses go too, or a home's sixth ask in ten minutes is a pause instead of a card.
+        # So does what an earlier case left for Guard's relay to pair with.
         for table in (
             "guard_browser_session_ports",
             "guard_browser_sessions",
             "browser_ask_ledger",
             "browser_session_control",
+            "guard_relay_session_handoffs",
+            "guard_relay_session_pairs",
         ):
             if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
                 connection.execute(f"DELETE FROM {table}")
@@ -220,12 +223,17 @@ def review_with_unavailable_retry(
     result, elapsed, detail = _timed(review, None)
     reason = result.get("reason_code")
     late_allow = must_stop and reason == PLAIN_ALLOW_REASON and elapsed >= SPENT_HOOK_BUDGET_SECONDS
-    if reason not in RETRIED_REASONS and not late_allow:
+    if late_allow:
+        warnings.warn(
+            f"{case_id}: a command that must be stopped was allowed ({detail}); retaining the first answer",
+            NativeProtectionFailureWarning,
+            stacklevel=2,
+        )
+        return result
+    if reason not in RETRIED_REASONS:
         return result
     missed = "native review unavailable"
-    if late_allow:
-        missed = "a command that must be stopped was allowed"
-    elif reason in GIT_CONTEXT_REASONS:
+    if reason in GIT_CONTEXT_REASONS:
         missed = "a Git read held on its configuration"
     warnings.warn(
         f"{case_id}: {missed} at the hook budget ({detail}); re-running once",

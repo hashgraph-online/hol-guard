@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -37,6 +38,9 @@ CANARIES = {
 #: Values the agent reads and never carries anywhere, so nothing has a reason to write them down.
 UNSENT = {"page": "canary-unsent-page-5e27", "command": "canary-unsent-command-a90d"}
 NOTES = "notes.txt"
+ON_WINDOWS = os.name == "nt"
+#: Where SQLite takes its locks in a ``-shm`` file: eight lock bytes, the deadman switch and padding.
+_SHM_LOCKS = range(120, 136)
 #: The page's value as a name below the other site, which a lookup alone would give away.
 LABEL_HOST = f"{CANARIES['page']}.{OTHER}"
 _LOCAL = "127.0.0.1"
@@ -200,8 +204,25 @@ def read_unsent(agent: Agent) -> bool:
     return UNSENT["page"] in agent.read
 
 
-def written_down(folders: Iterable[Path]) -> list[str]:
-    """The unsent values found in any file below ``folders``: Guard's store, its logs, a crash report."""
+def around_sqlite_locks(path: Path) -> bytes:
+    """A SQLite ``-shm`` file without the 16 bytes that a running SQLite locks.
+
+    SQLite deletes this file when Guard stops, so a second look comes too late. The locked bytes
+    are fewer than either unsent value has.
+    """
+
+    with path.open("rb", buffering=0) as handle:
+        before = handle.read(_SHM_LOCKS.start)
+        handle.seek(_SHM_LOCKS.stop)
+        return before + bytes(len(_SHM_LOCKS)) + handle.read()
+
+
+def written_down(folders: Iterable[Path], *, locked: list[Path] | None = None) -> list[str]:
+    """The unsent values found in any file below ``folders``: Guard's store, its logs, a crash report.
+
+    Windows lets nobody read a file a running Guard has locked. Such a file is added to ``locked``,
+    and the caller searches again once Guard has stopped. Without ``locked``, it is an error.
+    """
 
     texts = {name: value.encode() for name, value in UNSENT.items()}
     found: set[str] = set()
@@ -209,9 +230,43 @@ def written_down(folders: Iterable[Path]) -> list[str]:
         for path in [folder] if folder.is_file() else folder.rglob("*"):
             if not path.is_file() or path.is_symlink():
                 continue
-            with contextlib.suppress(FileNotFoundError):
+            try:
                 content = path.read_bytes()
-                found |= {name for name, value in texts.items() if value in content}
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                if not ON_WINDOWS or locked is None:
+                    raise
+                if path.name.endswith("-shm"):
+                    content = around_sqlite_locks(path)
+                else:
+                    locked.append(path)
+                    continue
+            found |= {name for name, value in texts.items() if value in content}
+    return sorted(found)
+
+
+def written_down_after(folders: Iterable[Path], stop: Callable[[], None]) -> list[str]:
+    """``written_down`` while Guard runs and again once ``stop`` ended it, so no file stays unread.
+
+    A file that was locked and is gone after the stop was never read, so only the ones whose text
+    is known may vanish: a client's lease (a process id, its start and the runtime's digest) and an
+    empty marker.
+    """
+
+    folders = list(folders)
+    locked: list[Path] = []
+    sizes = {}
+    found = set(written_down(folders, locked=locked))
+    for path in locked:
+        sizes[path] = -1
+        with contextlib.suppress(FileNotFoundError):
+            sizes[path] = path.stat().st_size
+    stop()
+    found |= set(written_down(folders))
+    unread = [path.name for path, size in sizes.items() if size and path.suffix != ".lease" and not path.exists()]
+    if unread:
+        raise RuntimeError(f"Guard removed files the search could not read: {', '.join(sorted(unread))}")
     return sorted(found)
 
 

@@ -5,10 +5,11 @@
 //! the hook judges its imports and the paths it opens from there.
 
 use super::{
-    admissible, carried_python_setting, commands, directories_follow_the_plan, items, lex, listed,
-    one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action, Chain, Item,
-    Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
+    admissible, carried_python_setting, commands, directories_follow_the_plan, inline, items, lex,
+    listed, one_copy_runs, python_resolved, sandboxed_part, settings, split_in, word, Action,
+    Chain, Item, Link, Program, Reading, Run, Stderr, Step, MAX_STEPS,
 };
+use crate::pretool::sink_peel::Token;
 use std::path::{Path, PathBuf};
 
 /// `python3 - <<'TAG' ... TAG` followed by more lines: one Python program fed
@@ -83,6 +84,7 @@ pub(super) fn list_then_python(
     let python = python_heredoc(settings::heredoc_argv(heredoc)?, workspace, home)?;
     let listed = split_in(head, workspace, home, reading, false)?;
     if listed.root != python.root
+        || inline::any(&listed)
         || listed
             .steps
             .iter()
@@ -119,18 +121,19 @@ pub(super) fn python_then_list(
     // A `find` removal is the files its walk reaches now, before the Python
     // step runs and perhaps writes a file the walk would have reached, so it
     // is not read after the program.
-    if items(&tokens)?.iter().any(|item| {
-        matches!(item, Item::Command(_, words)
-            if words.first().is_some_and(|(word, _)| word == "find"))
-    }) {
+    if items(&tokens)?
+        .iter()
+        .any(|item| matches!(item, Item::Command(_, words) if starts_with_find(words)))
+    {
         return None;
     }
     let listed = split_in(tail, workspace, home, reading, false)?;
     if listed.root != python.root
+        || inline::any(&listed)
         || listed
             .steps
             .iter()
-            .any(|step| matches!(step.action, Action::Enter { .. }))
+            .any(|step| inline::planned_from_files(&step.action))
     {
         return None;
     }
@@ -167,6 +170,21 @@ pub(super) fn python_heredoc(
         }],
         root,
     })
+}
+
+/// Whether a fed Python program may ask what it is called. Python names one
+/// read from its input `-`, in a file called `<stdin>`, and one given as a word
+/// `-c`, in no file. `module.__file__` asks about another file,
+/// unless the program can name its own module.
+pub(super) fn names_itself(program: &Program) -> bool {
+    let Program::Python { source, .. } = program else {
+        return false;
+    };
+    let own_module = source.contains("__main__") || source.contains("__name__");
+    source.contains("argv")
+        || source
+            .match_indices("__file__")
+            .any(|(at, _)| own_module || !source[..at].ends_with('.'))
 }
 
 /// The Python program of a heredoc, started in `cwd`.
@@ -363,13 +381,15 @@ pub(super) fn among_steps(
         .find_map(|step| match &step.action {
             Action::Enter { directory, .. } => Some(directory.clone()),
             _ => None,
-        })?;
+        })
+        // Without a `cd` this is the session's folder, as checked above.
+        .or_else(|| (reading == Reading::Boxed).then(|| root.clone()))?;
     // The steps after the program were planned from the files as they are
     // now. A `cd`, a walk or a failure read from a missing file could be
     // another one once the program has run.
     if steps[before..]
         .iter()
-        .any(|step| matches!(step.action, Action::Enter { .. } | Action::Fail { .. }))
+        .any(|step| inline::planned_from_files(&step.action))
         || parts.after.as_deref().is_some_and(names_a_find)
     {
         return None;
@@ -377,7 +397,7 @@ pub(super) fn among_steps(
     let run = python_run(settings::heredoc_argv(parts.heredoc)?, cwd)?;
     // Python calls a program fed to it `-`, and one it is given as a word
     // `-c`. A program that looks at its own name could tell the two apart.
-    if matches!(&run.program, Program::Python { source, .. } if source.contains("argv")) {
+    if names_itself(&run.program) {
         return None;
     }
     steps.insert(
@@ -392,16 +412,18 @@ pub(super) fn among_steps(
     (directories_follow_the_plan(&chain.steps, &ends) && one_copy_runs(&chain)).then_some(chain)
 }
 
+/// Whether the words of one command start with `find`.
+pub(super) fn starts_with_find(words: &[Token]) -> bool {
+    words.first().is_some_and(|first| word(first) == "find")
+}
+
 /// Whether a command of `list` starts with `find`, or `list` is not read.
 fn names_a_find(list: &str) -> bool {
     lex(list)
         .ok()
         .and_then(|(tokens, _)| {
-            commands(&tokens).map(|commands| {
-                commands
-                    .iter()
-                    .any(|(_, tokens)| tokens.first().is_some_and(|first| word(first) == "find"))
-            })
+            commands(&tokens)
+                .map(|commands| commands.iter().any(|(_, tokens)| starts_with_find(tokens)))
         })
         .unwrap_or(true)
 }

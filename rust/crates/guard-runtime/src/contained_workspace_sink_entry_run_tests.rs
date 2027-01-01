@@ -367,6 +367,25 @@ fn entry_off_or_declined_runs_none_of_it() {
     }
 }
 
+/// A program typed after the `cd` works in the folder and nowhere beside it.
+#[test]
+fn a_typed_program_works_in_the_folder_it_enters() {
+    let fixture = Fixture::new("typed", Some("omp"));
+    if !fixture.sandboxed() {
+        return;
+    }
+    let typed = |target: &str| {
+        let folder = fixture.scratch.display();
+        let text = format!("python3 - <<'EOF'\nopen('{target}', 'w').write('x')\nEOF");
+        fixture.run(&format!("cd {folder} && {text}"))
+    };
+    assert_eq!(typed("ran"), Ok(0));
+    assert!(fixture.scratch.join("ran").exists());
+    let beside = fixture.workspace.join("beside");
+    let _ = typed(beside.to_str().unwrap());
+    assert!(!beside.exists(), "written in the session's project");
+}
+
 /// Point the fixture's daemon at one that runs `before` and then answers
 /// `body`. The sink's ask after planning is the one that reaches it.
 fn answer_after(fixture: &Fixture, body: Value, before: impl Fn() + Send + 'static) {

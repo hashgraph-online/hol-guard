@@ -9,8 +9,9 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 from .catalog_delivery import lifecycle
+from .contracts.evidence import EVIDENCE_DELIVERY
 from .native_command_control_authority_io import hold_command_control_authority_lock
-from .native_policy_publisher_transitions import publisher_transitions
+from .native_policy_publisher_transitions import LANE_REVIEW, publisher_transitions, view_transition
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import (
     _REQUIRED_PUBLISH_FEATURES,
@@ -19,6 +20,7 @@ from .native_policy_snapshot_constants import (
 )
 from .native_policy_snapshot_direct_lane import (
     DIRECT_LANE_OBSERVATIONS_FEATURE,
+    LANE_BINDING_FEATURE,
     contained_sink_command,
     direct_lane_binding,
     direct_lane_integrity_key,
@@ -26,26 +28,24 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
-from .native_policy_snapshot_direct_lane_hook_state import (
-    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
-    with_direct_hook_observations,
-)
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
     WorkspaceReadinessLease,
 )
 from .native_policy_snapshot_direct_lane_review import recheckable_review_facts, with_review_facts
-from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, with_saved_decision_state
+from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, saved_observations
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
     PostureCommitBusyError,
     commit_native_harness_postures,
     posture_commit_runtime,
+    settled_state_directory,
     sidecar_generation_to_retire,
     valid_harness_postures,
 )
+from .native_policy_snapshot_lane_turn import LANE_TURN_WAIT_SECONDS
 from .native_policy_snapshot_publisher_transport import (
     NativePolicySnapshotRetryError,
     plan_publication_renewal,
@@ -54,18 +54,15 @@ from .native_policy_snapshot_publisher_transport import (
 from .native_policy_snapshot_reconcile import reconcile_policy_inputs
 from .native_process_stop_scope import native_process_stop_scope
 from .native_resident_client_pool import background_resident_lane
-from .resident_evidence_drain import (
-    EVIDENCE_BATCH_FEATURE,
-    EVIDENCE_CONSUMER_FEATURE,
-    EVIDENCE_HEALTH_FEATURE,
-    WINDOWS_EVIDENCE_CONSUMER_FEATURE,
-)
 from .runtime_health.reason_codes import publication_failure_code
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
+
+# How often one answer is offered while only unrelated files move beside the resident.
+_COMMIT_ATTEMPTS = 5
 
 
 def _publisher_api():
@@ -180,13 +177,9 @@ class NativePolicySnapshotPublicationMixin:
         if bound is None or publisher._direct_lane_ack_target is None:
             return
         current = recheckable_review_facts(publisher.store)
-        if current is None or current == bound:
-            return
-        # A lane published before the daemon recorded where it listens binds
-        # no origin, so learning it moves nothing; the next publish binds it.
-        if bound[0] is None and current[1] == bound[1]:
-            return
-        publisher._rebind_direct_lane()
+        origin, cwd = current if current is not None else (None, None)
+        if LANE_REVIEW[current is not None, bound[0] is not None, origin == bound[0], cwd == bound[1]] == "rebind":
+            publisher._rebind_direct_lane()
 
     def _recheck_direct_lane_structured_output(self) -> None:
         """Rebind the lane once the managed-policy view it carries moves.
@@ -198,11 +191,9 @@ class NativePolicySnapshotPublicationMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         bound = publisher._direct_lane_structured_output
-        if bound is None or publisher._direct_lane_ack_target is None:
-            return
-        if publisher._compiled_structured_output_view == bound:
-            return
-        publisher._rebind_direct_lane()
+        target = publisher._direct_lane_ack_target
+        if view_transition(bound, target, publisher._compiled_structured_output_view) == "rebind":
+            publisher._rebind_direct_lane()
 
     def _rebind_direct_lane(self) -> None:
         """Close the direct lane and queue a republish under the daemon's ACK."""
@@ -228,12 +219,29 @@ class NativePolicySnapshotPublicationMixin:
     def _publish_once(self, *, renew_after_generation: int | None = None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._direct_evidence_publish_lock:
-            self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+            try:
+                self._publish_and_record_consumer(renew_after_generation=renew_after_generation)
+            finally:
+                publisher._finish_lane_turn()
+
+    def _take_lane_turn(self, publish_epoch: int, *, lasting: bool) -> bool:
+        """Wait while another publisher opens its lane. False when this policy is out of date.
+
+        A one-shot publisher answers one waiting hook, so it does not wait.
+        """
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+
+        def outdated() -> bool:
+            return publisher._closed or publisher._evidence_quiesce_requested or publisher._epoch != publish_epoch
+
+        publisher._lane_turn().take(wait_seconds=LANE_TURN_WAIT_SECONDS if lasting else 0.0, give_up=outdated)
+        return not outdated()
 
     def _publish_and_record_consumer(self, *, renew_after_generation: int | None) -> None:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
-            if publisher._closed:
+            if publisher._closed or publisher._queued_watch_retirement_epoch is not None:
                 return
             if renew_after_generation is None:
                 renew_after_generation = publisher._renewal_after_generation
@@ -250,6 +258,8 @@ class NativePolicySnapshotPublicationMixin:
             # accepting its previous epoch would also hide concurrent changes.
             for attempt in range(2):
                 with publisher._condition:
+                    if publisher._queued_watch_retirement_epoch is not None:
+                        return
                     publish_epoch = publisher._epoch
                     # Compile exactly this set. A later workspace stays pending:
                     # compiling its overlay now would make the ACKed digest disagree
@@ -287,13 +297,14 @@ class NativePolicySnapshotPublicationMixin:
                 return
             identity, capabilities, master_key, config, command_extensions, client = context
             features = getattr(capabilities, "features", ())
-            build_lane = (
-                direct_lane_observations if DIRECT_LANE_OBSERVATIONS_FEATURE in features else direct_lane_binding
-            )
             direct_lane = (
-                build_lane(inputs=input_stats, workspaces=compiled_workspaces) if input_stats is not None else None
+                direct_lane_observations(inputs=input_stats, workspaces=compiled_workspaces)
+                if input_stats is not None
+                else None
             )
-            evidence_owned = publisher.direct_evidence_bound() and EVIDENCE_BATCH_FEATURE in features
+            publication_plan = EVIDENCE_DELIVERY["publication"]
+            consumer_plan = publication_plan["issue"][int(os.name == "nt")]
+            evidence_owned = publisher.direct_evidence_bound() and publication_plan["batch"] in features
             bound_postures = valid_harness_postures(config.get(HARNESS_POSTURES_BINDING_KEY))
             bound_watch_ends = publisher._compiled_watch_ends
             if bound_watch_ends is None:
@@ -315,13 +326,15 @@ class NativePolicySnapshotPublicationMixin:
                 )
                 if retired_generation is not None:
                     renew_after_generation = max(renew_after_generation or 0, retired_generation)
-            bind_hook_state = (
-                with_direct_hook_observations
-                if {DIRECT_LANE_OBSERVATIONS_FEATURE, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE} <= set(features)
-                else with_direct_hook_state
-            )
-            direct_lane = bind_hook_state(
+            if direct_lane is not None:
+                saved = saved_observations(publisher.store)
+                if {LANE_BINDING_FEATURE, DIRECT_LANE_OBSERVATIONS_FEATURE} <= set(features):
+                    direct_lane.update(saved)
+                else:
+                    direct_lane = direct_lane_binding(direct_lane, saved=saved)
+            direct_lane = with_direct_hook_state(
                 direct_lane,
+                features=features,
                 home_dir=publisher._direct_lane_home_dir(),
                 harness_postures=bound_postures,
                 local_cli_block_rules=local_cli_block_rules,
@@ -331,7 +344,6 @@ class NativePolicySnapshotPublicationMixin:
                 connector_setup_notice=evidence_owned,
                 resident_activity=evidence_owned,
             )
-            direct_lane = with_saved_decision_state(direct_lane, store=publisher.store)
             direct_lane = with_review_facts(
                 direct_lane,
                 store=publisher.store,
@@ -344,8 +356,7 @@ class NativePolicySnapshotPublicationMixin:
             direct_lane = publisher._with_mcp_relay_view(direct_lane)
             native_consumer = (
                 evidence_owned
-                and EVIDENCE_CONSUMER_FEATURE in features
-                and EVIDENCE_HEALTH_FEATURE in features
+                and frozenset(features).issuperset(consumer_plan["requires"])
                 and publisher.native_evidence_consumer_enabled(features)
                 # Preserve an unconfirmed nonce for shutdown until a
                 # replacement binding is itself confirmed.
@@ -369,14 +380,9 @@ class NativePolicySnapshotPublicationMixin:
                         "windows_workspace_readiness_lease" if os.name == "nt" else "workspace_readiness_lease"
                     )
                     direct_lane = {**direct_lane, readiness_key: readiness_lease.binding}
-                    if os.name != "nt" and native_consumer:
+                    if native_consumer and consumer_plan["source"] == "lease":
                         direct_lane["evidence_consumer"] = readiness_lease.publication
-            if (
-                direct_lane is not None
-                and os.name == "nt"
-                and native_consumer
-                and WINDOWS_EVIDENCE_CONSUMER_FEATURE in features
-            ):
+            if direct_lane is not None and native_consumer and consumer_plan["source"] == "nonce":
                 windows_publication = secrets.token_hex(16)
                 direct_lane = {**direct_lane, "evidence_consumer": windows_publication}
             consumer_receipt: Callable[[object], None] | None = None
@@ -384,6 +390,12 @@ class NativePolicySnapshotPublicationMixin:
                 consumer_receipt = confirm_windows_consumer
             elif readiness_lease is not None and os.name != "nt":
                 consumer_receipt = readiness_lease.confirm_consumer
+            if (
+                direct_lane is not None
+                and os.name == "nt"
+                and not self._take_lane_turn(publish_epoch, lasting=evidence_owned)
+            ):
+                return
             resident_fingerprint_before = publisher._current_input_fingerprint()[1]
             resident_observation: list[object] = []
             renewal_due_at_ms: int | None = None
@@ -456,125 +468,150 @@ class NativePolicySnapshotPublicationMixin:
             resident_fingerprint, resident_directory_fingerprint = publication_resident_observation(
                 publisher, resident_observation
             )
-            # A separate process may commit authority while the resident is
-            # acknowledging this candidate. Re-read verified authority outside
-            # the hook barrier and reject an ACK for the earlier controls.
-            if publisher._compiled_command_extensions() != command_extensions and snapshot.get("mode") != "observe":
-                with publisher._condition:
-                    publisher._acked = False
-                raise NativePolicySnapshotError("native_command_control_binding_changed")
-            if publisher._compiled_business_source() != business_source:
-                with publisher._condition:
-                    publisher._acked = False
-                raise NativePolicySnapshotError("native_business_source_binding_changed")
-            if publisher._current_local_cli_revision() != local_cli_revision:
-                with publisher._condition:
-                    publisher._acked = False
-                raise NativePolicySnapshotError("native_local_cli_revision_changed")
-            if callable(provider_reader) and provider_reader() != provider_authority_hash:
-                with publisher._condition:
-                    publisher._acked = False
-                raise NativePolicySnapshotError("native_provider_catalog_changed")
-            with hold_command_control_authority_lock(publisher.guard_home, shared=True):
-                source_matches = publisher._compiled_business_source() == business_source
-                with publisher._condition:
-                    # A mutation may have invalidated the barrier in flight; an
-                    # older ACK must not make that newer policy appear ready.
-                    if publisher._closed or publisher._epoch != publish_epoch:
-                        return
-                    if not source_matches:
+            # Guard keeps other files beside the resident's, and a second publisher
+            # may write one while this commit runs. That moves the folder's own
+            # timestamp and refuses the commit, although the resident that
+            # answered is untouched. Then the folder is sampled again, every
+            # authority below is read again after that sample, and the same
+            # answer is offered once more.
+            for commit_attempt in range(1, _COMMIT_ATTEMPTS + 1):
+                # A separate process may commit authority while the resident is
+                # acknowledging this candidate. Re-read verified authority outside
+                # the hook barrier and reject an ACK for the earlier controls.
+                if publisher._compiled_command_extensions() != command_extensions and snapshot.get("mode") != "observe":
+                    with publisher._condition:
                         publisher._acked = False
-                        raise NativePolicySnapshotError("native_business_source_binding_changed")
-                    # Bind the ACK to the resident observed before publication,
-                    # after publication, and at the barrier commit point.
-                    resident_confirmation: dict[str, object] = {
-                        "before": resident_fingerprint_before,
-                        "observed": resident_fingerprint,
-                        "directory": resident_directory_fingerprint,
-                        "resident_generation": resident_generation,
-                    }
-                    generation = cast(int, snapshot["generation"])
-                    policy_digest = cast(str, snapshot["policy_digest"])
-                    try:
-                        persisted_postures = commit_native_harness_postures(
-                            posture_runtime,
-                            publisher.guard_home,
-                            generation=generation,
-                            policy_digest=policy_digest,
-                            postures=bound_postures,
-                            watch_ends=bound_watch_ends,
-                            resident_confirmation=resident_confirmation,
-                        )
-                    except NativePolicySnapshotError as error:
+                    raise NativePolicySnapshotError("native_command_control_binding_changed")
+                if publisher._compiled_business_source() != business_source:
+                    with publisher._condition:
                         publisher._acked = False
-                        if str(error) != "native_policy_snapshot_resident_changed":
-                            publisher._close_direct_lane_ack()
-                            # An unchanged policy materializes to this same
-                            # generation, and the resident acknowledges it from
-                            # memory. If the record on disk differs, repeating
-                            # it would refuse this commit on every retry, so
-                            # the retry must publish a later generation. A
-                            # busy lock says nothing about that record.
-                            if not isinstance(error, PostureCommitBusyError):
-                                publisher._refused_posture_generation = generation
-                        raise
-                    # The first client request may create the resident generation
-                    # state files. Treat those files as the state of this ACK,
-                    # otherwise the observer loop immediately mistakes its own
-                    # startup for a resident restart and withdraws the barrier
-                    # under a concurrent hook. Keep the policy-input half from
-                    # before publication so a config change observed during the
-                    # request still forces a republish on the next poll.
-                    if publisher._input_fingerprint is not None:
-                        publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint)
-                    publisher._snapshot = snapshot
-                    publisher._resident_startup_required = False
-                    publisher._published_config_digest = cast(str, snapshot["config_digest"])
-                    publisher._published_local_cli_revision = local_cli_revision
-                    publisher._published_policy_fingerprint = (
-                        cast(str, snapshot["config_digest"]),
-                        cast(str, snapshot["mode"]),
-                        publisher._source_control_fingerprint(command_extensions, business_source),
-                    )
-                    publisher._observed_policy_fingerprint = publisher._published_policy_fingerprint
-                    # Per-harness posture rides this same ACK: capture the
-                    # overrides compiled into the snapshot being acknowledged,
-                    # never a later re-read of config.toml.
-                    # Bind only what the sidecar write persisted, so daemon hooks
-                    # and readers of the signed file never disagree.
-                    publisher._harness_postures = persisted_postures
-                    publisher._acked = True
-                    if publisher._harness_postures == bound_postures:
-                        publisher._direct_lane_local_cli_revision = local_cli_revision
-                        publisher._direct_lane_review_facts = (
-                            (direct_lane.get("approval_center_origin"), direct_lane.get("review_host_cwd"))
-                            if isinstance(direct_lane, Mapping)
-                            else None
-                        )
-                        publisher._direct_lane_structured_output = bound_structured_output_view(direct_lane)
-                        publisher._bind_relay_and_saved_state(direct_lane)
-                        evidence_drain = isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
-                        if publisher._publish_direct_lane_ack(
-                            snapshot,
-                            evidence_drain=evidence_drain,
-                            readiness_lease=readiness_lease,
-                            consumer=consumer,
-                            runtime_features=features,
+                    raise NativePolicySnapshotError("native_business_source_binding_changed")
+                if publisher._current_local_cli_revision() != local_cli_revision:
+                    with publisher._condition:
+                        publisher._acked = False
+                    raise NativePolicySnapshotError("native_local_cli_revision_changed")
+                if callable(provider_reader) and provider_reader() != provider_authority_hash:
+                    with publisher._condition:
+                        publisher._acked = False
+                    raise NativePolicySnapshotError("native_provider_catalog_changed")
+                with hold_command_control_authority_lock(publisher.guard_home, shared=True):
+                    source_matches = publisher._compiled_business_source() == business_source
+                    with publisher._condition:
+                        # A mutation may have invalidated the barrier in flight; an
+                        # older ACK must not make that newer policy appear ready.
+                        if (
+                            publisher._closed
+                            or publisher._epoch != publish_epoch
+                            or publisher._queued_watch_retirement_epoch is not None
                         ):
-                            readiness_lease = None
-                    else:
-                        # Daemon hooks read the persisted postures; a direct
-                        # hook must never see a different Watch decision.
-                        publisher._close_direct_lane_ack()
-                    publisher._last_error = None
-                    publisher._renewal_after_generation = None
-                    publisher._refused_posture_generation = None
-                    publisher._failure_count = 0
-                    publisher._note_resident_acknowledged_locked()
-                    publisher._retry_not_before_monotonic = None
-                    publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
-                    publisher._commit_workspace_readiness_locked(compiled_workspaces)
-                    publisher._condition.notify_all()
+                            return
+                        if not source_matches:
+                            publisher._acked = False
+                            raise NativePolicySnapshotError("native_business_source_binding_changed")
+                        # Bind the ACK to the resident observed before publication,
+                        # after publication, and at the barrier commit point.
+                        resident_confirmation: dict[str, object] = {
+                            "before": resident_fingerprint_before,
+                            "observed": resident_fingerprint,
+                            "directory": resident_directory_fingerprint,
+                            "resident_generation": resident_generation,
+                        }
+                        generation = cast(int, snapshot["generation"])
+                        policy_digest = cast(str, snapshot["policy_digest"])
+                        try:
+                            persisted_postures = commit_native_harness_postures(
+                                posture_runtime,
+                                publisher.guard_home,
+                                generation=generation,
+                                policy_digest=policy_digest,
+                                postures=bound_postures,
+                                watch_ends=bound_watch_ends,
+                                resident_confirmation=resident_confirmation,
+                            )
+                        except NativePolicySnapshotError as error:
+                            publisher._acked = False
+                            if str(error) == "native_policy_snapshot_resident_changed":
+                                fresh = (
+                                    settled_state_directory(
+                                        publisher, resident_fingerprint, resident_directory_fingerprint
+                                    )
+                                    if commit_attempt < _COMMIT_ATTEMPTS
+                                    else None
+                                )
+                                if fresh is not None:
+                                    resident_directory_fingerprint = fresh
+                                    continue
+                            else:
+                                publisher._close_direct_lane_ack()
+                                # An unchanged policy materializes to this same
+                                # generation, and the resident acknowledges it from
+                                # memory. If the record on disk differs, repeating
+                                # it would refuse this commit on every retry, so
+                                # the retry must publish a later generation. A
+                                # busy lock says nothing about that record.
+                                if not isinstance(error, PostureCommitBusyError):
+                                    publisher._refused_posture_generation = generation
+                            raise
+                        # The first client request may create the resident generation
+                        # state files. Treat those files as the state of this ACK,
+                        # otherwise the observer loop immediately mistakes its own
+                        # startup for a resident restart and withdraws the barrier
+                        # under a concurrent hook. Keep the policy-input half from
+                        # before publication so a config change observed during the
+                        # request still forces a republish on the next poll.
+                        if publisher._input_fingerprint is not None:
+                            publisher._input_fingerprint = (publisher._input_fingerprint[0], resident_fingerprint)
+                        publisher._snapshot = snapshot
+                        publisher._resident_startup_required = False
+                        publisher._published_config_digest = cast(str, snapshot["config_digest"])
+                        publisher._published_local_cli_revision = local_cli_revision
+                        publisher._published_policy_fingerprint = (
+                            cast(str, snapshot["config_digest"]),
+                            cast(str, snapshot["mode"]),
+                            publisher._source_control_fingerprint(command_extensions, business_source),
+                        )
+                        publisher._observed_policy_fingerprint = publisher._published_policy_fingerprint
+                        # Per-harness posture rides this same ACK: capture the
+                        # overrides compiled into the snapshot being acknowledged,
+                        # never a later re-read of config.toml.
+                        # Bind only what the sidecar write persisted, so daemon hooks
+                        # and readers of the signed file never disagree.
+                        publisher._harness_postures = persisted_postures
+                        publisher._acked = True
+                        if publisher._harness_postures == bound_postures:
+                            publisher._direct_lane_local_cli_revision = local_cli_revision
+                            publisher._direct_lane_review_facts = (
+                                (direct_lane.get("approval_center_origin"), direct_lane.get("review_host_cwd"))
+                                if isinstance(direct_lane, Mapping)
+                                else None
+                            )
+                            publisher._direct_lane_structured_output = bound_structured_output_view(direct_lane)
+                            publisher._bind_relay_and_saved_state(direct_lane)
+                            evidence_drain = (
+                                isinstance(direct_lane, Mapping) and direct_lane.get("evidence_drain") is True
+                            )
+                            if publisher._publish_direct_lane_ack(
+                                snapshot,
+                                evidence_drain=evidence_drain,
+                                readiness_lease=readiness_lease,
+                                consumer=consumer,
+                                runtime_features=features,
+                            ):
+                                readiness_lease = None
+                        else:
+                            # Daemon hooks read the persisted postures; a direct
+                            # hook must never see a different Watch decision.
+                            publisher._close_direct_lane_ack()
+                        publisher._last_error = None
+                        publisher._renewal_after_generation = None
+                        publisher._refused_posture_generation = None
+                        publisher._failure_count = 0
+                        publisher._note_resident_acknowledged_locked()
+                        publisher._retry_not_before_monotonic = None
+                        publisher._schedule_renewal_locked(snapshot, renewal_due_at_ms=renewal_due_at_ms)
+                        publisher._commit_workspace_readiness_locked(compiled_workspaces)
+                        publisher._condition.notify_all()
+                break
         except NativePolicySnapshotRetryError as error:
             failure = str(error)
             failure_timing = error.timing

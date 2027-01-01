@@ -6,7 +6,7 @@ import os
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import local_supply_chain as _lsc
 from . import supply_chain_cloud_audit as _cloud_audit
@@ -15,6 +15,7 @@ from .native_package_audit_projection import (
     NativePackageAuditProjectionError,
     native_advisory_aliases,
     native_audit_receipt_metadata,
+    native_blood_project,
     native_ci_gate_result,
     native_cloud_audit_payload,
     native_empty_audit_outcome,
@@ -166,7 +167,17 @@ def build_workspace_audit_payload(
     resolved_sbom_paths = workspace_inventory.sbom_paths
     inventory = workspace_inventory.inventory
     diff_summary = workspace_inventory.diff
+    blood: dict[str, Any] | None = None
     if not inventory:
+        blood = native_blood_project(
+            store,
+            workspace_dir=target_workspace_dir,
+            before_workspace_dir=effective_before_dir,
+            manifest_paths=manifest_paths,
+            lockfile_paths=lockfile_paths,
+            decision=None,
+        )
+    if not inventory and blood is None:
         audit_outcome, message = native_empty_audit_outcome(
             manifest_paths=manifest_paths,
             lockfile_paths=lockfile_paths,
@@ -187,12 +198,16 @@ def build_workspace_audit_payload(
             },
             1,
         )
-    evaluation: dict[str, object] | None = None
+    evaluation: dict[str, object] | None = None if blood is None else {}
     source = "local"
     fallback_reason: dict[str, object] | None = None
     # Background assessments pass ``allow_cloud_audit=False``: nothing leaves
     # the device unless the user asked for this audit.
-    if allow_cloud_audit and _cloud_audit._should_use_cloud_workspace_audit(store=store, posture=posture):
+    if (
+        evaluation is None
+        and allow_cloud_audit
+        and _cloud_audit._should_use_cloud_workspace_audit(store=store, posture=posture)
+    ):
         try:
             auth_context = _lsc._resolve_guard_sync_auth_context(store)
             workspace_id = store.get_cloud_workspace_id()
@@ -240,7 +255,23 @@ def build_workspace_audit_payload(
             now=now,
             record_evidence=record_evidence,
         )
-    evaluation = _enrich_evaluation_packages_with_advisory_aliases(evaluation, store)
+    if inventory:
+        evaluation = _enrich_evaluation_packages_with_advisory_aliases(evaluation, store)
+        blood = native_blood_project(
+            store,
+            workspace_dir=target_workspace_dir,
+            before_workspace_dir=effective_before_dir,
+            manifest_paths=manifest_paths,
+            lockfile_paths=lockfile_paths,
+            decision=str(evaluation.get("decision") or "monitor"),
+        )
+    if blood is not None:
+        evaluation = {
+            **evaluation,
+            **blood["evaluation"],
+            "packages": [*_rows(evaluation.get("packages")), *blood["packages"]],
+            "reasons": [*_rows(evaluation.get("reasons")), *blood["reasons"]],
+        }
     payload: dict[str, object] = {
         "generated_at": now,
         "mode": command_name,
@@ -252,20 +283,44 @@ def build_workspace_audit_payload(
         "evaluation": evaluation,
         "supply_chain": posture,
     }
-    lockfile_warnings = workspace_inventory.lockfile_warnings
+    # A listed file of another tool that names no package was not audited.
+    unread = not inventory and any(Path(path).name not in _BLOOD_FILES for path in (*manifest_paths, *lockfile_paths))
+    if unread:
+        outcome, message = native_empty_audit_outcome(
+            manifest_paths=manifest_paths, lockfile_paths=lockfile_paths, posture=posture, store=store
+        )
+        payload.update(audit_outcome=outcome, audit_status="incomplete", message=message)
+    lockfile_warnings = [*workspace_inventory.lockfile_warnings]
+    if blood is not None:
+        if any(isinstance(row, dict) and row.get("code") in _UNREAD_CODES for row in blood["warnings"]):
+            unread = True
+            payload.setdefault("message", "Guard could not read every Blood file, so this check is incomplete.")
+            payload["audit_status"] = "incomplete"
+        payload["blood"] = blood["summary"]
+        counts = cast("dict[str, int]", payload["inventory"])
+        counts["total_packages"] += int(blood["summary"]["outside_packages"])
+        lockfile_warnings.extend(blood["warnings"])
     if lockfile_warnings:
         payload["lockfile_warnings"] = list(lockfile_warnings)
     if diff_summary is not None:
         payload["diff"] = diff_summary
     if fallback_reason is not None:
         payload["fallback_reason"] = fallback_reason
-    exit_code = _evaluation_exit_code(str(evaluation.get("decision") or "monitor"))
+    exit_code = _evaluation_exit_code(str(evaluation.get("decision") or "monitor")) or int(unread)
     if ci:
         ci_result = native_ci_gate_result(evaluation, threshold=fail_on, store=store)
         payload["ci"] = ci_result
         if ci_result["matched"]:
             exit_code = 3
     return (payload, exit_code)
+
+
+_BLOOD_FILES = frozenset({"package.blood", "workspace.blood", "package.lock"})
+_UNREAD_CODES = frozenset({"lockfile_parse_warning", "manifest_parse_warning"})
+
+
+def _rows(value: object) -> list[object]:
+    return value if isinstance(value, list) else []
 
 
 def _workspace_local_evaluation(

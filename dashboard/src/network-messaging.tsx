@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { fetchWithGuardAuth, type AgentNetworkContextRecipient, type AgentNetworkLocalStatus } from "./guard-api";
 import type { GuardCloudUserProfile } from "./guard-types";
@@ -8,7 +8,15 @@ import { useNetworkDraft } from "./use-network-draft";
 
 const validCard = (value: string) => /^[A-Za-z0-9_-]{1,2048}$/.test(value);
 
-export function NetworkMessaging({ network, recipients, refresh, cloudProfile, status }: {
+export function ConnectDevices({ onConnect }: { onConnect: () => void }) {
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-1 px-4 py-3 text-sm text-slate-700">
+    <p>This device can’t send notes yet. Connect both devices to share encrypted notes.</p>
+    <ActionButton variant="outline" onClick={onConnect}>Connect devices</ActionButton>
+  </div>;
+}
+
+export function NetworkMessaging({ network, startSetup, recipients, refresh, cloudProfile, status }: {
+  startSetup?: boolean;
   network: string; recipients?: AgentNetworkContextRecipient[]; refresh: () => Promise<boolean>;
   cloudProfile?: GuardCloudUserProfile | null;
   status?: AgentNetworkLocalStatus;
@@ -74,18 +82,26 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
     }
   }
 
+  // Consume the Overview click once, including when StrictMode replays effects.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startSetup || started.current) return;
+    started.current = true;
+    void run("start");
+  }, [startSetup]);
+
   const enroll = profile && status?.enrollment_available && status?.enrollment_auth === "cloud_dpop_v1";
   const recipientExists = recipients?.some(r => r.key_id === saved);
   return <div className="my-3 space-y-3 text-sm text-slate-700">
     {!local && <>
       {!profile && <ActionButton variant="outline" disabled={busy} onClick={() => void run("start")}>Set up messaging</ActionButton>}
-      {enroll && <NetworkEnrollmentPanel scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
+      {enroll && <NetworkEnrollmentPanel refreshCluster={refresh} inactive={busy} scope={network} status={status} suggestion={cloudProfile?.display_name ?? undefined}
         signInFirst={cloudProfile === null ? "required" : cloudProfile === undefined ? "offer" : undefined}
         continueMessaging={() => { if (!busy) void run("start"); }} />}
       {profile && !enroll && <div role="status">
           <p>You’re still a member. {checked && !busy
             ? "Messaging is still unavailable on this device."
-            : "This build can’t connect a new device for messaging."} Update Guard to a signed alpha with messaging enabled, then return to Shared context. You won’t need another invite.</p>
+            : "This build can’t connect a new device for messaging."} Update Guard to a signed alpha with messaging enabled, then return to Context. You won’t need another invite.</p>
           <ActionButton variant="quiet" disabled={busy} onClick={async () => {
             setBusy(true);
             setChecked(await refresh());
@@ -119,7 +135,7 @@ export function NetworkMessaging({ network, recipients, refresh, cloudProfile, s
         <ActionButton disabled={busy || !validCard(peer) || local === peer} onClick={() => void run("review")}>Check cards</ActionButton>
       </> : <>
         <p>Compare all groups on both screens in person or on a trusted call. Only confirm on both devices if they match.</p>
-        <p role="status" className="select-all rounded-xl bg-blue-50 p-3 font-mono text-base text-brand-dark">{comparison.match(/.{8}/g)?.join(" ")}</p>
+        <p role="status" className="select-all rounded-lg bg-surface-1 p-3 font-mono text-base text-brand-dark">{comparison.match(/.{8}/g)?.join(" ")}</p>
         <ActionButton disabled={busy} onClick={() => void run("confirm")}>Codes match · Approve</ActionButton>
       </>}
       <ActionButton variant="quiet" disabled={busy} onClick={clear}>Cancel setup</ActionButton>

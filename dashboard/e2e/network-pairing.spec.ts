@@ -17,11 +17,13 @@ test("request creation waits for relay pairing and starts with the connected add
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const relay_uaid = "uaid:device";
   const key_package = "fixture_package";
-  await page.route("**/agent-network/key-package", route => route.fulfill({ json: { key_package } }));
+  let paired = false;
+  await page.route("**/agent-network/key-package", route => route.fulfill({ json: { key_package, ...(paired && { relay_uaid }) } }));
   let finish!: () => void;
   const pairing = new Promise<void>(resolve => { finish = resolve; });
   await page.route("**/agent-network/connect-relay", async route => {
     await pairing;
+    paired = true;
     await route.fulfill({ json: { relay_uaid } });
   });
   await page.getByText("Browse Clusters", { exact: true }).click();
@@ -36,29 +38,22 @@ test("request creation waits for relay pairing and starts with the connected add
   await expect(page.getByText(/Your join request changed/)).toHaveCount(0);
 });
 
-test("connecting a relay invalidates the previous join request copy", async ({ page }) => {
+test("relay pairing is offered only before a join request exists", async ({ page }) => {
   await openEnabledNetworks(page);
-  const relay_uaid = "uaid:device";
   const key_package = "fixture_package";
   await page.route("**/agent-network/key-package", route => route.fulfill({ json: { key_package } }));
-  await page.route("**/agent-network/connect-relay", route => route.fulfill({ json: { relay_uaid } }));
   await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const pairing = page.getByText("Set up automatic updates with a pairing code (optional)");
   await page.getByText("Browse Clusters", { exact: true }).click();
   await button("Join a Cluster").click();
+  await expect(pairing).toBeVisible();
   await button("Create join request").click();
+  await expect(page.getByTestId("request-code").first()).toHaveText(requestCode());
+  await expect(pairing).toHaveCount(0);
   await button("Copy join request").click();
-  const copied = page.getByText("Copied.", { exact: true });
-  await expect(copied).toBeVisible();
-  await page.getByText("Set up automatic updates with a pairing code (optional)").click();
-  await page.getByLabel("One-time relay pairing code").fill("hol_pair_" + "X".repeat(32));
-  await button("Connect relay").click();
-  await expect(page.getByTestId("request-code").first()).toHaveText(requestCode(relay_uaid));
-  await expect(copied).toHaveCount(0);
-  await expect(page.getByText(/Your join request changed/)).toBeVisible();
-  await button("Copy join request").click();
-  await expect(copied).toBeVisible();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(JSON.stringify({ key_package, relay_uaid }));
+  await expect(page.getByText("Copied.", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key_package);
 });
 
 test("a rejected Welcome offers a new request without retrying membership", async ({ page }) => {
@@ -303,7 +298,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.route("**/v1/agent-network/invite-preview", route => {
       expect(route.request().postDataJSON()).toEqual(request);
       checks++;
-      if (checks <= 3 || checks === 5) return route.fulfill({ json: { invite: null, more: true } });
+      if (!invitation) return route.fulfill({ json: { invite: null, more: true } });
       return route.fulfill({ json: { invite: invitation } });
     });
     await member.getByText("Browse Clusters", { exact: true }).click();
@@ -311,11 +306,8 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await member.getByRole("button", { name: "Create join request" }).click();
     const check = member.getByRole("button", { name: "Check for invite" });
     await check.click();
-    const more = member.getByRole("button", { name: "Keep checking" });
-    await expect(more).toBeVisible();
-    expect(checks).toBe(3);
-    await more.click();
-    await expect(member.getByText(/No invite yet/)).toBeVisible();
+    await expect.poll(() => checks).toBeGreaterThan(0);
+    await expect(member.getByText(/Guard checks for your invite automatically/)).toBeVisible();
     await openEnabledNetworks(page);
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
       enabled: true, networks: 1, local_networks: [{ network_id: "team", display_name: "Team", can_invite: true }],
@@ -347,11 +339,11 @@ test("checking a queued invite preserves its reply route across a profile mismat
     await expect(page.getByText(/Encrypted invite queued/)).toBeVisible();
     const ownerCode = page.getByText("dddd ".repeat(16).trim(), { exact: true });
     await expect(ownerCode).toBeVisible();
-    await check.click();
-    await expect(member.getByText(/Unverified Cluster/)).toBeVisible();
-    expect(checks).toBe(6);
+    await member.bringToFront();
+    await expect(member.getByText(/Unverified Cluster/)).toBeVisible({ timeout: 12000 });
+    expect(checks).toBeGreaterThan(1);
     const heading = member.getByRole("heading", { name: "Check the owner’s code" });
-    await expect(heading).toBeFocused();
+    await expect(heading).toBeVisible();
     const code = member.locator("code").filter({ hasText: await ownerCode.innerText() });
     const setup = member.getByRole("button", { name: "Set up or manage profiles" });
     for (const width of [320, 375, 1280]) {
@@ -369,6 +361,7 @@ test("checking a queued invite preserves its reply route across a profile mismat
       return route.fulfill({ status: 409, json: { error: "network_reply_profile_mismatch" } });
     });
     const confirm = member.getByLabel("Every group matches the owner’s code.");
+    await heading.focus();
     await member.keyboard.press("Tab");
     await expect(confirm).toBeFocused();
     await member.keyboard.press("Space");

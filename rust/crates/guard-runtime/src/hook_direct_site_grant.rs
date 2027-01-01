@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// The edge's review of a browser MCP call no other layer has raised.
-const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
+pub(crate) const BROWSER_REVIEW_CODE: &str = "native_mcp_tool_review";
 /// Whether `result`'s code and action are the browser review a site grant may answer: that review,
 /// or the same one the shipped unreviewed-MCP-tool setting alone raised to a reapproval.
 fn browser_review(result: &Object) -> bool {
@@ -61,6 +61,16 @@ pub(crate) struct SiteSelectors {
 }
 
 impl SiteSelectors {
+    /// Whether no site rule has a say in the call.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.deny.is_empty()
+            && self.grant.is_empty()
+            && !self.relay
+            && !self.listed
+            && self.page.is_none()
+            && self.handoff.is_none()
+    }
+
     /// Records what a site grant that allowed the call, or a read left to the relay, leaves
     /// behind: the page a navigation opens, and the session handed to the relay.
     pub(crate) fn remember_grant(&self) {
@@ -144,6 +154,55 @@ pub(crate) fn hand_over_allowed(
     }
 }
 
+/// What the policy's answer `edge` to a tool call leaves for the session's later calls: the page a
+/// call without a browser review may have left, and the handoff to the relay. Every route that
+/// answers a hook runs it, or a session served by one route alone would never pair.
+pub(crate) fn after_policy_answer(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: super::review_request::browser::HookLaunch<'_>,
+    edge: &[u8],
+) {
+    forget_unless_browser_review(harness, payload, guard_home, edge);
+    hand_over_allowed(harness, payload, guard_home, launch, edge);
+}
+
+/// [`after_policy_answer`] for an envelope the daemon sends, read before the envelope moves.
+pub(crate) struct AnsweredCall {
+    harness: String,
+    payload: Map<String, Value>,
+    guard_home: String,
+    workspace: Option<String>,
+    home_dir: String,
+}
+
+impl AnsweredCall {
+    /// None for another event, and for Watch, where the call was not decided.
+    pub(crate) fn of(envelope: &guard_contracts::GuardHookEnvelopeV2) -> Option<Self> {
+        if envelope.recording_only
+            || crate::edge::authoritative_event(envelope).ok()? != "PreToolUse"
+        {
+            return None;
+        }
+        Some(Self {
+            harness: crate::edge::canonical_harness(&envelope.harness).ok()?,
+            payload: envelope.raw_payload.as_object()?.clone(),
+            guard_home: envelope.source.guard_home.clone(),
+            workspace: envelope.source.cwd.clone(),
+            home_dir: envelope.source.home_dir.clone(),
+        })
+    }
+
+    pub(crate) fn after(&self, edge: &[u8]) {
+        let launch = super::review_request::browser::HookLaunch {
+            workspace: self.workspace.as_deref(),
+            home_dir: Some(&self.home_dir),
+        };
+        after_policy_answer(&self.harness, &self.payload, &self.guard_home, launch, edge);
+    }
+}
+
 /// [`selectors`] for a hook `payload`, shared with the daemon path's saved-approval step.
 pub(crate) fn site_selectors(
     harness: &str,
@@ -163,7 +222,12 @@ pub(crate) fn site_selectors(
         super::review_request::browser::browser_intent(harness, payload, guard_home, launch)
     else {
         page::forget(harness, payload, guard_home);
-        return SiteSelectors::default();
+        // The call that hands the browser to the person is no browser step, so it has no intent.
+        return SiteSelectors {
+            relay: relay::relay_answers(harness, payload, Path::new(guard_home))
+                && relay::launch_relayed(harness, payload, guard_home, launch),
+            ..SiteSelectors::default()
+        };
     };
     let risks = relay::risks(&intent);
     let read = relay::untargeted_read(&intent, &risks).is_some();

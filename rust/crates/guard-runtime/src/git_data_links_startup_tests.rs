@@ -171,7 +171,7 @@ fn hooks_and_settings_that_may_start_a_program_are_told_apart() {
     let judged = |change: &dyn Fn(&Path)| {
         let git = fixture.repository("one.git");
         change(&git);
-        let starts = starts_a_program(&git, &mut Budget::new(super::super::SETTLE)).unwrap();
+        let starts = starts_a_program(&git, &Budget::new(super::super::SETTLE)).unwrap();
         fs::remove_dir_all(&git).unwrap();
         starts
     };

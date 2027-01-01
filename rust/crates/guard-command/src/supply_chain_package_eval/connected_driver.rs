@@ -83,7 +83,7 @@ pub(super) fn apply_connected_drivers(
     let source = LaunchSource::for_artifact(artifact, workspace_dir);
     let drivers = connected_drivers(payload.as_ref());
     match settle_connected_drivers(&drivers, artifact, &source, &mut result) {
-        Some(decision) => refinalize(deps, result, decision),
+        Some(decision) => refinalize(deps, artifact, result, decision),
         None => result,
     }
 }

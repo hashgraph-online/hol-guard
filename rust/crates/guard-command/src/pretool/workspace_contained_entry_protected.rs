@@ -135,6 +135,7 @@ pub(super) fn names_protected_object(
             .segments
             .iter()
             .any(|segment| search_reaches_credential_file(segment, cwd, home))
+        || search_wildcard::prints_linked_credential(model, cwd, home)
 }
 
 /// Whether every segment runs a plain reader, or Git with a read verb, and
@@ -300,8 +301,7 @@ fn lexically_joined(cwd: &Path, word: &str) -> PathBuf {
 /// switched off, reach every file. The walk starts at each folder the search
 /// names inside `cwd`, or at `cwd` when it names none. Only a walk that met
 /// such a file answers `true`: a tree too large to walk keeps the contained
-/// route, since the
-/// sandbox still withholds the credential class by path.
+/// route, since the sandbox still withholds the credential class by path.
 fn search_reaches_credential_file(
     segment: &CommandSegmentV1,
     cwd: &Path,
@@ -464,6 +464,10 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for argument in search_operands(arguments, rg) {
         let Ok(path) = cwd.join(argument).canonicalize() else {
+            // The shell still expands such a word, whatever else is named.
+            if argument.contains(['*', '?', '[', '{']) {
+                roots.push(wildcard_folder(argument, cwd).unwrap_or_else(|| cwd.to_path_buf()));
+            }
             continue;
         };
         if !path.starts_with(cwd) {
@@ -482,6 +486,10 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
     }
     roots
 }
+
+#[path = "workspace_contained_entry_search_wildcard.rs"]
+mod search_wildcard;
+use search_wildcard::wildcard_folder;
 
 #[path = "workspace_contained_entry_search_args.rs"]
 mod search_args;

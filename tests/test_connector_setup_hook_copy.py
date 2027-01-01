@@ -9,14 +9,14 @@ Rust renders the same strings from the shared vectors.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.blocked_request_mode import (
-    SAFE_ALTERNATIVE_GUIDANCE,
-    connector_setup_reason,
-)
+from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from tests.native_connector_oracles import assert_native_configured_identity_matches_oracle, connector_setup_reason
 
 _TESTDATA = Path(__file__).resolve().parents[1] / "rust" / "crates" / "guard-runtime" / "testdata"
 _DEFAULT = connector_setup_reason("echo-mcp", "mcp", ask=False)
@@ -60,3 +60,25 @@ def test_a_local_tool_is_an_ordinary_review_waiting_for_the_users_approval(surfa
 def test_a_local_tool_no_approval_can_release_stays_a_plain_block() -> None:
     text = connector_setup_reason("lanectl", "cli", ask=False, approvable=False)
     assert text.endswith(SAFE_ALTERNATIVE_GUIDANCE)
+
+
+def test_native_configured_identity_matches_the_retired_python_oracle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    override = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+    expected = Path(override).expanduser().resolve(strict=True) if override else None
+    if expected is not None:
+        assert expected.is_file()
+        # The ordinary CI planner detects this real runtime fixture use.
+        # Installed-wheel runs without an override retain bundled auto mode.
+        assert request.getfixturevalue("native_hook_force") == expected
+    else:
+        monkeypatch.setenv("HOL_GUARD_NATIVE", "auto")
+    status = native_runtime_status()
+    assert status.available and status.compatible and status.identity is not None
+    if expected is not None:
+        assert status.identity.path.resolve() == expected
+    else:
+        # Auto admits only the version-matched bundled runtime and its manifest.
+        assert status.manifest is not None
+    assert_native_configured_identity_matches_oracle(tmp_path)

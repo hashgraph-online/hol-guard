@@ -160,6 +160,23 @@ pub struct PackageAuditPackageIdentitiesQueryV1 {
     pub listed: Option<Vec<[String; 3]>>,
 }
 
+/// Compare the Blood packages of a workspace with the lists on this machine.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PackageAuditBloodProjectQueryV1 {
+    pub workspace_dir: String,
+    pub store_path: String,
+    /// The paths `workspace_inventory` listed, relative to the workspace.
+    pub manifest_paths: Vec<String>,
+    pub lockfile_paths: Vec<String>,
+    /// An earlier copy of the workspace, whose packages are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_workspace_dir: Option<String>,
+    /// The decision of the other ecosystems; absent when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PackageAuditBatchMetadataQueryV1 {
@@ -184,6 +201,7 @@ pub enum PackageAuditQueryV1 {
     ProtectProjection(PackageAuditProtectProjectionQueryV1),
     WorkspaceFindings(PackageAuditWorkspaceFindingsQueryV1),
     PackageIdentities(PackageAuditPackageIdentitiesQueryV1),
+    BloodProject(PackageAuditBloodProjectQueryV1),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

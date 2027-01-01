@@ -33,6 +33,22 @@ pub(super) fn evaluate_non_registry_sources(
 ) -> Option<PackageEvalResult> {
     if let Some(target) = targets.iter().find(|target| {
         optional_string(target.get("source_invalid_reason")).as_deref()
+            == Some(crate::package_intent_parser::blood::UNIDENTIFIED)
+    }) {
+        let package = heuristic_package_result(
+            target,
+            "block",
+            crate::package_intent_parser::blood::UNIDENTIFIED,
+            "Guard could not identify the Blood package. Specify a literal source and package name.",
+            "high",
+        );
+        let draft = local_block_draft(package, Vec::new());
+        let result = finalize_evaluation(deps, &draft, package_intent_hash, None);
+        persist_evidence(deps, store, artifact, &result, now_value);
+        return Some(result);
+    }
+    if let Some(target) = targets.iter().find(|target| {
+        optional_string(target.get("source_invalid_reason")).as_deref()
             == Some(crate::package_intent_parser::NPM_CONFIG_PACKAGE_UNIDENTIFIED)
     }) {
         let package = heuristic_package_result(
@@ -215,3 +231,136 @@ pub(super) fn evaluate_non_registry_sources(
 
     None
 }
+
+// Apply the local finding after any cache, bundle or online decision and
+// before resolving the user's direct-source preference.
+pub(super) fn blood_source_review(
+    targets: &[Map<String, Value>],
+    result: &mut PackageEvalResult,
+) -> bool {
+    if decision_rank(&result.decision) >= decision_rank("ask") {
+        return false;
+    }
+    let Some((target, source)) = targets.iter().find_map(|target| {
+        optional_string(target.get("source_url")).map(|source| (target, source))
+    }) else {
+        return false;
+    };
+    let code = if source.starts_with("file:") {
+        "local_path_dependency_source"
+    } else {
+        "git_dependency_source"
+    };
+    let package = heuristic_package_result(
+        target,
+        "ask",
+        code,
+        "Blood installs this dependency from a direct source.",
+        "medium",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    result.packages.push(package);
+    true
+}
+
+#[test]
+fn blood_source_policy_and_identity() {
+    use crate::package_intent_common::build_package_request_artifact;
+    use crate::package_intent_parser::parse_package_intent;
+    let request = |source: &str, pin: &str| {
+        let command = format!("blood pkg add {source} --name lib --hash blake3:{pin}");
+        let intent = parse_package_intent(&command, None, None, None, None).unwrap();
+        let artifact = build_package_request_artifact("cli", &intent, "", "workspace");
+        let targets = super::targets::targets_from_artifact(&artifact);
+        assert!(!targets[0]["source_url"].as_str().unwrap().contains('?'));
+        for (enforcement, cache) in [("cloud", "miss"), ("bundle", "miss"), ("cloud", "hit")] {
+            let mut result = PackageEvalResult {
+                enforcement: enforcement.into(),
+                cache_status: cache.into(),
+                decision: "allow".into(),
+                ..Default::default()
+            };
+            assert!(blood_source_review(&targets, &mut result));
+            result.decision = "block".into();
+            assert!(!blood_source_review(&targets, &mut result));
+        }
+        (artifact.artifact_id, targets[0]["source_identity"].clone())
+    };
+    let source = "https://example.org/lib.git?ref=one";
+    let baseline = request(source, "a");
+    for different in [
+        request(source, "b"),
+        request("https://example.org/lib.git?ref=two", "a"),
+    ] {
+        assert_ne!(baseline.0, different.0);
+        assert_ne!(baseline.1, different.1);
+    }
+    request("../lib", "a");
+}
+
+const BLOOD_UPDATE_RESOLUTION_CODE: &str = "blood_update_resolution";
+
+pub fn blood_update_intent(artifact: &GuardArtifact) -> bool {
+    // Aggregation keeps per-command notes even when an install takes precedence.
+    matches!(
+        artifact.metadata["package_manager"].as_str(),
+        Some("blood" | "multi")
+    ) && artifact.metadata["notes"]
+        .as_array()
+        .is_some_and(|notes| notes.iter().any(|note| note == "blood pkg update"))
+}
+
+/// Refusal-only marker carried by the existing native evaluation wire.
+pub fn blood_update_requires_fresh_approval(evaluation: &Value) -> bool {
+    evaluation
+        .get("reasons")
+        .and_then(Value::as_array)
+        .is_some_and(|reasons| blood_update_reasons_require_fresh_approval(reasons))
+}
+
+pub fn blood_update_reasons_require_fresh_approval(reasons: &[Value]) -> bool {
+    has_update_marker(reasons.iter().filter_map(Value::as_object))
+}
+
+fn has_update_marker<'a>(mut reasons: impl Iterator<Item = &'a Map<String, Value>>) -> bool {
+    reasons.any(|reason| {
+        reason.get("code").and_then(Value::as_str) == Some(BLOOD_UPDATE_RESOLUTION_CODE)
+    })
+}
+
+// A lock describes the previous install. An update resolves manifests again.
+// Require review even if the previous selection was allowed or cached.
+pub(super) fn blood_update_review(
+    artifact: &GuardArtifact,
+    result: &mut PackageEvalResult,
+) -> bool {
+    if !blood_update_intent(artifact) {
+        return false;
+    }
+    let needs_review = decision_rank(&result.decision) < decision_rank("ask");
+    if has_update_marker(result.reasons.iter()) {
+        return needs_review;
+    }
+    let mut target = Map::new();
+    target.insert("ecosystem".into(), Value::String("blood".into()));
+    target.insert(
+        "package_name".into(),
+        Value::String("workspace dependencies".into()),
+    );
+    let package = heuristic_package_result(
+        &target,
+        "ask",
+        BLOOD_UPDATE_RESOLUTION_CODE,
+        "Blood resolves dependencies from manifests again. Guard cannot confirm the new sources before this update.",
+        "high",
+    );
+    result.reasons.extend(dict_items(package.get("reasons")));
+    if needs_review {
+        result.packages.push(package);
+    }
+    needs_review
+}
+
+#[cfg(test)]
+#[path = "source_review_blood_update_tests.rs"]
+mod blood_update_tests;

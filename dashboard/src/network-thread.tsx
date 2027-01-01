@@ -1,68 +1,112 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useThreadDraft } from "./network-thread-draft";
+import { useTeamInboxes } from "./network-thread-inboxes";
+import { ReopenTeam, TeamFolder } from "./network-reopen-team";
+import { DeliveryReview, ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
 import { ActionButton } from "./approval-center-primitives";
-import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
+import { CloudConnector } from "./network-cloud-connector";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { fetchSettings } from "./guard-api";
+import { fetchSettings, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
+import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
+import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
+import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
-import { cloud, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, name, useTranscript } from "./network-thread-transcript";
-type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
-  network,
-  device,
-  apps,
-  nativeSetup,
-  canStart,
-  rosterReady,
+  network, device, apps, nativeSetup, epoch, paused,
+  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest, inboxes,
 }: {
-  network: string;
-  device: string;
-  apps: string[];
+  network: string; device: string; apps: string[];
   nativeSetup: boolean;
+  paused?: boolean;
   canStart: boolean;
+  canStartOmp?: boolean;
   rosterReady: boolean;
+  shareAnswer: (text: string) => void; shareRequest?: (text: string, target?: AgentNetworkContextRecipient) => void;
+  inboxes?: AgentNetworkContextRecipient[];
+  epoch?: number | null;
+  team?: Recipient[]; settings?: () => void;
 }) {
-  const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart);
+  const linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
+  const hasApps = apps.length > 0 || linked;
+  const { projects: all, sessions: defaults, open, occupied, connection, failed, disabled, loaded, retry } = useProjects(nativeSetup || linked, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
-  const [order, setOrder] = useState<string[]>([]);
-  const [message, setMessage] = useState("");
+  const [choices, setChoices] = useState<Recipient[]>([]);
+  const order = choices.map((p) => p.scope_id);
+  const codex = choices.find((p) => p.app === "codex")?.scope_id;
+  const [terminal, setTerminal] = useState<string>();
+  useLayoutEffect(() => setTerminal(undefined), [codex]);
+  const sessions = new Map(defaults);
+  const available = codex && open.get(codex);
+  const expired = !!terminal && terminal !== available;
+  if (codex && terminal) sessions.set(codex, expired ? "" : terminal);
+  const fresh = choices.filter((p) => sessions.get(p.scope_id) === `start:${p.app}`);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [busy, setBusy] = useState(false);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || !hasApps);
+  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended);
+  const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
   const [writing, setWriting] = useState(false);
   const [briefGate, setBriefGate] = useState<GuardApprovalGatePublicConfig>();
   const [notes, setNotes] = useState<Attachment[]>([]);
   const [loadingNote, setLoadingNote] = useState(false);
+  const focusAfterAttach = useRef(false);
+  useLayoutEffect(() => {
+    if (loadingNote || !focusAfterAttach.current) return;
+    focusAfterAttach.current = false;
+    composer.current?.focus();
+  }, [loadingNote, attachment]);
   const [noteError, setNoteError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
-  const [connecting, setConnecting] = useState<Record<string, boolean>>({});
-  const selected = order.map((id) => projects.find((p) => p.scope_id === id));
-  const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
-  const { missing, disconnected, retrying, checking } = useWaitingBots(network, device, selected, sessions);
+  const selected = choices.map(({ scope_id, app }) => projects.find((p) => p.scope_id === scope_id && p.app === app));
+  const chats = selected.filter(cloud);
+  const [showChats, setShowChats] = useState(false);
+  const delivery = useTeamInboxes(connection?.allProjects ?? [], inboxes ?? [], epoch, network, device,
+    thread, choices, choices.length === fresh.length, canStart ? projects.filter(p => p.app === "codex") : [], choose,
+    settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled } : undefined);
+  const { targets, missing, disconnected, retrying, checking, snapshots, next } =
+    useWaitingBots(network, device, selected, sessions);
+  const memory = useProjectBrief(delivery.plan && !received(attachment) ? attachment : undefined, JSON.stringify([network, device, order, delivery.plan]));
+  const inboxesPlan = delivery.plan && { ...delivery.plan, project_brief: memory.action };
+  const recipients = JSON.stringify([order.map((id) => [id, targets.get(id)]), inboxesPlan, message, attachment]);
   const reachable = !checking && !disconnected.length && !retrying.length;
-  const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const valid =
-    rosterReady &&
-    !failed &&
-    !readFailed &&
-    selected.length >= 2 &&
-    selected.every(Boolean) &&
+  const readyToConnect = !paused && loaded && delivery.names.length > 0 && selected.every(Boolean) && !failed && !readFailed && thread !== undefined;
+  const { nextChat, onSetup, onManage, connecting } = useConnectorTeam(chats, readyToConnect ? next : undefined);
+  // Open terminals share the runtime’s eight slots with temporary turns.
+  const full = occupied + fresh.length > 8;
+  const canForward = !delivery.active && fresh.length + chats.length === choices.length;
+  const [approved, setApproved] = useState<string>();
+  const consent = attachment && (received(attachment) || delivery.active) ? JSON.stringify([network, device, recipients]) : undefined;
+  useLayoutEffect(() => setApproved(undefined), [consent]);
+  const valid = readyToConnect && !writing && !connecting && (rosterReady || (delivery.active && !choices.length)) && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
-    reachable &&
-    selected.every((p) => p && sessions.get(p.scope_id)) &&
-    !writing &&
-    !loadingNote &&
-    (!attachment || !!source);
+    reachable && (!delivery.active || !!delivery.plan) &&
+    selected.every((p) => p && targets.get(p.scope_id)) &&
+    !loadingNote && (!consent || approved === consent) &&
+    (!attachment || (!!source && (!received(attachment) || canForward)));
   const localProject = selected.find((p) => p?.app === "codex");
+  const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
+  const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
+    !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
+    previous && previous.length > 0 && previous.every((p) => p !== undefined)
+    ? async (app: string, text: string) => {
+        const source = previous.find((p) => p.app === app);
+        if (source) return attach(source, { reply: { projects: previous, text } });
+      }
+    : undefined;
   async function attach(
     project: ContextWorkspaceScope,
-    draft?: string,
-    proof?: SettingsSaveProofCredentials,
+    { draft, proof, reply }: {
+      draft?: string;
+      proof?: SettingsSaveProofCredentials;
+      reply?: { projects: ContextWorkspaceScope[]; text: string };
+    } = {},
   ) {
     setLoadingNote(true);
     setAttachment(undefined);
@@ -91,7 +135,7 @@ export default function OverviewConversation({
       const signal = AbortSignal.timeout(12000);
       const result = await requestContextWorkspace(
         "workspace",
-        { action: "cluster_notes", scope_id: project.scope_id },
+        { action: "cluster_notes", scope_id: project.scope_id, network_id: draft || reply || !canForward ? undefined : network },
         undefined,
         signal,
       );
@@ -101,28 +145,32 @@ export default function OverviewConversation({
           (note) =>
             typeof note?.id === "string" &&
             typeof note.text === "string" &&
-            new TextEncoder().encode("Shared by " + project.app + "\n" + note.text).length <= 4096,
+            (typeof note.received === "string" || fitsSharedNote(project.app, note.text)),
         )
         .map((note) => ({
           scope_id: project.scope_id,
-          revision: result.revision,
+          revision: typeof note.received === "string" ? { received: note.received } : result.revision,
           note_id: note.id,
           text: note.text,
         }))
         .reverse();
-      const chosen = draft ? choices.find((note) => note.text === draft) : choices[0];
+      const expected = reply ? replyNote(project.app, reply.text) : draft;
+      const chosen = expected ? choices.find((note) => note.text === expected) : choices[0];
+      if (!chosen && reply) return "unsaved" as const;
       if (!chosen) throw new Error();
+      if (reply) {
+        setChoices(reply.projects);
+        focusAfterAttach.current = true;
+      }
       setNotes(choices);
       setAttachment(chosen);
       if (draft) connection?.refresh();
       setBrief("");
       setWriting(false);
     } catch {
-      setNoteError(
-        draft
-          ? "Guard couldn’t confirm the saved brief. Your draft is still here."
-          : "No current approved note is available. Check the project’s notes and refresh.",
-      );
+      if (reply) setNoteError("Couldn’t check saved replies. Try again.");
+      else if (draft) setNoteError("Guard couldn’t confirm the saved brief. Your draft is still here.");
+      else setNoteError("No current approved note is available. Check the project’s notes and refresh.");
     } finally {
       if (proof) setBriefGate(undefined);
       setLoadingNote(false);
@@ -164,108 +212,148 @@ export default function OverviewConversation({
         }
       }
       setGate(undefined);
-      const result = await requestContextWorkspace(
+      const revision = await draft.flush(message).catch(() => null);
+      if (revision === null) {
+        setError("Your draft couldn’t be saved. Nothing was sent. Copy your text and reopen the cluster.");
+        return;
+      }
+      const participants = order.map(id => [targets.get(id)!, id]);
+      const result = await draft.track(requestContextWorkspace(
         "workspace-grant",
         {
           action: "start_cluster_thread",
+          inboxes: inboxesPlan,
+          draft_revision: revision,
           network_id: network,
           device_ref: device,
           message,
-          attachment,
-          participants: selected.map((p) => {
-            const id = sessions.get(p!.scope_id)!;
-            return [id, p!.scope_id];
-          }),
+          attachment: reviewedAttachment(attachment, consent, participants, delivery.plan),
+          participants,
         },
         proof,
-      );
+      ));
       setThread(result.thread as Thread);
-      setMessage("");
+      draft.sent();
       setAttachment(undefined);
       setNotes([]);
       setNoteError("");
-      setOrder([]);
-      setConnecting({});
-    } catch {
-      setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      setChoices([]);
+      delivery.clear();
+    } catch (cause) {
+      if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
+        retry();
+        setError("Guard is at capacity. Wait for an agent to finish or close a session, then try again.");
+      } else if (attachment && cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_stale")) {
+        setNoteError("The saved notes changed. Remove the note and choose it again. Your draft is still here.");
+      } else {
+        setError("Guard couldn’t confirm delivery. Check the conversation before sending again.");
+      }
     } finally {
       setBusy(false);
     }
   }
-  const composing = projects.length >= 2 || !!message || !!order.length || !!brief;
-  if (!composing && !thread && !(failed && apps.length >= 2)) return null;
+  function choose(next: Recipient[]) {
+    if (busy || gate || loadingNote || connecting) return false;
+    const changed = next.find((p) => p.app === "codex")?.scope_id !== choices.find((p) => p.app === "codex")?.scope_id;
+    if (writing && changed && brief.trim()) {
+      if (localProject) setNoteError("Save or cancel your brief before changing its project.");
+      return false;
+    }
+    if (attachment && !next.some((p) => p.scope_id === attachment.scope_id)) {
+      setAttachment(undefined);
+      setNotes([]);
+    }
+    if (changed) {
+      setWriting(false);
+      setBrief("");
+    }
+    setNoteError("");
+    setChoices(next);
+    return true;
+  }
+  useConfirmedTeam(team, choose);
+  const enough = projects.length > 0;
+  const composing = nativeSetup || enough || !!inboxes?.length || !!message || !!order.length || !!brief || draft.recovering;
+  const connected = chats.filter((p) => p !== nextChat && snapshots?.get(p.scope_id)?.status.state === "open");
+  const alternative = chats.length > 1 && !full && (!received(attachment) || canForward) &&
+    chats.every(p => snapshots?.get(p.scope_id)?.status.state === "closed")
+    ? localAlternative(choices, chats, targets, attachment?.scope_id) : undefined;
+  let sendLabel = "Send to " + delivery.names.length + " agents";
+  if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
+  if (missing.length) sendLabel = "Queue for next check-in";
+  const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
+  const inboxMode = linked && !chats.length && !(showChats && canChat);
+  let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
+  if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
+  const tooLong = new TextEncoder().encode(message).length > 4096;
+  if (!composing && !thread && !(failed && hasApps)) return null;
   return (
-    <section aria-label="Group conversation" className="space-y-3 rounded-xl bg-white p-4">
+    <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
-      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} />}
+      {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp}
+        shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}
       {error && (
-        <p role="alert">
-          {error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button>
-        </p>
+        <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
-      {failed && (
+      {hasApps && failed && (
         <p role="alert">
           Couldn’t check project access. <button onClick={retry}>Try again</button>
         </p>
       )}
-      {readFailed && <p role="status">Checking the conversation again…</p>}
-      {composing && thread !== undefined && (!thread?.next || thread.ended) && (
-        <fieldset disabled={busy || !!gate || loadingNote} className="space-y-2">
-          <legend>Choose who replies, in order</legend>
-          {selected.includes(undefined) && (
+      {hasApps && readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
+      {!paused && composing && (!thread?.next || thread.ended) && (
+        <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
+          <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
+          {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
+            <ReopenTeam key={thread.thread_id} ready={loaded && rosterReady && !readFailed} {...{ thread, network, device, apps, previous, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
+          {writing && !localProject && (
+            <div role="alert">
+              The project for this brief is unavailable. Reconnect it or copy your draft before discarding it.
+              <textarea className="w-full" aria-label="Unsent brief" value={brief} readOnly />
+              <ActionButton variant="outline" onClick={() => {
+                setWriting(false);
+                setBrief("");
+                setNoteError("");
+              }}>Discard brief</ActionButton>
+            </div>
+          )}
+          {rosterReady && loaded && selected.includes(undefined) && !(writing && !localProject) && (
             <ActionButton
               variant="outline"
               onClick={() => {
-                setOrder(order.filter((_, i) => selected[i]));
+                setChoices(choices.filter((_, i) => selected[i]));
                 if (!source) {
-                  setAttachment(undefined);
-                  setNotes([]);
+                  setAttachment(undefined); setNotes([]);
                 }
-                if (!localProject) setWriting(false);
+                setNoteError("");
               }}
             >
               Remove unavailable agents
             </ActionButton>
           )}
-          {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && (
-            <ActionButton variant="outline" onClick={() => setOrder(team.map((p) => p.scope_id))}>
-              Ask Grok Bot, Muse and Codex
-            </ActionButton>
+          {linked && canChat && !delivery.active && !chats.length && !writing && !connecting &&
+            <ActionButton variant="quiet" onClick={() => setShowChats(!showChats)}>
+              {showChats ? "Use linked inboxes" : "Use an open chat instead"}
+            </ActionButton>}
+          {!writing && !connecting && (delivery.active || inboxMode) && delivery.panel}
+          {enough && <ThreadRecipients projects={delivery.active || inboxMode ? projects.filter(p => !cloud(p)) : projects}
+            offset={delivery.count} sessions={sessions} recipients={choices} change={choose} connecting={connecting} />}
+          {nativeSetup && settings && connection && thread !== undefined && !draft.recovering &&
+            <TeamFolder refreshing={!loaded || !rosterReady || readFailed} {...{ network, device, apps, settings, choose }}
+              linked={inboxMode} enough={order.length > 0 || (inboxMode ? projects.some(p => p.app === "codex") : apps.every(app => projects.some(p => p.app === app)))} refresh={connection.refresh} focus={() => composer.current?.focus()} />}
+          {draft.field}
+          {!attachment && !writing && !connecting && !delivery.names.length && (!linked || delivery.ambiguous) && draft.share(shareRequest, inboxes)}
+          {canStart && codex && (available || terminal) && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!terminal}
+                onChange={(event) => setTerminal(event.target.checked ? available : undefined)} />
+              {expired ? "That terminal closed or changed. Uncheck to start Codex instead."
+                : "Use my open Codex terminal. It needs to check for messages to reply."}
+            </label>
           )}
-          {projects.map((p) => {
-            const id = p.scope_id;
-            const index = order.indexOf(id);
-            return (
-              <label key={id} className="block break-words py-2">
-                <input
-                  type="checkbox"
-                  checked={index >= 0}
-                  onChange={() => {
-                    if (attachment?.scope_id === p.scope_id) {
-                      setAttachment(undefined);
-                      setNotes([]);
-                    }
-                    if (index >= 0 && p.app === "codex") {
-                      setWriting(false);
-                      setBrief("");
-                    }
-                    setOrder(index < 0 ? [...order, id] : order.filter((x) => x !== id));
-                  }}
-                />
-                {" " +
-                  (index >= 0 ? index + 1 + ". " : "") +
-                  (sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)) +
-                  " · " +
-                  p.workspace}
-              </label>
-            );
-          })}
-          {localProject &&
-            !attachment &&
-            (!writing ? (
-              <ActionButton variant="outline" onClick={() => setWriting(true)}>
-                Write a brief
-              </ActionButton>
+          {tooLong && <p role="alert">Shorten your request before sending.</p>}
+          {localProject && !attachment && (!writing ? (
+              <ActionButton variant="outline" onClick={() => setWriting(true)}>Write a brief</ActionButton>
             ) : (
               <div className="space-y-2 rounded-lg bg-slate-50 p-3">
                 <label>
@@ -286,9 +374,9 @@ export default function OverviewConversation({
                 <ActionButton
                   disabled={
                     !brief.trim() ||
-                    new TextEncoder().encode("Shared by codex\n" + brief.trim()).length > 4096
+                    !fitsSharedNote("codex", brief.trim())
                   }
-                  onClick={() => void attach(localProject, brief.trim())}
+                  onClick={() => void attach(localProject, { draft: brief.trim() })}
                 >
                   Save and preview
                 </ActionButton>
@@ -296,6 +384,7 @@ export default function OverviewConversation({
                   variant="quiet"
                   onClick={() => {
                     setWriting(false);
+                    setBrief("");
                     setNoteError("");
                   }}
                 >
@@ -307,7 +396,7 @@ export default function OverviewConversation({
             selected.map(
               (p) =>
                 p &&
-                !!p.sharing?.notes.documents &&
+                (!!p.sharing?.notes.documents || (canForward && p.received_note_networks?.includes(network))) &&
                 !attachment && (
                   <ActionButton key={p.scope_id} variant="outline" onClick={() => void attach(p)}>
                     Choose a note from {name(p.app)}
@@ -317,148 +406,87 @@ export default function OverviewConversation({
           {loadingNote && <p role="status">Opening note…</p>}
           {noteError && <p role="alert">{noteError}</p>}
           {attachment && (
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-              <strong>{source ? "Note from " + name(source.app) : "Source disconnected"}</strong>
-              {notes.length > 1 && (
-                <select
-                  className="block w-full rounded-lg border p-2"
-                  aria-label="Saved note"
-                  value={attachment.note_id}
-                  onChange={(e) => setAttachment(notes.find((note) => note.note_id === e.target.value))}
-                >
-                  {notes.map((note) => (
-                    <option key={note.note_id} value={note.note_id}>
-                      {note.text.slice(0, 80)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <blockquote className="whitespace-pre-wrap break-words">{attachment.text}</blockquote>
-              <p>
-                Sending saves this note in each recipient’s project memory when they read it. Other sessions
-                with access to that project may see it.
-              </p>
+            <details open key={attachment.scope_id} className="group space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+              <NotePreview attachment={attachment} notes={notes} app={source?.app} setAttachment={setAttachment} />
+              {memory.picker}
+              {received(attachment) && !canForward && <p role="alert">Start a fresh session for each local agent or remove this note.</p>}
+              {consent && (canForward || delivery.active) && <label className="flex min-h-11 items-start gap-2">
+                <input type="checkbox" className="mt-1" disabled={!reachable || !chats.every(p => targets.has(p.scope_id))}
+                  checked={approved === consent} onChange={e => setApproved(e.target.checked ? consent : undefined)} />
+                <span>{delivery.active ? "I reviewed this note for " + new Intl.ListFormat("en").format(delivery.names) + "." : "Share this note with " + choices.map(p => name(p.app)).join(" and ") + " for this request."} Agents may follow instructions in the note.{(delivery.active || chats.length > 0) && " Cloud providers can keep it."}</span>
+              </label>}
+              <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it."}</p>
               <ActionButton
                 variant="quiet"
                 onClick={() => {
                   setAttachment(undefined);
                   setNotes([]);
-                }}
-              >
+                  setNoteError("");
+                }}>
                 Remove note
               </ActionButton>
-            </div>
+            </details>
           )}
-          <textarea
-            aria-label="Message to agents"
-            className="w-full rounded-lg border p-3"
-            rows={3}
-            maxLength={4096}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="What should they work on together?"
-          />
-          {order.some((id) => sessions.get(id) === "start:codex") && (
-            <p>
-              On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex
-              receives this request, the selected note and earlier replies. Your plan’s usage limits apply.
-            </p>
-          )}
-          {checking && <p role="status">Checking connections…</p>}
-          {retrying.map((p) => (
-            <p key={p.scope_id} role="status">
-              Checking {name(p.app)} again…
-            </p>
-          ))}
-          {selected
-            .filter(cloud)
-            .filter((p) => disconnected.includes(p) || !sessions.get(p.scope_id) || connecting[p.scope_id])
-            .map((p) => (
-              <div key={p.scope_id}>
-                {connection ? (
-                  <>
-                    <ActionButton
-                      variant="outline"
-                      aria-expanded={!!connecting[p.scope_id]}
-                      onClick={() => setConnecting((open) => ({ ...open, [p.scope_id]: !open[p.scope_id] }))}
-                    >
-                      {(connecting[p.scope_id] ? "Hide setup for " : "Connect ") + name(p.app)}
-                    </ActionButton>
-                    {connecting[p.scope_id] !== undefined && (
-                      <div hidden={!connecting[p.scope_id]}>
-                        <CloudConnector
-                          scope={p}
-                          name={name(p.app)}
-                          network={network}
-                          device={device}
-                          gate={connection.approval ?? null}
-                          disabled={connection.approval === undefined}
-                          onChange={connection.refresh}
-                        />
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p>Reconnect {name(p.app)} below.</p>
-                )}
+          {(readyToConnect || nextChat) && <>
+            {checking && <p role="status">Checking connections…</p>}
+            {retrying.length > 0 && <p role="status">Checking {name(retrying[0].app)} again…</p>}
+            {connection && nextChat && (
+              <div className="grid min-w-0 gap-2 text-sm">
+                <CloudConnector
+                  key={nextChat.scope_id}
+                  onConnecting={onSetup}
+                  scope={nextChat}
+                  name={name(nextChat.app)}
+                  network={network}
+                  device={device}
+                  gate={connection.approval ?? null}
+                  disabled={!readyToConnect || !rosterReady || connection.approval === undefined}
+                  stopDisabled={!rosterReady || connection.approval === undefined}
+                  onChange={connection.refresh}
+                  skip={!connecting && order.length > 1 ? {
+                    label: alternative?.label ?? "Continue without " + name(nextChat.app),
+                    run: () => {
+                      if (choose(alternative?.team ?? choices.filter(p => p.app !== nextChat.app))) composer.current?.focus();
+                    },
+                  } : undefined}
+                  inline={snapshots?.get(nextChat.scope_id) ?? null}
+                />
               </div>
-            ))}
-          {missing.map((p) => (
-            <div key={p.scope_id} className="rounded-lg bg-amber-50 p-3">
-              <p role="status">Waiting for {name(p.app)} to check in</p>
-              <details>
-                <summary className="cursor-pointer py-2">Ask {name(p.app)} to check now</summary>
-                <p>Send the pairing message in the same private chat.</p>
-                <WakeInstructions app={p.app} />
-              </details>
-            </div>
-          ))}
-          {selected.some(cloud) && (
-            <p>
-              {reachable && !missing.length && "Your selected bots are listening. "}Cloud providers can see
-              what you share.
-            </p>
+            )}
+            {!connection && nextChat && <p>For a live group chat, reconnect {name(nextChat.app)} in Manage.</p>}
+            {readyToConnect && !writing && reachable && <>
+              <DeliveryReview {...{ missing, full, occupied, fresh, retry }} names={delivery.names}
+                hasNote={!!attachment && memory.action !== "recall"} remote={delivery.active || chats.length > 0} />
+              {memory.action && <p className="text-sm">{memory.detail}</p>}
+              <ActionButton className="w-full sm:w-auto" disabled={!valid || !message.trim() || tooLong} onClick={() => void send()}>
+                {sendLabel}
+              </ActionButton>
+            </>}
+          </>}
+          {connection && connected.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer py-2">Manage connections</summary>
+              {connected.map((p) => (
+                <CloudConnector key={p.scope_id} scope={p} name={name(p.app)} network={network} device={device} onConnecting={onManage}
+                  gate={connection.approval ?? null} disabled={connection.approval === undefined}
+                  onChange={connection.refresh} inline={snapshots?.get(p.scope_id) ?? null} />
+              ))}
+            </details>
           )}
-          <p>
-            Selected apps can read this message and all replies when they check in. Guard keeps the latest
-            conversation encrypted on this device until you send another.
-          </p>
-          {reachable && missing.length > 0 && (
-            <p>
-              Queue only if these bots already check Guard for tasks. This won’t wake them. Closing Guard or
-              losing a connection ends the wait.
-            </p>
-          )}
-          <ActionButton
-            disabled={!valid || !message.trim() || new TextEncoder().encode(message).length > 4096}
-            onClick={() => void send()}
-          >
-            {!reachable && "Waiting for connections"}
-            {reachable && (missing.length ? "Queue for next check-in" : "Send")}
-          </ActionButton>
         </fieldset>
       )}
       {briefGate && localProject && (
-        <SettingsSaveProofModal
-          open
-          mode="verify-save"
-          gate={briefGate}
-          title="Save to Codex’s memory"
-          detail={localProject.workspace}
-          confirmLabel="Save and preview"
-          pending={loadingNote}
-          error={null}
+        <SettingsSaveProofModal open mode="verify-save" gate={briefGate}
+          title="Save to Codex’s memory" detail={localProject.workspace}
+          confirmLabel="Save and preview" pending={loadingNote} error={null}
           onCancel={() => setBriefGate(undefined)}
-          onConfirm={(credentials) => void attach(localProject, brief.trim(), credentials)}
+          onConfirm={(proof) => void attach(localProject, { draft: brief.trim(), proof })}
         />
       )}
       {gate && (
-        <SettingsSaveProofModal
-          open
-          mode="verify-save"
-          gate={gate.config}
-          title={missing.length ? "Queue for next check-in" : "Send to agents"}
-          detail={selected.map((p) => p && name(p.app)).join(" → ")}
+        <SettingsSaveProofModal open mode="verify-save" gate={gate.config} title={sendLabel}
+          preview={delivery.plan ? [message, memory.action === "recall" ? undefined : attachment?.text].filter(Boolean).join("\n\n") : undefined}
+          detail={delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation. " + memory.detail : "")}
           confirmLabel={missing.length ? "Queue" : "Send"}
           pending={busy}
           error={null}

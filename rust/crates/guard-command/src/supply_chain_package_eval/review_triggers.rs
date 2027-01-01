@@ -35,12 +35,22 @@ pub(super) const OWN_PACKAGE_RELEASE_FIELD: &str = "ownPackageRelease";
 fn trigger_key(code: &str) -> Option<&'static str> {
     Some(match code {
         "no_cached_match"
+        | "blood_unknown"
+        | "blood_ask"
+        | "blood_unknown_installed"
         | "unidentified_package"
         | "bun_lockfile_binary_fallback"
         | "lockfile_parse_incomplete"
         | LIFECYCLE_SCRIPTS_ENABLED_CODE => PACKAGE_UNKNOWN,
         "manifest_lockfile_unsynced" => PACKAGE_LOCKFILE_DRIFT,
-        "git_dependency_source"
+        "blood_hash_mismatch" | "blood_no_checksum" | "blood_missing_hash" => {
+            PACKAGE_LOCKFILE_DRIFT
+        }
+        "blood_unavailable"
+        | "blood_access_increase"
+        | "blood_catalog_review"
+        | "blood_review"
+        | "git_dependency_source"
         | "external_tarball_source"
         | "local_path_dependency_source"
         | "go_replace_local_source"
@@ -105,7 +115,19 @@ impl ReviewTriggers {
             if is_annotation(&code) {
                 continue;
             }
-            let mut decision = self.decision(trigger_key(&code)?);
+            let mut decision = match code.as_str() {
+                "blood_access" | "blood_recent" | "blood_expired" | "blood_rule_ask" => "ask",
+                "blood_policy_unavailable"
+                | "blood_unchecked"
+                | "blood_stop"
+                | "blood_rule_stop" => "block",
+                _ => self.decision(trigger_key(&code)?),
+            };
+            // A known release problem needs a decision even when ordinary
+            // unknown sources are only monitored. Honor a stricter setting.
+            if code == "blood_ask" && decision_rank(decision) < decision_rank("ask") {
+                decision = "ask";
+            }
             if code == LIFECYCLE_SCRIPTS_ENABLED_CODE {
                 // The install could run package code: a package-script setting
                 // that asks for review holds it, a quieter one leaves it to
@@ -375,7 +397,7 @@ pub(crate) fn apply_review_triggers(
     if decision == original_top && !changed {
         return result;
     }
-    refinalize(deps, result, decision)
+    refinalize(deps, artifact, result, decision)
 }
 
 fn packages_max(result: &PackageEvalResult) -> Option<String> {
@@ -389,12 +411,15 @@ fn packages_max(result: &PackageEvalResult) -> Option<String> {
 /// Rebuild the copy and action for a re-resolved evaluation.
 pub(super) fn refinalize(
     deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
     mut result: PackageEvalResult,
     decision: String,
 ) -> PackageEvalResult {
     result
         .packages
         .sort_by_key(|package| std::cmp::Reverse(decision_rank(&decision_of(package))));
+    let retained_uv_copy =
+        super::finalization::UvCopyWitness::retained(&result, artifact, &decision);
     let mut top_reasons = result.reasons.clone();
     if decision_rank(&decision) < decision_rank("ask") {
         // A package already carries its own rewording of a tunable reason.
@@ -436,12 +461,15 @@ pub(super) fn refinalize(
         policy_version: result.policy_version.clone(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: result.external_archive_source_hashes.clone(),
+        fix_context: super::package_copy::rebuilt_fix_context(artifact),
     };
-    let mut refreshed = finalize_evaluation(
+    let mut refreshed = super::finalization::finalize_evaluation_with_uv_copy(
         deps,
         &draft,
         &result.package_intent_hash,
         result.workspace_fingerprint.as_deref(),
+        retained_uv_copy,
+        false,
     );
     refreshed.external_archive_downloads = std::mem::take(&mut result.external_archive_downloads);
     refreshed

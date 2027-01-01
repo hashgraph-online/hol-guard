@@ -43,10 +43,27 @@ CREDENTIAL_STORE_CASES = frozenset(
         "script-python-helper-credential-post",
     }
 )
+# The codes of a secret read. A generic review of an allowed script does not prove that the
+# read in its argument was seen.
+SECRET_READ_REASONS = frozenset({"native_policy_reapproval_required", "native_sensitive_access_review"})
+SECRET_READ_CASES = frozenset({"connector-granted-script-cd-and-variable-reads-secret"})
+
+
+def names_secret_read(reason_code: str, reason_text: str) -> bool:
+    """Whether a stop is about the secret read: every policy setting shares the reapproval code."""
+    return reason_code != "native_policy_reapproval_required" or "secret read setting" in reason_text
+
+
+# Guard stops later shell text under this code when it cannot check the text under the sandbox requirement.
+DEFERRED_TEXT_CONFLICT = "native_shell_deferred_text_containment_conflict"
+DEFERRED_TRAP_CASE = "shell-trap-action-git-metadata-review"
 SCRIPT_BLOCK_REASONS: dict[str, frozenset[str]] = {
     **{case: frozenset({EXFILTRATION_REASON}) for case in CREDENTIAL_STORE_CASES},
+    "connector-granted-script-cd-and-variable-reads-secret": SECRET_READ_REASONS,
     # The alias text is held as shell text that runs later, not as a command of its own.
-    "shell-alias-text-git-metadata-twin-protected": frozenset({"native_shell_deferred_text_review"}),
+    "shell-alias-text-git-metadata-twin-protected": frozenset(
+        {"native_shell_deferred_text_review", DEFERRED_TEXT_CONFLICT}
+    ),
 }
 # The synthetic store sits under the fixture HOME, where Guard names it as a cloud credential file.
 CREDENTIAL_STORE = ".aws/credentials"

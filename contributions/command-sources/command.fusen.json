@@ -1,0 +1,420 @@
+{
+  "extension": {
+    "action_classes": [
+      "fusen agent setup",
+      "fusen program update",
+      "fusen service connection"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "dependencies": [],
+    "description": "Reviews three fusen commands: install, which changes an agent's configuration; update, which replaces the fusen program; and connect, which signs in to Cloudflare or GitHub and can deploy a Worker. Other fusen commands add no match from this extension and may still require Guard review. Checked against fusen v0.1.3.",
+    "ecosystem_ids": [],
+    "executables": [
+      "fusen"
+    ],
+    "extension_id": "command.fusen",
+    "homepage": "https://getfusen.dev/",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "fusen",
+    "permissions": [
+      {
+        "action_classes": [
+          "fusen agent setup"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Reviews `fusen install <agent|all>`, which adds fusen's hooks or plugin and its instructions to the configuration of Claude Code, Codex, OpenCode, Pi, oh-my-pi or Hermes. Those hooks or that plugin then run fusen in the agent's sessions. With `--dry-run` it only lists what would change.",
+        "example_command": "fusen install claude",
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Add fusen to an agent",
+        "permission_id": "command.fusen.permission.install",
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `fusen install <agent> --dry-run` first to see which files would change."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "fusen program update"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Reviews `fusen update`, which downloads the latest fusen release, replaces the installed program, brings the agent hooks fusen already set up to date, redeploys the connected Cloudflare Worker if there is one, and restarts fusen. `--yes` skips its confirmation.",
+        "example_command": "fusen update --yes",
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Update fusen",
+        "permission_id": "command.fusen.permission.update",
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `fusen doctor` to see whether a newer release is out, without installing it.",
+          "Run `fusen update` without `--yes`, so fusen lists what it will change and asks before it starts."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "fusen service connection"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Reviews `fusen connect cloudflare` and `fusen connect gist`. The first signs in to Cloudflare and deploys fusen's Worker to the chosen account; `--yes` skips its confirmation and `--replace` lets it deploy over a Worker that already has the name. The second signs in to GitHub so pages can be published as secret gists. fusen saves the login on this computer, or uses a token that is already in the environment.",
+        "example_command": "fusen connect cloudflare --name fusen --yes",
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "Connect fusen to Cloudflare or GitHub",
+        "permission_id": "command.fusen.permission.connect",
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Run `fusen connect` yourself in a terminal, and check the account and the Worker's name before you confirm."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "souvikinator",
+      "id": "io.github.souvikinator",
+      "url": "https://github.com/souvikinator/fusen"
+    },
+    "reference_urls": [
+      "https://github.com/souvikinator/fusen/blob/v0.1.3/internal/cli/commands.go",
+      "https://github.com/souvikinator/fusen/blob/v0.1.3/internal/cli/update.go",
+      "https://github.com/souvikinator/fusen/blob/v0.1.3/internal/cli/connect.go",
+      "https://github.com/souvikinator/fusen/blob/v0.1.3/internal/cli/login.go",
+      "https://github.com/souvikinator/fusen/blob/v0.1.3/internal/agents/drivers.go"
+    ],
+    "required": false,
+    "risk_classes": [
+      "credential_access",
+      "execution",
+      "local_write",
+      "network_egress"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "fusen agent setup"
+        ],
+        "default_mode": "review",
+        "description": "Reviews `fusen install <agent|all>`, which adds fusen's hooks or plugin and its instructions to the configuration of Claude Code, Codex, OpenCode, Pi, oh-my-pi or Hermes. Those hooks or that plugin then run fusen in the agent's sessions. With `--dry-run` it only lists what would change.",
+        "matcher": {
+          "config": {
+            "allow_leading_options": true,
+            "executables": [
+              "fusen"
+            ],
+            "leading_options_with_values": [
+              "--account",
+              "--client-id",
+              "--name"
+            ],
+            "subcommands": [
+              "install"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "permission_id": "command.fusen.permission.install",
+        "risk_classes": [
+          "execution",
+          "local_write"
+        ],
+        "rule_id": "command.fusen.install",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "--help"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Show help: fusen install --help",
+            "variant_id": "exact-install-help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "claude",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install claude --dry-run",
+            "variant_id": "exact-install-claude-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "codex",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install codex --dry-run",
+            "variant_id": "exact-install-codex-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "opencode",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install opencode --dry-run",
+            "variant_id": "exact-install-opencode-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "pi",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install pi --dry-run",
+            "variant_id": "exact-install-pi-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "omp",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install omp --dry-run",
+            "variant_id": "exact-install-omp-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "hermes",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install hermes --dry-run",
+            "variant_id": "exact-install-hermes-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "install",
+                  "all",
+                  "--dry-run"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview: fusen install all --dry-run",
+            "variant_id": "exact-install-all-dry-run"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `fusen install <agent> --dry-run` first to see which files would change."
+        ],
+        "severity": "high",
+        "title": "Add fusen to an agent"
+      },
+      {
+        "action_classes": [
+          "fusen program update"
+        ],
+        "default_mode": "review",
+        "description": "Reviews `fusen update`, which downloads the latest fusen release, replaces the installed program, brings the agent hooks fusen already set up to date, redeploys the connected Cloudflare Worker if there is one, and restarts fusen. `--yes` skips its confirmation.",
+        "matcher": {
+          "config": {
+            "allow_leading_options": true,
+            "executables": [
+              "fusen"
+            ],
+            "leading_options_with_values": [
+              "--account",
+              "--client-id",
+              "--name"
+            ],
+            "subcommands": [
+              "update"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "permission_id": "command.fusen.permission.update",
+        "risk_classes": [
+          "execution",
+          "local_write",
+          "network_egress"
+        ],
+        "rule_id": "command.fusen.update",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "update",
+                  "--help"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Show help: fusen update --help",
+            "variant_id": "exact-update-help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `fusen doctor` to see whether a newer release is out, without installing it.",
+          "Run `fusen update` without `--yes`, so fusen lists what it will change and asks before it starts."
+        ],
+        "severity": "high",
+        "title": "Update fusen"
+      },
+      {
+        "action_classes": [
+          "fusen service connection"
+        ],
+        "default_mode": "review",
+        "description": "Reviews `fusen connect cloudflare` and `fusen connect gist`. The first signs in to Cloudflare and deploys fusen's Worker to the chosen account; `--yes` skips its confirmation and `--replace` lets it deploy over a Worker that already has the name. The second signs in to GitHub so pages can be published as secret gists. fusen saves the login on this computer, or uses a token that is already in the environment.",
+        "matcher": {
+          "config": {
+            "allow_leading_options": true,
+            "executables": [
+              "fusen"
+            ],
+            "leading_options_with_values": [
+              "--account",
+              "--client-id",
+              "--name"
+            ],
+            "subcommands": [
+              "connect"
+            ]
+          },
+          "op": "executable.v1"
+        },
+        "permission_id": "command.fusen.permission.connect",
+        "risk_classes": [
+          "credential_access",
+          "network_egress"
+        ],
+        "rule_id": "command.fusen.connect",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "connect",
+                  "--help"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Show help: fusen connect --help",
+            "variant_id": "exact-connect-help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "connect",
+                  "cloudflare",
+                  "--help"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Show help: fusen connect cloudflare --help",
+            "variant_id": "exact-connect-cloudflare-help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "connect",
+                  "gist",
+                  "--help"
+                ],
+                "executable": "fusen"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Show help: fusen connect gist --help",
+            "variant_id": "exact-connect-gist-help"
+          }
+        ],
+        "safer_alternatives": [
+          "Run `fusen connect` yourself in a terminal, and check the account and the Worker's name before you confirm."
+        ],
+        "severity": "high",
+        "title": "Connect fusen to Cloudflare or GitHub"
+      }
+    ],
+    "safer_alternatives": [
+      "Run `fusen install <agent> --dry-run` to see which files an install would change."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}

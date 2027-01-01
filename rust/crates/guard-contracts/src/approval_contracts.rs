@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{GuardHookEnvelopeV2, PreToolActionTypeV1, PreToolOperationV1};
 
+#[path = "host_refusal_catalog.rs"]
+mod host_refusal_catalog;
+pub use host_refusal_catalog::host_refusal_catalog;
+
 pub const NATIVE_APPROVAL_ARTIFACT_V3_SCHEMA: &str = "guard-native-approval-artifact.v3";
 pub const NATIVE_APPROVAL_CHALLENGE_REQUEST_V3_SCHEMA: &str =
     "guard-native-approval-challenge-request.v3";

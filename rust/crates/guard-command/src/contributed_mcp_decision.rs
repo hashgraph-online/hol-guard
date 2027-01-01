@@ -73,7 +73,6 @@ const DIRECT_RESERVED: &[&str] = &[
 const DIRECT_VERSIONED_BASES: &[&str] = &[
     "java", "lua", "node", "nodejs", "perl", "php", "py", "python", "pythonw", "ruby",
 ];
-const PACKAGE_CONFIG_ENV_PREFIXES: &[&str] = &["npm_config_", "yarn_", "uv_", "pip_", "pipx_"];
 
 /// One packaged MCP contribution.
 pub struct Contribution<'a> {
@@ -115,7 +114,7 @@ pub fn contributions(program: &NativeCommandProgram) -> Vec<Contribution<'_>> {
         .collect()
 }
 
-fn python_strip(text: &str) -> &str {
+pub(crate) fn python_strip(text: &str) -> &str {
     text.trim_matches(python_is_whitespace)
 }
 
@@ -397,6 +396,22 @@ fn matches_package_launch_for_allow(
         return false;
     };
     let (name, selector) = split_package_token(declared);
+    let selected_npm = selector
+        .as_deref()
+        .is_some_and(crate::mcp_package_sources::exact_stable_npm_version)
+        && matches!(
+            launch.command.as_deref(),
+            Some("npx" | "npm" | "pnpm" | "yarn" | "bunx")
+        );
+    if selected_npm
+        && (as_str(identity.get("package_name")) != name.as_deref()
+            || !input.artifact_transport.is_none_or(|value| {
+                as_str(Some(value))
+                    .is_some_and(|text| python_strip(text).eq_ignore_ascii_case("stdio"))
+            }))
+    {
+        return false;
+    }
     // Name recognition only tightens policy. Relaxation must also preserve a
     // declared selector; an empty/malformed suffix is not an unversioned name.
     let selector_matches = match selector {
@@ -410,7 +425,10 @@ fn matches_package_launch_for_allow(
         && as_str(identity.get("package_source")) == Some("default")
         && as_str(identity.get("transport")) == Some("stdio")
         && registry_package_selector(identity.get("package_version"))
-        && default_package_environment(identity.get("env_keys"))
+        && crate::mcp_package_sources::default_package_environment(
+            identity.get("env_keys"),
+            selected_npm,
+        )
 }
 
 /// `_registry_package_selector`.
@@ -435,27 +453,6 @@ fn registry_package_selector(version: Option<&Value>) -> bool {
                 && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
         });
     first_ok && rest_ok && !archive
-}
-
-/// `_default_package_environment`.
-fn default_package_environment(env_keys: Option<&Value>) -> bool {
-    let Some(Value::Array(keys)) = env_keys else {
-        return false;
-    };
-    keys.iter().all(|key| {
-        let Some(text) = key.as_str() else {
-            return false;
-        };
-        let stripped = python_strip(text);
-        if stripped.is_empty() {
-            return false;
-        }
-        let normalized = stripped.to_lowercase();
-        !(PACKAGE_CONFIG_ENV_PREFIXES
-            .iter()
-            .any(|prefix| normalized.starts_with(prefix))
-            || normalized.ends_with(":registry"))
-    })
 }
 
 #[cfg(test)]

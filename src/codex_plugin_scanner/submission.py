@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlparse
 
-from .checks.manifest import load_manifest
+from .checks.manifest import load_manifest, load_manifest_text
 from .github_request import github_request_json
 from .models import GRADE_LABELS, ScanResult
+from .path_support import read_text_file_within_root
 from .submission_privacy import (
     public_label,
     public_link,
@@ -115,6 +117,67 @@ def _request_json(
     return github_request_json(method, url, token, payload, user_agent="plugin-scanner")
 
 
+def _manifest_for_submission(plugin_dir: Path, result: ScanResult) -> dict[str, object]:
+    resolved_plugin_dir = plugin_dir.resolve()
+
+    def _package_json_for(ecosystem: str | None) -> dict[str, object] | None:
+        for package in result.packages:
+            if ecosystem is not None and package.ecosystem != ecosystem:
+                continue
+            if package.manifest_path is None:
+                continue
+            try:
+                package_root = Path(package.root_path).resolve()
+            except OSError:
+                continue
+            if package_root != resolved_plugin_dir:
+                continue
+            path = Path(package.manifest_path)
+            if path.name != "package.json":
+                continue
+            try:
+                loaded = load_manifest_text(read_text_file_within_root(resolved_plugin_dir, path))
+            except (OSError, ValueError, UnicodeError):
+                continue
+            if loaded is not None:
+                return loaded
+        return None
+
+    manifest = load_manifest(plugin_dir)
+    if manifest is not None and any(
+        package.ecosystem == "codex" and Path(package.root_path).resolve() == resolved_plugin_dir
+        for package in result.packages
+    ):
+        return manifest
+    opencode_manifest = _package_json_for("opencode")
+    if opencode_manifest is not None:
+        return opencode_manifest
+    if manifest is not None:
+        return manifest
+    return _package_json_for(None) or {}
+
+
+def _manifest_repository(manifest: dict[str, object]) -> str | None:
+    value = manifest.get("repository")
+    if isinstance(value, dict):
+        value = value.get("url")
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if url[:4].lower() == "git+":
+        url = url[4:]
+    if not url:
+        return None
+    on_github = re.fullmatch(r"(?:git://github\.com/|github:)(.*)", url, re.IGNORECASE)
+    if on_github is not None:
+        url = f"https://github.com/{on_github.group(1)}"
+    elif url.count("/") == 1 and ":" not in url and not url.startswith("."):
+        owner, name = url.split("/", 1)
+        if owner and name and all(char.isalnum() or char in "._-" for char in owner + name):
+            url = f"https://github.com/{url}"
+    return url
+
+
 def resolve_submission_metadata(
     plugin_dir: Path,
     result: ScanResult,
@@ -129,17 +192,19 @@ def resolve_submission_metadata(
 ) -> SubmissionMetadata:
     """Resolve submission fields from overrides, manifest metadata, and GitHub context."""
 
-    manifest = load_manifest(plugin_dir) or {}
+    manifest = _manifest_for_submission(plugin_dir, result)
     interface = manifest.get("interface") if isinstance(manifest.get("interface"), dict) else {}
-    manifest_author = manifest.get("author") if isinstance(manifest.get("author"), dict) else {}
+    raw_author = manifest.get("author")
+    manifest_author_name = (
+        raw_author if isinstance(raw_author, str) else raw_author.get("name") if isinstance(raw_author, dict) else None
+    )
     interface_map = interface if isinstance(interface, dict) else {}
-    manifest_author_map = manifest_author if isinstance(manifest_author, dict) else {}
 
     repository = public_repository(github_repository)
     owner, _, name = repository.partition("/")
     # Never redirect a rejected destination to a different repository.
     destination = f"{github_server_url.rstrip('/')}/{repository}" if repository else ""
-    for candidate in (plugin_url, manifest.get("repository"), manifest.get("homepage")):
+    for candidate in (plugin_url, _manifest_repository(manifest), manifest.get("homepage")):
         if candidate is None or (isinstance(candidate, str) and not candidate.strip()):
             continue
         destination = candidate.strip() if isinstance(candidate, str) else ""
@@ -155,7 +220,7 @@ def resolve_submission_metadata(
             manifest.get("description"),
             fallback=f"Scored {result.score} out of 100 with plugin-scanner.",
         ),
-        author=public_label(author, interface_map.get("developerName"), manifest_author_map.get("name"), owner),
+        author=public_label(author, interface_map.get("developerName"), manifest_author_name, owner),
         category=public_label(category, fallback="Community Plugins"),
     )
 

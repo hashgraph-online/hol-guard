@@ -352,6 +352,7 @@ export function App() {
   const [receiptOrder] = useState(createAnswerOrder);
   /** Goes up when a refresh after a change failed, so the lists are read again without a click. */
   const [listRetry, setListRetry] = useState(0);
+  const [accessRetry, setAccessRetry] = useState(0);
   const [cigarStopFailed, setCigarStopFailed] = useState(false);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
@@ -460,6 +461,15 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const hasReadyRuntimeRef = useRef(false);
+  const consecutiveRuntimeTimeoutsRef = useRef(0);
+  useEffect(() => {
+    if (runtime.kind === "ready") {
+      hasReadyRuntimeRef.current = true;
+      consecutiveRuntimeTimeoutsRef.current = 0;
+    }
+  }, [runtime.kind]);
+
   useEffect(() => {
     let cancelled = false;
     let pollId: number | undefined;
@@ -538,12 +548,23 @@ export function App() {
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
+            hasReadyRuntimeRef.current = true;
+            consecutiveRuntimeTimeoutsRef.current = 0;
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
           if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
+            const isTransientTimeout = /^guard did not answer in time\.?$/i.test(message.trim());
+            if (hasReadyRuntimeRef.current && isTransientTimeout) {
+              consecutiveRuntimeTimeoutsRef.current += 1;
+              if (consecutiveRuntimeTimeoutsRef.current < 2) {
+                return;
+              }
+            } else {
+              consecutiveRuntimeTimeoutsRef.current = 0;
+            }
             setRuntime({ kind: "error", message });
           }
         });
@@ -605,7 +626,7 @@ export function App() {
       cancelled = true;
       if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view, updateNetworkAccess]);
+  }, [view, guardReturns, accessRetry, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1268,9 +1289,11 @@ export function App() {
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />
-        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate}
+          connection={runtime.kind} onRetry={() => setAccessRetry(retry => retry + 1)} />
       }
       networkAvailable={networkAvailable}
+      networkUnknown={networkAccess === null}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

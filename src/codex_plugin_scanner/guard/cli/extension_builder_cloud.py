@@ -11,7 +11,10 @@ import argparse
 import json
 import os
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
+
+if TYPE_CHECKING:
+    from .inspection_presentation_wire import InspectionPresentation
 
 from ..extension_builder.errors import BuilderError
 from ..extension_builder.io import read_bytes
@@ -67,13 +70,31 @@ def generate_cloud_draft(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
-def native_pack_request(request: dict[str, object] | str, *, code: str = "cloud_generate") -> dict[str, object]:
+def native_pack_request(
+    request: dict[str, object] | str,
+    *,
+    code: str = "cloud_generate",
+    presentation: InspectionPresentation | None = None,
+) -> dict[str, object]:
     """Send one request line to ``cloud-action pack``; a ``str`` is an already-encoded line."""
     from ..native_runtime import _run_native_process, native_runtime_status
 
     status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
         raise BuilderError("native_runtime_unavailable", "The HOL Guard native runtime is required for cloud packs.")
+    # The offer is optional display data on the already-required reach call.
+    # Use this same selection's feature set; no second lookup or legacy retry.
+    from .inspection_presentation_wire import DISPLAY_FEATURE, DISPLAY_OFFER_FIELD, strip_display_fields
+
+    offered = False
+    if isinstance(request, dict) and request.get("op") == "reach" and DISPLAY_OFFER_FIELD in request:
+        offered = (
+            presentation is not None
+            and status.capabilities is not None
+            and DISPLAY_FEATURE in status.capabilities.features
+        )
+        if not offered:
+            request = {key: value for key, value in request.items() if key != DISPLAY_OFFER_FIELD}
     line = request if isinstance(request, str) else json.dumps(request, separators=(",", ":"))
     if len(line.encode("utf-8")) + 1 > _MAX_REQUEST_BYTES:
         raise BuilderError("input_too_large", "The request is larger than the native runtime accepts (4 MiB).")
@@ -89,6 +110,10 @@ def native_pack_request(request: dict[str, object] | str, *, code: str = "cloud_
         raise BuilderError(code, "The native runtime did not answer.") from exc
     if not isinstance(reply, dict):
         raise BuilderError(code, "The native runtime returned an invalid answer.")
+    if offered and presentation is not None:
+        presentation.take(reply)
+    else:
+        strip_display_fields(reply)
     return reply
 
 

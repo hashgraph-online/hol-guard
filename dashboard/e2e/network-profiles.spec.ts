@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid } from "./network-enrollment-fixtures";
+import { expect, test } from "@playwright/test";
+import { mockConsent, openNetwork, profileRetries, switchTabs, selection, confirmation, intent_id, runtimeId, uaid, openProfiles, refreshRuntime } from "./network-enrollment-fixtures";
 import { freeStateSnapshot } from "./fixture-states";
 
 const scope = "a".repeat(64);
@@ -16,7 +16,7 @@ test("similar work profiles stay distinct without publishing their identifiers",
     expect(route.request().postDataJSON()).toEqual({ profile_version: 1, action: "list" });
     await route.fulfill({ json: { account, scope, profiles: [profile, second, third, fourth] } });
   });
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   await expect(panel.getByRole("button", { name: "Devices for River · c0818314", exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Rename River · c0818314 · 513488b2", exact: true })).toBeVisible();
@@ -177,12 +177,6 @@ test("work names stay private until a matching registration preview is confirmed
   await expect(name).toHaveValue("");
 });
 
-async function refreshRuntime(page: Page) {
-  const response = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime");
-  await page.clock.fastForward(12_100);
-  await response;
-}
-
 for (const change of [false, true]) test(`a private invite survives first sign-in and device setup (switch workspace=${change})`, async ({ page }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 375, height: 812 });
@@ -287,7 +281,7 @@ test("leaving for Cloud consent resumes the preview without creating a profile",
     return route.fulfill({ json: { account, scope, profiles: [] } });
   });
   await mockConsent(page);
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   await panel.getByRole("button", { name: "Continue with Guard Cloud" }).click();
   await expect(panel.getByLabel("Work name")).toBeVisible();
@@ -313,7 +307,7 @@ for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechec
       profiles: [profile, { ...profile, name: writes.length && outcome === "created" ? "Planning" : "Studio",
         isDefault: false, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c" }] } });
   });
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   const add = panel.getByRole("button", { name: "Add another profile" });
   await add.click();
@@ -360,7 +354,7 @@ test("refreshing unavailable sign-in details reads profiles without restarting c
     if (++reads === 1) return route.fulfill({ status: 503, json: { error: "network_authorization_unavailable" } });
     return route.fulfill({ json: { account, scope, profiles: [profile] } });
   });
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   await expect(panel.getByRole("alert")).toContainText("unlock your device");
   await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
@@ -417,7 +411,7 @@ test("late sign-in suggests a name only until edited and changing accounts clear
     cloud_user_profile: display ? { display_name: display, email: accountKey, avatar_url: "" } : null,
   } }));
   await page.route("**/broker/pair", route => route.fulfill({ json: { account, scope, profiles: [] } }));
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   const name = panel.getByLabel("Work name");
   await expect(name).toHaveValue("");
@@ -463,7 +457,7 @@ test("editing a name keeps the profile and checks the original name", async ({ p
       { ...profile, id: "2d3c00a1-0f17-4c53-b014-7c736a2ec84c", name: "Studio", isDefault: false },
     ] } });
   });
-  const panel = page.getByRole("region", { name: "Device profiles" });
+  const panel = await openProfiles(page);
   await panel.getByRole("button", { name: "Set up or manage profiles" }).click();
   const rename = panel.getByRole("button", { name: "Rename River" });
   await rename.click();
@@ -492,7 +486,7 @@ test("a profile on a different device cannot be silently adopted", async ({ page
   await page.route("**/broker/pair", route => route.fulfill({ json: {
     account, scope, profiles: [{ ...profile, thisDevice: false }],
   } }));
-  await page.getByRole("button", { name: "Set up or manage profiles" }).click();
+  await (await openProfiles(page)).getByRole("button", { name: "Set up or manage profiles" }).click();
   const panel = page.getByRole("region", { name: "Device profiles" });
   await expect(panel.getByText("On another device")).toBeVisible();
   await expect(panel.getByLabel("Work name")).toHaveCount(0);

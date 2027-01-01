@@ -114,7 +114,12 @@ const CONSUME_VECTORS: &str =
 /// it creates, and a request resolved as "allow once" for the bound `Read`
 /// vector just now.
 #[cfg(unix)]
-fn seed_approval(path: &std::path::Path, connection: &Connection, identity: &str, workspace: &str) {
+pub(crate) fn seed_approval(
+    path: &std::path::Path,
+    connection: &Connection,
+    identity: &str,
+    workspace: &str,
+) {
     let vectors: Value = serde_json::from_str(CONSUME_VECTORS).unwrap();
     connection
         .execute_batch(

@@ -54,25 +54,16 @@ pub(super) fn prepare_inline(input: &Input) -> Result<Value, RestrictedPytestErr
         })?
     } else {
         validation::resolve_workspace_with_home(&input.workspace, input.home.as_deref())?;
-        let response = super::authority::evaluate(
-            "prepare",
-            &json!({"command":[argv[0],"-m","pytest"],
-            "workspace":input.workspace,"cwd":input.cwd,"platform":input.platform,
-            "home":input.home,"backend_executable":input.backend_executable,
-            "search_path":input.search_path,"read_only_workspace":true}),
-        );
-        if let Some(value) = response.get("value") {
-            value.clone()
-        } else {
-            return Err(RestrictedPytestError::new(
-                response["reason_code"]
-                    .as_str()
-                    .unwrap_or(PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE),
-                response["message"]
-                    .as_str()
-                    .unwrap_or("Native inline preparation is unavailable."),
-            ));
-        }
+        super::super::authority::prepare_inline_python(json!({
+            "command": [argv[0], "-m", "pytest"],
+            "workspace": input.workspace,
+            "cwd": input.cwd,
+            "platform": input.platform,
+            "home": input.home,
+            "backend_executable": input.backend_executable,
+            "search_path": input.search_path,
+            "read_only_workspace": true,
+        }))?
     };
     // A program that runs Git can read the repository through it; the plan
     // names that Git so the sandbox can exec it and the run finds it on PATH.

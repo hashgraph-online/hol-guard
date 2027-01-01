@@ -137,11 +137,13 @@ pub fn contained_wrapper_plan(
     // The same roots the sink's own peel reads, so the directory question and
     // the peel cannot answer differently about one run.
     let project_root = project_root_query.and_then(|directory| {
+        let directory = std::path::Path::new(directory);
         contained_wrapper::project_root(
-            std::path::Path::new(directory),
+            directory,
             home_dir?,
             contained_wrapper::ProjectRoots::RepositoryOrPackage,
         )
+        .or_else(|| entered_scratch(command, directory, home_dir?))
     });
     let worktree_add = super::generic::contained_publish::worktree::split(command).map(|parts| {
         let checkout = super::generic::contained_publish::worktree::resolved_checkout(
@@ -245,7 +247,8 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
     {
         return None;
     }
-    let root = contained_wrapper::sibling_project_root(&target, home)?;
+    let root = contained_wrapper::sibling_project_root(&target, home)
+        .or_else(|| entered_scratch(command, &target, home))?;
     let root = std::fs::canonicalize(root).ok()?;
     // Hidden folders below home hold the state of agents and tools.
     let below = root.strip_prefix(std::fs::canonicalize(home).ok()?);
@@ -254,6 +257,15 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
         parts.any(|part| part.as_encoded_bytes().starts_with(b"."))
     });
     (!hidden).then_some(root)
+}
+
+#[cfg(unix)]
+use super::entered_scratch::entered_scratch;
+
+/// Only Unix hosts have a workspace sandbox to root.
+#[cfg(not(unix))]
+fn entered_scratch(_command: &str, _folder: &std::path::Path, _home: &str) -> Option<PathBuf> {
+    None
 }
 
 /// The directory `command` enters first, when it is spelled in full: an

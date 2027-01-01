@@ -239,8 +239,8 @@ impl Owner {
             if !finished || !activation::builtin_upgrade(&record.current, &current) {
                 return Err(error("switch_selection_conflict"));
             }
-            // A Guard update re-measured the built-in engine and its data is
-            // memory-only: record the new identity so later jobs agree on it.
+            // A Guard update re-measured the built-in engine and no evidence
+            // crosses engines: record the new identity so later jobs agree.
             let mut next = record.clone();
             next.revision = next
                 .revision

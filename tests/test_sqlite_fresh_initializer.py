@@ -15,8 +15,15 @@ from codex_plugin_scanner.guard import sqlite_fresh_initializer as initializer
 
 @pytest.fixture(autouse=True)
 def _verified_bundle(monkeypatch):
-    status = SimpleNamespace(available=True, compatible=True, identity=SimpleNamespace(sha256="verified-fixture"))
+    status = SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256="verified-fixture"),
+        capabilities=SimpleNamespace(features=(initializer._FEATURE,)),
+    )
     monkeypatch.setattr(initializer, "native_bundled_helper_status", lambda **kwargs: status)
+    monkeypatch.setattr(initializer, "native_runtime_status", lambda **kwargs: status)
+    monkeypatch.setattr(initializer, "native_runtime_hostless", lambda: False)
 
 
 def test_fresh_initializer_skips_windows_before_transport(tmp_path, monkeypatch):
@@ -48,13 +55,14 @@ def test_missing_default_store_with_a_sidecar_never_falls_back(tmp_path, monkeyp
     assert sidecar.read_bytes() == b"synthetic orphan"
 
 
-def test_native_unavailable_with_no_sidecars_keeps_legacy_initializer_available(tmp_path, monkeypatch):
+def test_verified_hostless_runtime_keeps_compat_initializer_available(tmp_path, monkeypatch):
     monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix"))
     monkeypatch.setattr(
         initializer,
-        "native_bundled_helper_status",
+        "native_runtime_status",
         lambda **kwargs: SimpleNamespace(available=False, compatible=False, identity=None),
     )
+    monkeypatch.setattr(initializer, "native_runtime_hostless", lambda: True)
     monkeypatch.setattr(initializer, "runtime_answer", lambda *args, **kwargs: pytest.fail("dispatched"))
     assert initializer.initialize_fresh_schema(tmp_path, deadline=1.0) is False
     assert not (tmp_path / "guard.db").exists()
@@ -149,7 +157,7 @@ def test_real_legacy_store_creation_does_not_open_an_orphaned_wal(tmp_path, monk
 
 
 @pytest.mark.parametrize("dispatched", [False, True])
-def test_fresh_initializer_only_falls_back_before_dispatch(tmp_path, monkeypatch, dispatched):
+def test_current_fresh_initializer_refuses_missing_dispatch_or_receipt(tmp_path, monkeypatch, dispatched):
     monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix", path=initializer.os.path))
 
     def answer(*args, on_dispatch, **kwargs):
@@ -162,7 +170,8 @@ def test_fresh_initializer_only_falls_back_before_dispatch(tmp_path, monkeypatch
         with pytest.raises(RuntimeError, match="could not confirm"):
             initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
     else:
-        assert initializer.initialize_fresh_schema(tmp_path, deadline=1.0) is False
+        with pytest.raises(RuntimeError, match="could not dispatch"):
+            initializer.initialize_fresh_schema(tmp_path, deadline=1.0)
 
 
 def test_fresh_initializer_accepts_only_exact_installed_receipt(tmp_path, monkeypatch):
@@ -322,6 +331,7 @@ def _selected_fresh_runtime(monkeypatch, tmp_path, *, digest="verified-fixture",
         identity=SimpleNamespace(sha256=digest, path=tmp_path / "runtime"),
         capabilities=SimpleNamespace(features=("native-sqlite-store-fresh-init-v1",) if features is None else features),
     )
+    monkeypatch.setattr(initializer, "native_runtime_status", lambda **kwargs: selected)
     answer = initializer.runtime_answer
 
     def controlled_answer(*args, **kwargs):
@@ -372,7 +382,9 @@ def test_supported_link_dispatches_once_after_private_probe(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
-@pytest.mark.parametrize("error_number", sorted({errno.ENOTSUP, errno.EOPNOTSUPP}) if os.name == "posix" else [0])
+@pytest.mark.parametrize(
+    "error_number", sorted({errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM}) if os.name == "posix" else [0]
+)
 def test_unsupported_link_uses_real_legacy_schema_before_dispatch(tmp_path, monkeypatch, error_number):
     from codex_plugin_scanner.guard.store import GuardStore
 
@@ -389,6 +401,7 @@ def test_unsupported_link_uses_real_legacy_schema_before_dispatch(tmp_path, monk
         raise OSError(error_number, "synthetic unsupported hardlink")
 
     monkeypatch.setattr(initializer, "_link", unsupported)
+    monkeypatch.setattr(initializer, "_linux_fat_mount", lambda _path: error_number == errno.EPERM)
     store = GuardStore(tmp_path, prime_policy_integrity=False)
     assert len(probes) == 1
     assert store._schema_is_current()
@@ -406,7 +419,7 @@ def test_unsupported_link_does_not_fallback_if_destination_changes(tmp_path, mon
         raise OSError(errno.EOPNOTSUPP, "synthetic unsupported hardlink")
 
     monkeypatch.setattr(initializer, "_link", unsupported)
-    with pytest.raises(RuntimeError, match="destination changed|orphaned SQLite sidecar"):
+    with pytest.raises(RuntimeError, match=r"destination changed|orphaned SQLite sidecar"):
         initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5)
     assert (tmp_path / late_entry).read_bytes() == b"synthetic concurrent entry"
     assert not list(tmp_path.glob("sqlite-recovery-*"))
@@ -421,6 +434,7 @@ def test_ambiguous_link_probe_failure_does_not_fallback(tmp_path, monkeypatch, e
         raise OSError(error_number, "synthetic ambiguous hardlink failure")
 
     monkeypatch.setattr(initializer, "_link", rejected)
+    monkeypatch.setattr(initializer, "_linux_fat_mount", lambda _path: False)
     with pytest.raises(RuntimeError, match="publication support"):
         initializer.initialize_fresh_schema(tmp_path, deadline=time.monotonic() + 5)
     assert not (tmp_path / "guard.db").exists()
@@ -440,7 +454,7 @@ def test_nonselected_or_old_runtime_never_probes_link_support(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("status", ["refused", "exists", "publication_unconfirmed"])
-def test_no_postdispatch_receipt_permits_legacy_fallback(tmp_path, monkeypatch, status):
+def test_noninstalled_postdispatch_receipt_never_permits_fallback(tmp_path, monkeypatch, status):
     monkeypatch.setattr(initializer, "os", SimpleNamespace(name="posix"))
     monkeypatch.setattr(initializer, "_hardlink_supported", lambda directory: True)
 

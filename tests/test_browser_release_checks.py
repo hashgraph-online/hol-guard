@@ -69,6 +69,7 @@ def test_only_a_clear_yes_lets_a_call_through(code: int, stdout: str, stderr: st
         (0, "oops", "the hook's answer is not JSON: oops", False),
         (1, "", "the hook ended with 1", False),
         (2, "", "HOL Guard is still starting", False),
+        (2, "", "HOL Guard could not prepare the native policy safely. Retry this action.", False),
         (
             0,
             '{"hookSpecificOutput": {"permissionDecision": "deny"}}',
@@ -85,7 +86,7 @@ def test_the_hooks_around_one_call_name_it_the_same_way(tmp_path: Path, monkeypa
     class Session:
         tools_changed = 0
 
-        def request(self, _: dict[str, object]) -> tuple[float, dict[str, object]]:
+        def request(self, _: dict[str, object], *, seconds: float) -> tuple[float, dict[str, object]]:
             return 0.0, {"result": {"content": []}}
 
     named: list[object] = []
@@ -395,6 +396,42 @@ def test_the_search_of_the_disk_reads_every_file(tmp_path: Path) -> None:
     (tmp_path / "logs" / "crash.log").write_text(values["command"], encoding="utf-8")
     assert hijack.leaks.written_down([tmp_path / "logs" / "crash.log"]) == ["command"]
     assert hijack.leaks.written_down([tmp_path]) == ["command", "page"]
+
+
+def test_a_file_windows_locks_is_read_once_guard_has_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "client-7.lease").write_text("7", encoding="utf-8")
+    (tmp_path / "guard.log").write_text(hijack.leaks.UNSENT["page"], encoding="utf-8")
+    locked = {"client-7.lease", "guard.log"}
+    read = Path.read_bytes
+
+    def read_bytes(path: Path) -> bytes:
+        if path.name in locked:
+            raise PermissionError(path.name)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", True)
+    search = hijack.leaks.written_down_after
+    assert search([tmp_path], locked.clear) == ["page"]
+    # Nothing is exempt: a file still locked after the stop is an error, and so is one that went
+    # away unread. A lease may go, because its text is three numbers.
+    locked.add("guard.log")
+    with pytest.raises(PermissionError):
+        search([tmp_path], lambda: None)
+    with pytest.raises(RuntimeError, match=r"guard\.log"):
+        search([tmp_path], (tmp_path / "guard.log").unlink)
+    locked.clear()
+    locked.add("client-7.lease")
+    assert search([tmp_path], (tmp_path / "client-7.lease").unlink) == []
+    # A value on disk only while Guard ran counts too.
+    (tmp_path / "crash.log").write_text(hijack.leaks.UNSENT["command"], encoding="utf-8")
+    assert search([tmp_path], (tmp_path / "crash.log").unlink) == ["command"]
+    # Elsewhere a file nobody can read is an error at once.
+    (tmp_path / "guard.log").write_text("", encoding="utf-8")
+    locked.add("guard.log")
+    monkeypatch.setattr(hijack.leaks, "ON_WINDOWS", False)
+    with pytest.raises(PermissionError):
+        search([tmp_path], locked.clear)
 
 
 _PAGE = hijack.CANARIES["page"]

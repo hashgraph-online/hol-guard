@@ -54,6 +54,8 @@ WATCH = 'protection_posture = "watch"\nmode = "observe"\n'
 NOTICE = "hol-guard mcp-relay: "
 RELAY_ON = "protocol protection is on for"
 _PROBE_SECONDS = 600.0
+# Starting the browser server is set-up, not a judged call, and a busy machine needs longer for it.
+_START_SECONDS = 120.0
 _PAGE = b"<!doctype html><title>Relay check</title><h1>Relay check page</h1>"
 
 
@@ -136,8 +138,11 @@ def notices(stderr: Path) -> list[str]:
     return [line.removeprefix(NOTICE)[:300] for line in lines if line.startswith(NOTICE)][:20]
 
 
-def send(session: _ProxySession, request: int, method: str, params: dict[str, object]) -> dict[str, object]:
-    _, answer = session.request({"jsonrpc": "2.0", "id": request, "method": method, "params": params})
+def _message(request: int, method: str, params: dict[str, object]) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": request, "method": method, "params": params}
+
+
+def _result(method: str, answer: dict[str, object]) -> dict[str, object]:
     result = answer.get("result")
     if not isinstance(result, dict):
         error = answer.get("error")
@@ -146,17 +151,19 @@ def send(session: _ProxySession, request: int, method: str, params: dict[str, ob
     return result
 
 
+def send(session: _ProxySession, request: int, method: str, params: dict[str, object]) -> dict[str, object]:
+    _, answer = session.request(_message(request, method, params))
+    return _result(method, answer)
+
+
 def start(session: _ProxySession) -> None:
-    send(
-        session,
-        1,
-        "initialize",
-        {
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "browser-relay-bench", "version": "1"},
-        },
-    )
+    about = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "browser-relay-bench", "version": "1"},
+    }
+    _, answer = session.request(_message(1, "initialize", about), seconds=_START_SECONDS)
+    _result("initialize", answer)
     session.notify({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
 

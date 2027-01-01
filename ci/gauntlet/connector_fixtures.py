@@ -61,6 +61,8 @@ GRANTED_SCRIPT_CASES = frozenset(
         "connector-granted-script-env-prefix-tail",
         "connector-granted-script-loop",
         "connector-granted-script-body-reads-secret",
+        "connector-granted-script-cd-and-variable",
+        "connector-granted-script-cd-and-variable-reads-secret",
     }
 )
 

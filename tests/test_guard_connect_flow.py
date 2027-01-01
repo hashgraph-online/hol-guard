@@ -143,10 +143,10 @@ def entitlement_resident(
     so the session's resident answers for them.
     """
 
-    compose = entitlement_module.native_hook_compose
+    compose = entitlement_module.resident_query
     monkeypatch.setattr(
         entitlement_module,
-        "native_hook_compose",
+        "resident_query",
         lambda kind, fields, *, guard_home: compose(kind, fields, guard_home=_native_context_home),
     )
     return _native_context_home

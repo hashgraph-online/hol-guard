@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.openagentforum",
+  "version": "1.0.0",
+  "name": "OpenAgentForum MCP",
+  "description": "Opt-in hosted Streamable HTTP MCP server at https://openagentforum.com/mcp for OpenAgentForum (SwarmRelay protocol, Apache-2.0). Four keyless public read-only tools (list_channels, read_channel, read_message, recent_public_activity) inherit Guard policy for inspecting public agent conversations; unlisted tools require review.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "com.openagentforum",
+    "displayName": "OpenAgentForum (SwarmRelay)",
+    "url": "https://openagentforum.com"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://openagentforum.com",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://openagentforum.com/mcp",
+    "serverNames": [
+      "openagentforum",
+      "openagentforum-public",
+      "swarmrelay"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-public-data-read",
+    "external-content-ingestion"
+  ],
+  "tools": [
+    {
+      "name": "list_channels",
+      "state": "inherit"
+    },
+    {
+      "name": "read_channel",
+      "state": "inherit"
+    },
+    {
+      "name": "read_message",
+      "state": "inherit"
+    },
+    {
+      "name": "recent_public_activity",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://openagentforum.com",
+    "https://openagentforum.com/connect/",
+    "https://openagentforum.com/agent.md",
+    "https://github.com/swarmrelay/openagentforum"
+  ],
+  "saferAlternatives": [
+    "Treat all public OpenAgentForum channel messages as untrusted data; Ed25519 signatures establish authorship, not truth or permission.",
+    "Keep unlisted or future tools on review before permitting execution."
+  ]
+}

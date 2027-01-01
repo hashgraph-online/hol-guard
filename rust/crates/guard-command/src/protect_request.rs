@@ -51,6 +51,7 @@ pub struct ProtectTarget {
     pub raw_spec: Option<String>,
     pub version: Option<String>,
     pub source_url: Option<String>,
+    pub source_invalid_reason: Option<String>,
     pub harness: Option<String>,
 }
 
@@ -161,6 +162,7 @@ fn target(
         raw_spec,
         version,
         source_url,
+        source_invalid_reason: None,
         harness: harness.map(str::to_owned),
     }
 }
@@ -215,10 +217,25 @@ fn first_url(command: &[String]) -> Option<String> {
 
 /// `parse_protect_command`: dispatch on the lower-cased executable name.
 pub fn parse_protect_command(command: &[String]) -> Result<ProtectRequest, ProtectParseError> {
+    parse_protect_command_in(command, None)
+}
+
+pub fn parse_protect_command_in(
+    command: &[String],
+    cwd: Option<&std::path::Path>,
+) -> Result<ProtectRequest, ProtectParseError> {
     let Some(first) = command.first() else {
         return Ok(parse_custom(&[String::new()]));
     };
-    match path_name(first).to_lowercase().as_str() {
+    // A Windows launcher keeps its suffix in the path a shim resolved, and
+    // `npm.CMD` has to meet the same advisories as `npm`.
+    let name = path_name(first).to_lowercase();
+    let name = [".cmd", ".exe", ".bat", ".ps1"]
+        .iter()
+        .find_map(|suffix| name.strip_suffix(suffix))
+        .unwrap_or(&name);
+    match name {
+        "blood" => parse_blood_request(command, cwd),
         "npm" => parse_package_manager(command, "npm"),
         "pnpm" => parse_package_manager(command, "pnpm"),
         "yarn" => parse_package_manager(command, "yarn"),

@@ -842,10 +842,10 @@ jobs:
           # It fails a truncated collection or an empty shard.
           uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
             -q --tb=short --durations=15 -n 4 --dist worksteal --max-worker-restart 0 \
-            -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
+            -p tests.native_gate_shard -p tests.native_gate_failure_reporter \
+            -p tests.native_gate_outcomes "${gates[@]}"
           # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
-          echo "shard $SHARD_INDEX ran $(wc -l < gate-shard.txt) gate cases"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
@@ -1733,12 +1733,17 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND: current
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_codex_hook_repair_request.py::test_installed_review_rechecks_the_signed_plan_with_both_runtimes --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_fresh_sqlite.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
         if: matrix.runtime == 'previous'
         env:
@@ -1747,12 +1752,16 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND: previous
         run: |
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_hook_grant_plan.py tests/test_installed_hook_manifest_launch.py tests/test_installed_hook_queue_reply.py::test_launch_wait_reads_resident_resolution tests/test_installed_hook_queue_reply.py::test_installed_silent_wait_tracks_only_the_linked_review --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_fresh_sqlite.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
       - name: Prove installed consumer history on the current runtime
         if: matrix.runtime == 'current'
         env:
@@ -1787,9 +1796,11 @@ jobs:
           HOL_GUARD_SURFACE_RUNTIME_KIND: current
         run: |
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY" "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
       - name: Prove installed prior stable surface read retirement
         if: matrix.runtime == 'previous'
         env:
@@ -1798,9 +1809,33 @@ jobs:
           HOL_GUARD_SURFACE_RUNTIME_KIND: previous
         run: |
           export HOL_GUARD_SURFACE_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short
           export HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY" "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
-          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
+
+      - name: Prove installed current settings policy view
+        if: matrix.runtime == 'current'
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+        run: |
+          set -euo pipefail
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+
+      - name: Prove installed prior stable settings policy view
+        if: matrix.runtime == 'previous'
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_NATIVE: force
+        run: |
+          set -euo pipefail
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" \
+            "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
 
       - name: Prove installed current local CLI history replay
         if: matrix.runtime == 'current'
@@ -2168,7 +2203,7 @@ jobs:
         startsWith(github.event.pull_request.head.ref, 'release-please--') &&
         github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -2321,6 +2356,22 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
             --output "$RUNNER_TEMP/scripted" --work-root "$RUNNER_TEMP/scripted-work" \
             --shard "$SHARD" --jobs 4
+      - name: Scripted Gauntlet on the shipped default
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard-index }}/12
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$GITHUB_WORKSPACE" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
+            --shipped-default --no-sandbox-floor \
+            --output "$RUNNER_TEMP/shipped" --work-root "$RUNNER_TEMP/shipped-work" \
+            --shard "$SHARD" --jobs 4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: shipped-gauntlet-linux-${{ matrix.shard-index }}
+          path: ${{ runner.temp }}/shipped/summary.json
+          if-no-files-found: warn
       # The summary names cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -2368,19 +2419,12 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform linux \
             --report "$RUNNER_TEMP/box-overhead.json" --markdown "$GITHUB_STEP_SUMMARY" \
             "$RUNNER_TEMP"/shards/scripted-gauntlet-linux-*/summary.json
-      - name: Report Windows as having no box to time
-        run: |
-          set -euo pipefail
-          PYTHONPATH="$GITHUB_WORKSPACE" python3 -m ci.gauntlet.box_overhead --platform windows \
-            --report "$RUNNER_TEMP/box-overhead-windows.json" --markdown "$RUNNER_TEMP/box-overhead-windows.md"
-          cat "$RUNNER_TEMP/box-overhead-windows.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: box-overhead-linux
           path: |
             ${{ runner.temp }}/box-overhead.json
-            ${{ runner.temp }}/box-overhead-windows.json
           if-no-files-found: warn
 
   cisco-full:
@@ -2672,7 +2716,10 @@ jobs:
           $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
           $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
           $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $priorPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $priorRuntime = & $priorPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)'
           $env:HOL_GUARD_MCP_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_MCP_PREVIOUS_BINARY = $priorRuntime
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
           & $python -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions tests/test_installed_mcp_retirement.py::test_windows_installed_mcp_session_watchdog_retires_child --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -2686,9 +2733,15 @@ jobs:
           } finally {
             $env:HOL_GUARD_NATIVE = $savedNativeMode
           }
-          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
           & $python -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
@@ -2698,6 +2751,11 @@ jobs:
           # Fresh pytest processes pin the runtime per consumer-history proof.
           $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HOL_GUARD_NATIVE = "force"
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable MCP relays
         if: matrix.discovery-shard == 'mcp-retirement-prior'
@@ -2730,9 +2788,15 @@ jobs:
           } finally {
             $env:HOL_GUARD_NATIVE = $savedNativeMode
           }
-          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          & $python -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py tests/test_contained_plan_binding.py tests/test_native_review_reuse_fail_closed.py::test_read_only_review_renders_without_consuming_a_grant --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
           & $python -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
@@ -2742,6 +2806,11 @@ jobs:
           # Fresh pytest processes pin the runtime per consumer-history proof.
           $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:HOL_GUARD_NATIVE = "force"
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current surface read retirement
         if: matrix.discovery-shard == 'state-retirement-current'
@@ -2760,9 +2829,11 @@ jobs:
           $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
           $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
           $env:HOL_GUARD_SURFACE_INSTALLED_WHEEL = $wheels[0].FullName
+          & { $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime; $env:HOL_GUARD_NATIVE_BINARY = $runtime; & $python -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short }
           $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime
+          & { $env:HOL_GUARD_NATIVE_BINARY = $runtime; & $python -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short }
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
-          & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          & $python -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
 
       - name: Prove installed Windows prior stable surface read retirement
         if: matrix.discovery-shard == 'state-retirement-prior'
@@ -2781,9 +2852,11 @@ jobs:
           $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
           $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
           $env:HOL_GUARD_SURFACE_INSTALLED_WHEEL = $wheels[0].FullName
+          & { $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime; $env:HOL_GUARD_NATIVE_BINARY = $runtime; & $python -m pytest -q tests/test_installed_scanner_static_verification.py --tb=short }
           $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime
+          & { $env:HOL_GUARD_NATIVE_BINARY = $runtime; & $python -m pytest -q tests/test_installed_scanner_packaged_binary.py --tb=short }
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
-          & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+          & $python -m pytest -q tests/test_installed_surface_read_retirement.py tests/test_installed_aibom_attribution.py --tb=short
 
       - name: Prove installed Windows current local CLI history replay
         if: matrix.discovery-shard == 'state-retirement-current'

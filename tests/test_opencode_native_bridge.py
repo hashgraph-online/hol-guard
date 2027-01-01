@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.bounded_cli_hook_bridge import NATIVE_BOUNDED_HOOK_FEATURE
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.native_daemon_manage import write_guard_daemon_state
+from tests.bounded_cli_hook_test_support import NATIVE_BOUNDED_HOOK_FEATURE
 from tests.codex_daemon_hook_bridge_fixtures import _DaemonHandler
 from tests.native_runtime_stamp import stamp_native_runtime
 from tests.opencode_test_support import pretool_plugin_test_module

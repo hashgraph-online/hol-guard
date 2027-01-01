@@ -73,6 +73,8 @@ import type {
   SupplyChainRepairResult,
   SupplyChainSnapshot,
   GuardSettingsPayload,
+  GuardPulseConfirmation,
+  GuardPulseSettingsPayload,
   GuardSettingsExport,
   GuardHarnessPosturePatch,
   GuardSettings,
@@ -1345,7 +1347,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|secrets(?:\/remove)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -2632,7 +2634,20 @@ export async function fetchSettings(init?: Pick<RequestInit, "signal">): Promise
   return readJson<GuardSettingsPayload>("/v1/settings", init);
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string };
+export async function cancelAgentNetworkContextSend(digest: string) {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error();
+  const response = await fetchWithGuardAuth(`/v1/agent-network/hooks/effect/${digest}/cancel`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+  });
+  const result = response.ok && await response.json();
+  if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
+}
+
+export type InboxConfirmation = Pick<AgentNetworkInvite, "network_id" | "owner_fingerprint_sha256" | "expires_at">;
+export type AgentNetworkContextRecipient = {
+  key_id: string; uaid: string; owner_questions?: boolean; local_label?: string;
+  confirmation?: InboxConfirmation;
+};
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2658,6 +2673,7 @@ export type AgentNetworkLocalStatus = {
     device_enrollment_ref?: string;
     local_app_setup?: boolean;
     can_start_codex?: boolean;
+    can_start_omp?: boolean;
     display_name: string;
     can_invite: boolean;
     membership_removed?: boolean;
@@ -2723,7 +2739,7 @@ export type AgentNetworkPreparedInvite = {
   relayQueued: boolean;
 };
 
-export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string };
+export type AgentNetworkJoinRequest = { key_package: string; relay_uaid?: string; device_key_id?: string };
 
 export async function connectAgentNetworkRelay(pairingCode: string): Promise<{ relay_uaid: string | null }> {
   return readJson("/v1/agent-network/connect-relay", {
@@ -2746,6 +2762,8 @@ export async function prepareAgentNetworkInvite(
   keyPackage: string,
   confirmedRelayUaid?: string,
   mode: "approve" | "lookup" = "approve",
+  ownerQuestions = false,
+  localLabel?: string,
 ): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
     mls_epoch?: number;
@@ -2765,6 +2783,8 @@ export async function prepareAgentNetworkInvite(
       [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
+      owner_questions: ownerQuestions || undefined,
+      local_label: localLabel,
     }),
   });
   if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
@@ -2891,7 +2911,7 @@ export type NetworkSenderSelection = { scope: string; profile_id: string; name: 
 
 export function prepareAgentNetworkContext(input: {
   sender?: NetworkSenderSelection;
-  disclosure?: "work-request-v1";
+  disclosure?: "work-request-v1" | "question-v1" | "owner-question-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;
@@ -2952,7 +2972,7 @@ export class AgentNetworkContextApprovalStaleError extends Error {
 
 export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | { unavailableVersion: string } | {
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
@@ -2963,6 +2983,12 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
   if (response.status === 429) return "rate_limited";
+  if (response.status === 503) {
+    const detail = await response.json().catch(() => null);
+    if (detail?.error === "alpha_capability_unavailable" && typeof detail.version === "string" &&
+        /^\d{1,8}\.\d{1,8}\.\d{1,8}a\d{1,8}$/.test(detail.version)) return { unavailableVersion: detail.version };
+    throw new Error("Guard is waiting for relay confirmation.");
+  }
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }
@@ -5517,7 +5543,7 @@ export async function pollApprovalGatePulse(requestId: string): Promise<{ status
 export async function confirmApprovalGatePulseEnrollment(payload: {
   request_id: string;
   cooldown_seconds: 0 | 900 | 3600;
-}): Promise<GuardSettingsPayload & { pulse_recovery_code: string }> {
+}): Promise<GuardPulseConfirmation> {
   return readJson("/v1/approval-gate/pulse/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5529,7 +5555,7 @@ export async function confirmApprovalGatePulseEnrollment(payload: {
  * Return to the approval password. The Pulse layer asks the YID app first;
  * aborting `signal` stops waiting for it.
  */
-export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardSettingsPayload> {
+export async function disableApprovalGatePulse(signal?: AbortSignal): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/disable", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -5559,7 +5585,7 @@ export async function setApprovalGatePulseShowCommand(
 export async function recoverApprovalGatePulse(payload: {
   approval_password: string;
   pulse_recovery_code: string;
-}): Promise<GuardSettingsPayload> {
+}): Promise<GuardPulseSettingsPayload> {
   return readJson("/v1/approval-gate/pulse/recover", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

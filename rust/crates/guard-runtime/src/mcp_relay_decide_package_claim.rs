@@ -25,7 +25,7 @@
 
 use guard_command::package_intent_common::GuardArtifact;
 use guard_contracts::{McpPackagePostclaimFactsV1, McpToolContextV1};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::package_lane::{self, QueueBinding};
 use super::package_leg::Packaged;
@@ -33,7 +33,10 @@ use super::package_policy::PackagePolicy;
 use super::package_postclaim::{Postclaimed, PACKAGE_POSTCLAIM_FAILED};
 use super::package_route::{self, Decided, ToolLeg};
 use super::{Resolved, IDENTITY_FAILED};
-use crate::approval_proof_op::{postclaim_review_authorized, Disposition};
+use crate::approval_proof_op::{
+    blood_reuse_action, blood_reuse_fact, lookup_preserves_claim, postclaim_review_authorized,
+    raise_blood_floor, BloodReuseFact, Disposition,
+};
 use crate::mcp_tool_policy_decision::Decision;
 
 /// The saved approvals a package call's forward spends, and the boundary the
@@ -142,8 +145,24 @@ pub(super) fn package_facts(
     policy: &PackagePolicy,
     fresh_tool: &Decision,
 ) -> Result<McpPackagePostclaimFactsV1, &'static str> {
+    let mut facts = package_route::package_facts(policy)?;
+    if guard_command::supply_chain_package_eval::blood_update_requires_fresh_approval(
+        &Value::Object(policy.evaluation.clone()),
+    ) {
+        let mut floor = blood_reuse_action(&json!(facts.policy_action))
+            .unwrap_or(guard_command::effect_decision::GuardAction::Block);
+        if let Some(reasons) = policy.evaluation.get("reasons").and_then(Value::as_array) {
+            for reuse in reasons
+                .iter()
+                .filter_map(|reason| reason.get("approval_reuse"))
+            {
+                raise_blood_floor(&mut floor, reuse);
+            }
+        }
+        facts.policy_action = floor.as_str().to_owned();
+    }
     Ok(McpPackagePostclaimFactsV1 {
-        facts: package_route::package_facts(policy)?,
+        facts,
         artifact_id: artifact.artifact_id.clone(),
         expected_artifact_id: claimed.package_artifact_id.clone(),
         digest: policy.artifact_hash.clone(),
@@ -158,6 +177,58 @@ pub(super) fn package_facts(
             claimed.package.as_ref(),
             pending(policy),
         ),
+    })
+}
+
+/// A claim never survives fresh explicit integrity, identity, or claim rejection.
+fn fresh_package_lookup_preserves_claim(evaluation: &Map<String, Value>) -> bool {
+    let Some(reasons) = evaluation.get("reasons").and_then(Value::as_array) else {
+        return false;
+    };
+    reasons.iter().all(|reason| {
+        let Some(reason) = reason.as_object() else {
+            return false;
+        };
+        let Some(reuse) = reason.get("approval_reuse") else {
+            return true;
+        };
+        matches!(
+            blood_reuse_fact(reuse),
+            BloodReuseFact::NoSavedDecision | BloodReuseFact::RetainedReapproval
+        ) && lookup_preserves_claim(reuse.get("reason_code").and_then(Value::as_str))
+    })
+}
+
+/// The only fresh reapproval the generic batch claim can prove for Blood.
+pub(super) fn consumed_blood_update(
+    claimed: &PackageClaimed,
+    artifact: &GuardArtifact,
+    policy: &PackagePolicy,
+) -> bool {
+    if !guard_command::supply_chain_package_eval::blood_update_intent(artifact)
+        || !guard_command::supply_chain_package_eval::blood_update_requires_fresh_approval(
+            &Value::Object(policy.evaluation.clone()),
+        )
+        || claimed.package_disposition != Some(Disposition::Consumed)
+        || claimed.package_artifact_id != artifact.artifact_id
+        || claimed.package_digest != policy.artifact_hash
+        || crate::context_digest::parse_context_token(&json!(policy.artifact_hash)).is_none()
+        || !fresh_package_lookup_preserves_claim(&policy.evaluation)
+    {
+        return false;
+    }
+    claimed.package.as_ref().is_some_and(|row| {
+        row.get("action").and_then(Value::as_str) == Some("allow")
+            && row.get("source").and_then(Value::as_str) == Some("approval-gate")
+            && row.get("scope").and_then(Value::as_str) == Some("artifact")
+            && row
+                .get("expires_at")
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty())
+            && row.get("artifact_id").and_then(Value::as_str) == Some(artifact.artifact_id.as_str())
+            && row.get("artifact_hash").and_then(Value::as_str)
+                == Some(policy.artifact_hash.as_str())
+            && crate::approval_proof_op::claim_disposition(row) == Some(Disposition::Consumed)
     })
 }
 
@@ -218,4 +289,4 @@ pub(super) fn settled(
 
 #[cfg(test)]
 #[path = "mcp_relay_decide_package_claim_tests.rs"]
-mod tests;
+pub(super) mod tests;

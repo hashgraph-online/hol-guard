@@ -1,4 +1,4 @@
-//! Standalone scanner release projections and public release evidence.
+//! Standalone scanner projections and public release evidence.
 use super::plugin_release_evidence;
 use crate::{read_stdin_bounded, write_json};
 
@@ -21,6 +21,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     }
     let project: fn(&[u8]) -> Result<serde_json::Value, String> = match args {
         [command, flag]
+            if command == crate::scanner_static_verification::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_static_verification::project
+        }
+        [command, flag]
             if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_release_scans::project
@@ -36,6 +41,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             crate::scanner_release_binding::project
         }
         [command, flag]
+            if command == crate::scanner_release_declarations::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_release_declarations::project
+        }
+        [command, flag]
             if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_runtime_comparison::project
@@ -49,6 +59,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_score_dimensions::project
+        }
+        [command, flag]
+            if command == crate::scanner_packaged_binary_op::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_packaged_binary_op::project
         }
         _ => return None,
     };

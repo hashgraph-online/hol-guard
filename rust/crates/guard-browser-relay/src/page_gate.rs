@@ -21,16 +21,52 @@ use crate::command::{
     params_digest, CommandFacts, RelayDecider, RelayDecision, MAX_DESTINATION_BYTES, NEW_TAB,
 };
 use crate::downloads::Downloads;
+use crate::fills::Fills;
 use crate::frame::Sender;
 use crate::message::Message;
-use crate::pump::{Reader, Stop, Writer};
 use crate::targets::origin;
+use crate::wire::{Reader, Stop, Writer};
 
 /// The only address a new tab may open on: the browser requests any other before the gate is
 /// attached to the tab.
 const BLANK_PAGE: &str = "about:blank";
 /// The answer to a driver that opens a tab on an address.
 const OPEN_BLANK: &str = "open a blank tab first, then go to the address";
+
+/// More than a browser keeps for one site.
+const MAX_COOKIES: usize = 200;
+
+/// What a page sends in the body of a request.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum FormBody {
+    #[default]
+    Nothing,
+    Text(String),
+    /// The browser says there is a body and does not show it.
+    Unread,
+}
+
+impl FormBody {
+    pub(crate) fn of(params: &Value) -> Self {
+        let has = params.pointer("/request/hasPostData") == Some(&Value::Bool(true));
+        match params.pointer("/request/postData").and_then(Value::as_str) {
+            Some(text) => Self::Text(text.to_owned()),
+            None if has => Self::Unread,
+            None => Self::Nothing,
+        }
+    }
+}
+
+/// Never shows the text: it may hold what the person typed.
+impl std::fmt::Debug for FormBody {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Nothing => "Nothing",
+            Self::Text(_) => "Text",
+            Self::Unread => "Unread",
+        })
+    }
+}
 
 /// One top-level page load the browser paused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,9 +80,24 @@ pub struct PageLoad {
     pub source: Option<String>,
     /// A server answered the load before this one with a redirect to here.
     pub redirected: bool,
+    /// The browser's own name for the set of tabs that share their cookies with this one.
+    pub context: String,
+    /// What the page sends along with the address.
+    pub body: FormBody,
 }
 
 impl PageLoad {
+    /// Whether the address or the form takes a secret Guard typed to a site it was not typed on.
+    /// A body nobody can read counts when there is such a secret.
+    pub fn takes_a_secret(&self, fills: &Fills, own_site: impl Fn(&str) -> bool) -> bool {
+        let body = match &self.body {
+            FormBody::Nothing => false,
+            FormBody::Text(sent) => fills.carried(sent, &own_site).is_some(),
+            FormBody::Unread => fills.typed_for_another(&own_site),
+        };
+        body || fills.carried(&self.url, &own_site).is_some()
+    }
+
     /// The load as the navigation command that asks for the same thing.
     pub fn facts(&self) -> CommandFacts {
         let mut params = Map::new();
@@ -84,6 +135,12 @@ impl RelayDecider for Gated {
     }
 }
 
+/// The target an attached session shows, and the tabs it shares its cookies with.
+struct Tab {
+    target: String,
+    context: String,
+}
+
 /// A tab whose pause was asked for and not confirmed yet.
 struct Opening {
     session: String,
@@ -96,7 +153,7 @@ pub(crate) struct PageGate {
     reader: Reader,
     writer: Writer,
     /// The target each attached session shows. Its main frame has the same id.
-    pages: HashMap<String, String>,
+    pages: HashMap<String, Tab>,
     opening: HashMap<u64, Opening>,
     next_id: u64,
     /// The gate is still covering the tabs that were open when it connected.
@@ -181,8 +238,12 @@ impl PageGate {
         self
     }
 
-    /// Decides page loads until the connection ends or the browser breaks the protocol.
+    /// Decides page loads until the connection ends or the browser breaks the protocol. A page may
+    /// stay quiet for as long as it likes.
     pub(crate) fn run(mut self, decider: &mut dyn RelayDecider) {
+        if self.reader.wait_without_limit().is_err() {
+            return self.writer.shutdown();
+        }
         while let Ok(message) = self.next_message() {
             if self.handle(&message, decider).is_err() {
                 // The driver loses its browser with the gate, so say which step ended it.
@@ -236,7 +297,12 @@ impl PageGate {
                     return Err(Stop::Closed);
                 };
                 let halted = params.get("waitingForDebugger") == Some(&Value::Bool(true));
-                self.opened(session, target, halted)
+                let context = text("/targetInfo/browserContextId").unwrap_or_default();
+                let tab = Tab {
+                    target: target.to_owned(),
+                    context: context.to_owned(),
+                };
+                self.opened(session, tab, halted)
             }
             Some("Target.detachedFromTarget") => {
                 if let Some(session) = text("/sessionId") {
@@ -258,11 +324,11 @@ impl PageGate {
         }
     }
 
-    fn opened(&mut self, session: &str, target: &str, halted: bool) -> Result<(), Stop> {
+    fn opened(&mut self, session: &str, tab: Tab, halted: bool) -> Result<(), Stop> {
         if self.pages.len() >= TRACKED_TARGETS {
             return Err(Stop::Closed);
         }
-        self.pages.insert(session.to_owned(), target.to_owned());
+        self.pages.insert(session.to_owned(), tab);
         let params = json!({
             "patterns": [{"resourceType": "Document", "requestStage": "Request"}],
         });
@@ -305,20 +371,32 @@ impl PageGate {
         let Some(request) = text("/requestId") else {
             return Err(Stop::Closed);
         };
-        let target = session.and_then(|session| self.pages.get(session));
-        let go = match (target, text("/frameId"), text("/request/url")) {
-            (Some(target), Some(frame), Some(_)) if frame != target => true,
-            (Some(_), Some(_), Some(url)) => {
+        let tab = session.and_then(|session| self.pages.get(session));
+        let mut sign_in = Vec::new();
+        let go = match (tab, text("/frameId"), text("/request/url")) {
+            (Some(tab), Some(frame), Some(_)) if frame != tab.target => true,
+            (Some(tab), Some(_), Some(url)) => {
                 let load = PageLoad {
                     url: url.to_owned(),
                     method: text("/request/method").unwrap_or_default().to_owned(),
                     source: source_site(params.pointer("/request/headers")),
                     redirected: text("/redirectedRequestId").is_some(),
+                    context: tab.context.clone(),
+                    body: FormBody::of(params),
                 };
-                decider.page_load(&load) == RelayDecision::Forward
+                let go = decider.page_load(&load) == RelayDecision::Forward;
+                if go {
+                    sign_in = decider.sign_in_for(&load);
+                }
+                go
             }
             _ => false,
         };
+        // Chrome runs a page's commands in order, so the held load leaves with the cookies. One
+        // command for each, so that one cookie Chrome refuses does not lose the others.
+        for cookie in sign_in.into_iter().take(MAX_COOKIES) {
+            self.send("Network.setCookie", cookie, session)?;
+        }
         let (method, params) = if go {
             ("Fetch.continueRequest", json!({"requestId": request}))
         } else {
