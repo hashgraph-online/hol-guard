@@ -72,6 +72,21 @@ export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
 type FollowUp = (app: string, text: string) => Promise<"unsaved" | undefined>;
 
+function conversationStatus(thread: Thread, inbox?: string) {
+  if (!thread.next) {
+    if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
+    return "Everyone replied";
+  }
+  const next = name(thread.next);
+  if (thread.ended) {
+    if (thread.brief_unavailable) return next + " couldn’t open the project note. Share it again or ask without it.";
+    return "Conversation ended before " + next + " replied.";
+  }
+  if (inbox) return <>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></>;
+  if (thread.requested) return next + " received the task.";
+  return "Waiting for " + next;
+}
+
 export function Transcript({
   thread,
   network,
@@ -109,15 +124,7 @@ export function Transcript({
   return (
     <div className="space-y-3 [overflow-wrap:anywhere]">
       {complete && replies.at(-1)}
-      <p role="status" className="text-sm">
-        {!thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied")}
-        {thread.next && thread.ended && (thread.brief_unavailable
-          ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it."
-          : "Conversation ended before " + name(thread.next) + " replied.")}
-        {thread.next && !thread.ended && (inbox
-          ? <>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></>
-          : thread.requested ? name(thread.next) + " received the task." : "Waiting for " + name(thread.next))}
-      </p>
+      <p role="status" className="text-sm">{conversationStatus(thread, inbox)}</p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
           {inbox && thread.inbox_until ?

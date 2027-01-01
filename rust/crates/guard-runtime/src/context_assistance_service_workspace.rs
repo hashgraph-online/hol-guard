@@ -160,14 +160,14 @@ impl Service {
             _ => None,
         };
         #[cfg(feature = "agent_network_mls")]
-        let network_policy = match &request {
-            WorkspaceRequest::ApproveNetworkContextSend { .. } => {
-                Some(store.context_delivery_generation().map_err(str::to_owned)?)
-            }
-            WorkspaceRequest::PrepareNetworkWork { .. } => {
-                Some(store.network_dispatch_generation().map_err(str::to_owned)?)
-            }
-            _ => None,
+        let network_policy = if matches!(
+            &request,
+            WorkspaceRequest::ApproveNetworkContextSend { .. }
+                | WorkspaceRequest::PrepareNetworkWork { .. }
+        ) {
+            Some(store.network_dispatch_generation().map_err(str::to_owned)?)
+        } else {
+            None
         };
         #[cfg(feature = "agent_network_mls")]
         let request = {
@@ -177,7 +177,7 @@ impl Service {
                 ..
             } = &mut request
             {
-                plan.generation = Some(store.context_delivery_generation().map_err(str::to_owned)?);
+                plan.generation = Some(store.network_dispatch_generation().map_err(str::to_owned)?);
             }
             request
         };

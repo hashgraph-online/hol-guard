@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BPn4tNdZ.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-BDhBPmbP.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-56V0_j5F.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-AIBDZRQl.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-BsuuC8Ak.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-56V0_j5F.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, _ as __vitePreload, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-BDhBPmbP.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-BsuuC8Ak.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-56V0_j5F.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
@@ -216,6 +216,23 @@ const replyNote = (app, text) => `Cluster reply from ${app}
 ${text}`;
 const fitsSharedNote = (app, text) => new TextEncoder().encode(`Shared by ${app}
 ${text}`).length <= 4096;
+function conversationStatus(thread, inbox) {
+  if (!thread.next) {
+    if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
+    return "Everyone replied";
+  }
+  const next = name(thread.next);
+  if (thread.ended) {
+    if (thread.brief_unavailable) return next + " couldn’t open the project note. Share it again or ask without it.";
+    return "Conversation ended before " + next + " replied.";
+  }
+  if (inbox) return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    thread.relayed ? "Waiting for " : "Sending to ",
+    /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: inbox })
+  ] });
+  if (thread.requested) return next + " received the task.";
+  return "Waiting for " + next;
+}
 function Transcript({
   thread,
   network,
@@ -242,14 +259,7 @@ function Transcript({
   });
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 [overflow-wrap:anywhere]", children: [
     complete && replies.at(-1),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm", children: [
-      !thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied"),
-      thread.next && thread.ended && (thread.brief_unavailable ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it." : "Conversation ended before " + name(thread.next) + " replied."),
-      thread.next && !thread.ended && (inbox ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        thread.relayed ? "Waiting for " : "Sending to ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: inbox })
-      ] }) : thread.requested ? name(thread.next) + " received the task." : "Waiting for " + name(thread.next))
-    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm", children: conversationStatus(thread, inbox) }),
     thread.next && !thread.ended && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
       inbox && thread.inbox_until ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -395,7 +405,7 @@ function SaveReply({
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BPn4tNdZ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-AIBDZRQl.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -611,7 +621,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BPn4tNdZ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-AIBDZRQl.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

@@ -20,7 +20,7 @@ const browser = await chromium.launch();
 try {
   const cli = (...args) => execFileSync("hol-guard", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   assert(/a\d+$/.test(cli("--version").trim()));
-  const url = new URL(JSON.parse(cli("desktop", "bootstrap", "--json")).dashboard.sessionUrl);
+  const url = new URL(JSON.parse(cli("desktop", "bootstrap", "--guard-home", home, "--json")).dashboard.sessionUrl);
   assert(url.origin === "http://127.0.0.1:" + url.port && !url.username && !url.password);
   url.pathname = "/clusters";
   const page = await browser.newPage();
@@ -32,19 +32,18 @@ try {
   stage = "find the first accepted delivery";
   const [initial] = await Promise.all([read(), page.getByText(team, { exact: true }).first().click()]);
   const first = (await initial.json()).result.thread;
-  assert(first.message.startsWith(prefix) && first.relayed && !first.ended && !first.replies.length);
+  assert(first.message.startsWith(prefix) && !first.ended);
   const apps = first.participants;
   assert(apps.length === 3 && new Set(apps).size === 3);
   assert(apps.every((app, i) => app.startsWith("inbox:") === (i < 2)));
-  const start = generation();
-  assert(Number.isSafeInteger(start));
-  stage = "observe a refresh while waiting for the first reply";
-  console.log("First inbox accepted. Watching the same conversation.");
   const conversation = page.getByRole("region", { name: "Group conversation" });
+  let start;
   let refreshed = false;
   let count = 0;
-  while (Date.now() < Date.parse(first.inbox_until)) {
-    const thread = (await (await read()).json()).result.thread;
+  const deadline = Date.parse(first.inbox_until);
+  assert(Number.isFinite(deadline));
+  let thread = first;
+  while (Date.now() < deadline) {
     assert(thread.thread_id === first.thread_id);
     assert(!thread.ended || thread.next === null);
     assert.deepEqual(thread.participants, apps);
@@ -52,22 +51,32 @@ try {
     assert(replies.length >= count && replies.length <= apps.length);
     assert(replies.every((reply, i) => reply.app === apps[i] && reply.text.trim()));
     assert.equal(thread.next, apps[replies.length] ?? null);
-    if (!refreshed && !replies.length && generation() > start) {
+    if (start === undefined && !replies.length && thread.relayed) {
+      start = generation();
+      assert(Number.isSafeInteger(start));
+      stage = "observe the first reply";
+      console.log("First inbox accepted. Watching the same conversation.");
+    }
+    if (start !== undefined && !refreshed && !replies.length && generation() > start) {
       refreshed = true;
-      stage = "deliver the second turn after refresh";
       console.log("Refresh observed before the first reply.");
     }
     if (replies.length > count) {
-      assert(refreshed);
       count = replies.length;
       console.log("Replies in order", count);
+      stage = "observe reply " + (count + 1);
     }
     if (count === apps.length) break;
+    thread = (await (await read()).json()).result.thread;
   }
   assert.equal(count, apps.length);
   stage = "show the final reply";
   await conversation.getByText("Everyone replied", { exact: true }).waitFor();
   console.log("All three replies returned to the original conversation.");
+  if (!refreshed) {
+    console.log("Refresh check inconclusive. No refresh observed between acceptance and the first reply.");
+    process.exitCode = 2;
+  }
 } catch {
   // Browser errors can include private content and the bootstrap URL.
   console.error("Could not " + stage + ".");

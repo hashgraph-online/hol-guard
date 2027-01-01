@@ -200,7 +200,7 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                     if binding.content_class == "encrypted_context" && review.decision == "allow" {
                         let dispatch = crate::agent_network_local::dispatch_context(
                             home,
-                            || store.context_delivery_generation(),
+                            || store.context_delivery_generation(binding.policy_generation),
                             binding,
                         );
                         let mut response = serde_json::json!({

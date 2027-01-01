@@ -44,8 +44,16 @@ impl PolicySnapshotStore {
     }
 
     #[cfg(feature = "agent_network_mls")]
-    pub(crate) fn context_delivery_generation(&self) -> Result<u64, &'static str> {
-        self.network_generations().map(|(_, delivery)| delivery)
+    pub(crate) fn context_delivery_generation(&self, approved: u64) -> Result<u64, &'static str> {
+        // New approvals always record the actual generation, including after a
+        // refresh. Only honor an older one if we observed every equivalent
+        // publication since approval. Otherwise dispatch compares against the
+        // live generation and records a stale approval through its usual path.
+        let (current, first) = self.network_generations()?;
+        if (first..current).contains(&approved) {
+            return Ok(approved);
+        }
+        Ok(current)
     }
 
     #[cfg(feature = "agent_network_mls")]
