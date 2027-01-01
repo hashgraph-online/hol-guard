@@ -483,7 +483,11 @@ fn work_tree_settles(probe: &Probe, route: &std::path::Path) -> bool {
     })
 }
 
-fn include_reaches_tree(value: &str, home: &std::path::Path, toplevel: &std::path::Path) -> bool {
+pub(super) fn include_reaches_tree(
+    value: &str,
+    home: &std::path::Path,
+    toplevel: &std::path::Path,
+) -> bool {
     let path = match value.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None if std::path::Path::new(value).is_absolute() => std::path::PathBuf::from(value),
