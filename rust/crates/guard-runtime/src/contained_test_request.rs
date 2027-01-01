@@ -194,22 +194,23 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
     }
 }
 
-fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
-    let input = Input::deserialize(input).ok()?;
-    if input.sha256.len() != 64
-        || !input
-            .sha256
+pub(crate) fn valid_request_path(path: &Path, digest: &str) -> bool {
+    digest.len() == 64
+        && digest
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        || !input.path.is_absolute()
-        || input.path.file_name() != Some(OsStr::new(FILE_NAME))
-        || !input
-            .path
-            .parent()?
-            .file_name()?
-            .to_str()?
-            .starts_with(DIRECTORY_PREFIX)
-    {
+        && path.is_absolute()
+        && path.file_name() == Some(OsStr::new(FILE_NAME))
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(OsStr::to_str)
+            .is_some_and(|name| name.starts_with(DIRECTORY_PREFIX))
+}
+
+fn read(input: &Value, launch_directory: Option<&Path>) -> Option<Map<String, Value>> {
+    let input = Input::deserialize(input).ok()?;
+    if !valid_request_path(&input.path, &input.sha256) {
         return None;
     }
     if let Some(cwd) = launch_directory {

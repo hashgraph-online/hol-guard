@@ -91,7 +91,18 @@ pub(super) fn run_with(
 ) -> i32 {
     stage_clock::reset();
     box_facts::reset();
-    let signals = super::process::Signals::install();
+    let mut signals = super::process::Signals::install();
+    // Only the CLI attaches a publisher channel and a per-command timeout.
+    let (args, cli) = match args {
+        [flag, seconds, rest @ ..] if flag == "--cli-timeout-seconds" => {
+            let Some(limit) = seconds.parse::<u64>().ok().filter(|seconds| *seconds > 0) else {
+                return print(&Failure::unauthorized(), None);
+            };
+            signals.run_seconds = signals.run_seconds.min(limit);
+            (rest, true)
+        }
+        _ => (args, false),
+    };
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
     };
@@ -108,7 +119,7 @@ pub(super) fn run_with(
         ..Seen::default()
     };
     let started = Instant::now();
-    let failure = match super::sink(&arguments, &signals, &mut seen) {
+    let failure = match super::sink(&arguments, cli, &signals, &mut seen) {
         Ok(code) => {
             finished(&arguments, &seen, code, started, signals.tagged());
             return code;

@@ -83,6 +83,8 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     crate::hook_worker_route::DISPATCH_FEATURE,
     crate::hook_launch_session::FEATURE,
     crate::codex_hook_authority_record::review_session::FEATURE,
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    "contained-cli-sink-v1",
     crate::repair_control::FEATURE,
     crate::repair_driver::FEATURE,
     crate::repair_driver::RECEIPTS,

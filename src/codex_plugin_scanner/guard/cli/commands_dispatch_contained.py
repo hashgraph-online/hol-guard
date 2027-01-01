@@ -63,6 +63,83 @@ def _lane_wait_seconds(guard_home: Path) -> float:
     return float(plan["wait_ms"]) / 1000
 
 
+def forward_contained_command(
+    args: argparse.Namespace, context: HarnessContext, workspace: Path | None, store: GuardStore
+) -> int | None:
+    """Let a capable selected runtime claim and finish the call exactly once."""
+    import signal
+    import socket
+    import subprocess
+    import threading
+    from contextlib import suppress
+
+    from ..desktop_core_currency import superseded_desktop_core
+    from ..hook_review.hook_worker import HookWorker
+    from ..native_runtime import _verified_selection, native_runtime_status
+    from ..native_runtime_request_scope import _status_binary_unchanged
+
+    if workspace is None or sys.platform not in {"darwin", "linux"}:
+        return None
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + 10)
+    selected = _verified_selection(status, "contained-cli-sink-v1")
+    if selected is None or superseded_desktop_core() is not None:
+        return None
+    if threading.current_thread() is not threading.main_thread() or not _status_binary_unchanged(status):
+        return 126
+    command = [
+        str(selected[0].path),
+        "contained-workspace-sink",
+        "--cli-timeout-seconds",
+        str(args.timeout_seconds),
+        "--harness",
+        str(args.harness),
+        "--guard-home",
+        str(context.guard_home),
+        "--workspace",
+        str(workspace),
+        "--request-file",
+        str(args.request_file),
+        "--request-sha256",
+        str(args.request_sha256),
+        "--home",
+        str(context.home_dir),
+    ]
+    worker: HookWorker | None = None
+    child: subprocess.Popen[bytes] | None = None
+    handlers = {}
+
+    def forward(signum: int, _frame: object) -> None:
+        if child is not None:
+            with suppress(OSError):
+                child.send_signal(signum)
+
+    try:
+        host, peer = socket.socketpair()
+        with host, peer:
+            host.settimeout(35)
+            with subprocess.Popen(command, stdin=peer.fileno()) as child:
+                peer.close()
+                for sig in (signal.SIGINT, signal.SIGTERM):
+                    handlers[sig] = signal.signal(sig, forward)
+                try:
+                    request = host.recv(1)
+                    if request == b"P":
+                        worker = HookWorker(store=store, workspace=workspace, home_dir=context.home_dir)
+                    if request in (b"P", b"L") and superseded_desktop_core() is None:
+                        host.sendall(b"+")
+                finally:
+                    host.close()
+                code = child.wait()
+                return code if code >= 0 else 128 - code
+    except (OSError, ValueError, RuntimeError):
+        return 126
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+        if worker is not None:
+            worker.close()
+
+
 def _run_guard_execute_contained_test_command(
     args: argparse.Namespace,
     *,

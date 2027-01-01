@@ -391,6 +391,12 @@ def _dispatch_guard_command(
         return _invoke_guard_handler(
             run_inventory_list_command, args, store=store, context=context, output_stream=output_stream
         )
+    if args.guard_command == "execute-contained-test":
+        from .commands_dispatch_contained import forward_contained_command
+
+        result = forward_contained_command(args, context, workspace, store)
+        if result is not None:
+            return result
     handler = _resolve_guard_handler(_COMMON_HANDLERS, args.guard_command)
     if callable(handler):
         return _invoke_guard_handler(
