@@ -18,8 +18,9 @@ type DeliveryState = import("./guard-api").AgentNetworkDeliveryState;
 type Delivery = Pick<AgentNetworkPendingContextSend, "binding" | "recipient_uaid" | "message_id">;
 class DraftError extends Error {}
 
-export function NetworkContextComposer({ answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
+export function NetworkContextComposer({ ask, answer, request, draftRef, replyRef, fromApp, networkId, epoch, rekeyRequired, recipients, proposals = [], pendingSends = [], workspaces, setupProject, gate, onOutboxChange }: {
   answer?: string;
+  ask?: AgentNetworkContextRecipient;
   request?: string;
   fromApp?: { scope: ContextWorkspaceScope; suggestion: ApprovedSuggestion };
   setupProject?: (choose: (scope: ContextWorkspaceScope) => void) => ReactNode;
@@ -39,10 +40,10 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
   // The panel is remounted on Cluster, account or workspace changes. A late
   // reply from the old draft must never start another request.
   const composer = useRef<HTMLDivElement>(null);
-  const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>();
+  const [recipient, setRecipient] = useState<AgentNetworkContextRecipient>(ask);
   const [project, setProject] = useState<ContextWorkspaceScope>();
   const [text, setText] = useState(answer ?? request ?? "");
-  const [question, setQuestion] = useState<boolean | "owner">(!!request && !answer);
+  const [question, setQuestion] = useState<boolean | "owner">(!!ask || (!!request && !answer));
   const [work, setWork] = useState<typeof initialWork | null>(null);
   const [envelope, setEnvelope] = useState<Record<string, unknown> | null>(null);
   const [expiresAt, setExpiresAt] = useState("");
@@ -79,6 +80,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
   const transfer = useRef(answer ? "answer" : draftSource);
   const focusPending = useRef(!!transfer.current);
   useLayoutEffect(() => {
+    if (ask) document.getElementById(id + "-note")?.focus();
     if (!text) {
       transfer.current = null;
       focusPending.current = false;
@@ -86,7 +88,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
       title.current.focus();
       focusPending.current = false;
     }
-  }, [text, recipients.length]);
+  }, [ask, id, text, recipients.length]);
   const previousReceipt = useRef(receipt);
   useLayoutEffect(() => {
     // A pending send replaces its trigger. Keep the keyboard near the result
@@ -117,6 +119,13 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
       "Guard couldn’t verify the recipient. Check pending sends and choose the recipient again.");
   }, [recipient, recipients.length, chosen, binding, busy, question]);
   const workspace = workspaces.find((scope) => sameProject(scope, project));
+  // Use the initial choices once. A later access change must never redirect a draft.
+  const suggestProject = useRef(!!ask);
+  useLayoutEffect(() => {
+    if (!suggestProject.current || !workspaces.length) return;
+    suggestProject.current = false;
+    if (workspaces.length === 1 && !project && !binding && !pendingSends.length) setProject(workspaces[0]);
+  }, [workspaces, project, binding, pendingSends.length]);
   const currentProject = useRef(workspace);
   useLayoutEffect(() => {
     currentProject.current = workspace;
@@ -403,7 +412,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
         <p>Choose a project for sending. No files will be shared.</p>
         {setupProject?.(setProject)}
       </div> : <label className="grid min-w-0 gap-1 text-sm font-medium text-brand-dark" htmlFor={`${id}-project`}>
-        CIGAR project
+        Send from
         <select id={`${id}-project`} value={workspace?.scope_id ?? ""} onChange={(event) => {
           setProject(workspaces.find(scope => scope.scope_id === event.target.value));
           setError(null);
@@ -438,7 +447,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
       </div>
       <p id={`${id}-privacy`} className="text-sm text-slate-600 sm:col-span-2">
         {chosen ? <>Sending to <bdi className="break-all font-medium">{recipientName(chosen.key_id, chosen.uaid)}</bdi>. </> : "Guard sends to the selected recipient. "}
-        Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
+        {!work && "No project files are attached. "}Other members have the group keys and could read a copy. For privacy, use a Cluster with just the two of you.
       </p>
       {chosen?.local_label && <details className="break-all text-sm sm:col-span-2">
         <summary>Connection details</summary>Connection address · <bdi>{chosen.uaid}</bdi>
@@ -483,6 +492,7 @@ export function NetworkContextComposer({ answer, request, draftRef, replyRef, fr
         }}>{returnLabel}</ActionButton>}
     </div>
     <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Approve encrypted context"
+      preview={!work && question ? text : undefined}
       detail={`Send ${work ? "a " + work.mode + " request for up to " + work.budget + " seconds within " + work.minutes + " minutes" : describeSend(question, text)}${sender ? " as " + sender.name : ""} to ${chosen?.local_label ? chosen.local_label + " · " : ""}${chosen?.uaid ?? "the selected recipient"} from ${workspace?.workspace ?? "the selected project"}.`}
       confirmLabel="Approve and send" error={error} pending={busy} onCancel={() => { if (!busy) setReview(null); }}
       onConfirm={(proof) => { void send(proof); }} />

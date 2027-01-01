@@ -32,9 +32,10 @@ function pairingLabel(agent: AgentNetworkAgent) {
   return "Verification pending";
 }
 
-export function LinkedInboxes({ recipients, open }: {
+export function LinkedInboxes({ recipients, open, ask }: {
   recipients: AgentNetworkContextRecipient[];
   open: () => void;
+  ask?: (target: AgentNetworkContextRecipient) => void;
 }) {
   const label = recipientLabels(recipients);
   return <section aria-label="Cluster inboxes" className="space-y-1 text-brand-dark">
@@ -42,11 +43,14 @@ export function LinkedInboxes({ recipients, open }: {
       <h3 className="text-base font-semibold">Cluster inboxes</h3>
       <button type="button" className="min-h-11 text-sm font-medium text-blue-700 underline" onClick={open}>Open Context</button>
     </div>
-    <p className="text-sm text-slate-600">Includes pending invitations. Check Context for replies.</p>
+    <p className="text-sm text-slate-600">Check Context for replies. New agents need to finish joining first.</p>
     <ul className="divide-y divide-brand-dark/10 border-y border-brand-dark/10">
       {recipients.map(r => <li key={r.key_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <bdi className="font-medium [overflow-wrap:anywhere]">{label(r.key_id, r.uaid)}</bdi>
-        <span className="text-slate-600">{r.owner_questions ? "Questions and notes" : "Notes"}</span>
+        {ask && r.owner_questions && r.local_label
+          ? <button type="button" className="min-h-11 max-w-full rounded-lg bg-brand-blue px-4 font-medium text-white [overflow-wrap:anywhere] hover:bg-brand-dark"
+              onClick={() => ask(r)}>Ask <bdi>{label(r.key_id, r.uaid)}</bdi></button>
+          : <span className="text-slate-600">{r.owner_questions ? "Questions and notes" : "Notes"}</span>}
         {r.confirmation && <CloudConfirmation resume name={label(r.key_id, r.uaid)} invite={r.confirmation} />}
       </li>)}
     </ul>

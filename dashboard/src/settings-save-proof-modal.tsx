@@ -24,6 +24,7 @@ type SettingsSaveProofModalProps = {
   gate: GuardApprovalGatePublicConfig | null;
   title: string;
   detail: string;
+  preview?: string;
   confirmLabel: string;
   error: string | null;
   pending: boolean;
@@ -329,6 +330,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
             <p id="settings-save-proof-detail" className="whitespace-pre-wrap break-words text-sm text-brand-dark/70">{props.detail}</p>
           </div>
         </div>
+        {props.preview && <blockquote tabIndex={0} dir="auto" className="mt-4 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-brand-dark [overflow-wrap:anywhere]">{props.preview}</blockquote>}
 
         <div className="mt-5 space-y-3">
           {pulseRequired ? (
