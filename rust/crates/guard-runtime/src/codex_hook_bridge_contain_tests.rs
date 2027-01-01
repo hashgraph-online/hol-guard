@@ -12,7 +12,7 @@ use crate::pyjson::parse_mapping_lone_surrogates;
 
 const PYTHON: &str = "/usr/bin/python3";
 const BOOTSTRAP: &str = "import sys;sys.path.insert(0, '/opt/guard/site-packages');from codex_plugin_scanner.cli import main;raise SystemExit(main(sys.argv[1:]))";
-const WORKSPACE_DENY: &str = r#"{"policy_action":"sandbox-required","decision":"deny","reason_code":"native_workspace_containment_required","required_execution_profile":"workspace-contained-v1","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Run this inside the contained runner."}}"#;
+const WORKSPACE_DENY: &str = r#"{"policy_action":"sandbox-required","decision":"deny","reason_code":"native_workspace_containment_required","required_execution_profile":"workspace-contained-v1","command_binding_digest":"sha256:fixture","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Run this inside the contained runner."}}"#;
 
 fn parsed(text: &str) -> PyVal {
     parse_mapping_lone_surrogates(text).unwrap().value
@@ -260,6 +260,7 @@ fn runtime_sink(
 ) -> Option<String> {
     (answer["reason_code"] == "native_workspace_containment_required"
         && answer["required_execution_profile"] == "workspace-contained-v1"
+        && answer["command_binding_digest"] == "sha256:fixture"
         && original.contains_key("timeout")
         && Path::new(workspace).is_absolute())
     .then(|| "/opt/hol guard/runtime".to_owned())

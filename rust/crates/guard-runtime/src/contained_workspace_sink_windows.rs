@@ -7,9 +7,10 @@
 //! the text a third time and holds it to the plan it was shown. Any other
 //! list keeps Guard's Python sink.
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use guard_command::contained_expectation::{same_chain, workspace_chain, workspace_receipt};
 use guard_command::contained_stage_clock::{self as clock, Stage};
@@ -34,6 +35,8 @@ pub(crate) use failure_record::run;
 pub(crate) const SINK_COMMAND: &str = "contained-workspace-sink";
 const RUN_TIMEOUT_SECONDS: u64 = 30 * 60;
 const TIMED_OUT: i32 = 124;
+/// How long the process waits for its last message to be read.
+const LAST_WORDS: Duration = Duration::from_secs(1);
 const INVALID_PLAN: &str = "Invalid workspace sandbox plan.";
 const NOT_AUTHORIZED_AGAIN: &str = "Guard could not re-authorize this workspace sandbox execution.";
 
@@ -110,11 +113,8 @@ fn boxed(
     signals: &process::Signals,
     seen: &mut failure_record::Seen,
 ) -> Outcome<i32> {
-    // The hook sends only such a list here; any other one was never offered
-    // this sink, or its rules changed since.
-    if workspace_chain(receipt) != Some("boxed") {
-        return Err(Failure::unauthorized_at("receipt_not_boxed"));
-    }
+    let elsewhere = || Failure::unauthorized_at("receipt_not_boxed");
+    let whole = boxed_only(receipt).ok_or_else(elsewhere)?;
     seen.kind = failure_record::kind(receipt);
     let arguments = authority.arguments;
     failure_record::started(arguments, seen);
@@ -131,9 +131,13 @@ fn boxed(
         "harness": arguments.harness,
         "timeout_seconds": RUN_TIMEOUT_SECONDS,
         "search_path": crate::windows_box::search_path(),
-        "boxed": true,
+        "boxed": whole,
     });
     let planned = clock::time(Stage::Profile, || crate::windows_workspace::prepare(&input));
+    if !whole && planned["value"].is_object() && planned["value"]["box"].is_null() {
+        // Only Guard's other sink steps a list on the live folder.
+        return Err(elsewhere());
+    }
     let (argv, bound) = launch(&planned)?;
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
@@ -154,6 +158,18 @@ fn boxed(
         failure_record::forget(arguments, &run);
     }
     Ok(ended.status)
+}
+
+/// Whether the list runs in the box or not at all, or `None` for a receipt
+/// this sink never runs. The hook sends a list here on a receipt that says so,
+/// but one whose check ran out of time there may have finished since and name
+/// the ordinary sandbox, which the box serves as well.
+fn boxed_only(receipt: &Map<String, Value>) -> Option<bool> {
+    match workspace_chain(receipt) {
+        Some("boxed") => Some(true),
+        Some("sandbox") => Some(false),
+        _ => None,
+    }
 }
 
 /// The box's own arguments and how long the whole list may take, or the
@@ -184,9 +200,17 @@ fn stop_after(seconds: u64) -> Outcome<()> {
         .name("contained-sink-deadline".to_owned())
         .spawn(move || {
             std::thread::sleep(Duration::from_secs(seconds));
-            eprintln!(
-                "pytest_restricted_timeout: Restricted pytest exceeded its {seconds}-second execution deadline."
-            );
+            // A harness that stopped reading must not hold the deadline back.
+            let told = std::thread::Builder::new().spawn(move || {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "pytest_restricted_timeout: Restricted pytest exceeded its {seconds}-second execution deadline."
+                );
+            });
+            let until = Instant::now() + LAST_WORDS;
+            while told.as_ref().is_ok_and(|told| !told.is_finished()) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             std::process::exit(TIMED_OUT);
         })
         .map(drop)

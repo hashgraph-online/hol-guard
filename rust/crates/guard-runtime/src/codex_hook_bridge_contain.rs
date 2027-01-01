@@ -381,6 +381,7 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
                 "reason_code": text(response, "reason_code"),
                 "required_execution_profile": text(response, "required_execution_profile"),
                 "reason": text(response, "reason"),
+                "command_binding_digest": text(response, "command_binding_digest"),
             });
             let session = first(payload, &["session_id", "sessionId"]).and_then(PyVal::as_str);
             let _view = session_view(target.guard_home, "codex", session, &workspace, target.home);

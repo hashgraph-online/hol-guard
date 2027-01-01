@@ -57,6 +57,16 @@ fn only_a_list_boxed_whole_runs_here() {
     }
 }
 
+/// A check that ran out of time in the hook can finish before the launch.
+#[test]
+fn a_receipt_that_finished_since_still_runs_in_the_box() {
+    let of = |reason: &str| boxed_only(receipt(reason).as_object().unwrap());
+    assert_eq!(of(UNFINISHED_ENTRY_REASON), Some(true));
+    assert_eq!(of("Another reason."), Some(false));
+    assert_eq!(of(guard_command::pretool::CONTAINED_PUBLISH_REASON), None);
+    assert_eq!(boxed_only(&Map::new()), None);
+}
+
 #[test]
 fn the_plan_must_name_the_box() {
     let plan = |argv: Value, seconds: Value| json!({ "value": { "box": { "argv": argv, "timeout_seconds": seconds } } });

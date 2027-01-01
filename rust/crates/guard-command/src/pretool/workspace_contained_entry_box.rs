@@ -16,13 +16,13 @@ pub(in crate::pretool) fn serves(
     payload: &serde_json::Value,
 ) -> bool {
     use crate::contained_entry::{
-        drives_a_browser, enabled, runtime_sink_off, RUNTIME_SINK_SWITCH, UNREACHABLE_FIELD,
+        drives_a_browser, enabled, entry_needs_runtime_sink, RUNTIME_SINK_SWITCH, UNREACHABLE_FIELD,
     };
     enabled(guard_home.map(std::path::Path::new), harness)
         && payload.get(UNREACHABLE_FIELD) != Some(&serde_json::Value::Bool(true))
         && (super::super::host_eligible(harness, event, payload)
             || super::super::windows_eligible(harness, event))
-        && !runtime_sink_off(std::env::var_os(RUNTIME_SINK_SWITCH).as_deref())
+        && !entry_needs_runtime_sink(std::env::var_os(RUNTIME_SINK_SWITCH).as_deref())
         && !drives_a_browser(payload)
 }
 
