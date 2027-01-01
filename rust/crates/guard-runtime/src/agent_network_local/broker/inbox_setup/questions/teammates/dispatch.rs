@@ -1,6 +1,16 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
+// Return only known values and a parsed timestamp, never the peer's raw text.
+pub(super) fn progress_reply(text: &str) -> Option<(&str, Option<String>)> {
+    if status_value(text) {
+        return Some((text, None));
+    }
+    let (value, stamp) = text.split_once('@')?;
+    let saved = chrono::DateTime::from_timestamp(stamp.parse().ok()?, 0)?;
+    status_value(value).then(|| (value, Some(saved.to_rfc3339())))
+}
+
 pub(super) struct Dispatch<'a> {
     pub(super) home: &'a Path,
     pub(super) owner: &'a Owner,
@@ -50,6 +60,9 @@ impl Dispatch<'_> {
         let text = doc["text"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
+        if !self.peer.isolated_chat && text != "status" {
+            return None;
+        }
         Some((id, text.to_owned()))
     }
 
@@ -74,6 +87,26 @@ impl Dispatch<'_> {
             return Err(changed());
         }
         let digest = hex::encode(Sha256::digest(text.as_bytes()));
+        if !peer.isolated_chat
+            && !(if reply {
+                progress_reply(text).is_some()
+            } else {
+                text == "status"
+            })
+        {
+            return Err((409, json!({"error":"peer_status_only"})));
+        }
+        if let Some(done) = endpoint.completed.iter().find(|e| {
+            e.request == request
+                && e.conversation.is_none() == reply
+                && e.epoch == epoch
+                && not_expired(&e.expiry)
+        }) {
+            if done.handle != handle || done.conversation != conversation || done.digest != digest {
+                return Err(changed());
+            }
+            return Ok(json!({"state":done.state,"request_id":request}));
+        }
         let old = endpoint
             .exchanges
             .iter()
@@ -131,14 +164,18 @@ impl Dispatch<'_> {
                 return Err(changed());
             }
             if old.is_none() {
-                let entries = &mut state.inbox_endpoint.as_mut().ok_or_else(changed)?.exchanges;
+                let active = state.inbox_endpoint.as_mut().ok_or_else(changed)?;
+                active
+                    .completed
+                    .retain(|e| e.epoch == epoch && not_expired(&e.expiry));
+                let entries = &mut active.exchanges;
                 entries.retain(|e| e.packet.epoch == epoch && not_expired(&e.packet.expires_at));
                 if entries
                     .iter()
                     .filter(|e| e.reply == reply && !e.finished)
                     .count()
                     >= 64
-                    || entries.len() >= 256
+                    || active.completed.len() + entries.len() >= 2048
                 {
                     return Err((409, json!({"error":"peer_queue_full"})));
                 }
@@ -189,7 +226,7 @@ impl Dispatch<'_> {
         owner.verify(home)?;
         let status = match membership_outbox::retained_ciphertext_receipt(home, grant, packet)? {
             Some(receipt) => receipt.state,
-            None => {
+            None => ordered(home, || {
                 owner.verify(home)?;
                 unattended(home)?;
                 {
@@ -221,22 +258,24 @@ impl Dispatch<'_> {
                     }
                 }
                 membership_outbox::send_retained_ciphertext(home, grant, &peer.address, packet)?
-                    .ok_or_else(changed)?
-            }
+                    .ok_or_else(changed)
+            })?,
         };
         let _lock = read();
         let mut state = core::load(home);
         Endpoint::current(&state, &scope, grant)?;
-        let entry = state
-            .inbox_endpoint
-            .as_mut()
-            .ok_or_else(changed)?
+        let active = state.inbox_endpoint.as_mut().ok_or_else(changed)?;
+        let index = active
             .exchanges
-            .iter_mut()
-            .find(|e| e.packet == *packet && e.handle == handle)
+            .iter()
+            .position(|e| e.packet == *packet && e.handle == handle)
             .ok_or_else(changed)?;
+        let entry = &mut active.exchanges[index];
         entry.submitted = true;
         let response = json!({"state":status,"request_id":entry.request});
+        if entry.reply {
+            active.complete_exchange(index, &status);
+        }
         audit_event(&mut state, "peer_message", &packet.message_id, &status);
         core::save(home, &state).map_err(|_| changed())?;
         Ok(response)

@@ -124,6 +124,7 @@ pub(crate) fn introductions(
     epoch: u64,
     routes: &[Route; 2],
     scope: &str,
+    isolated_chat: bool,
 ) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
     if routes[0].local_label == routes[1].local_label
         || routes[0].key_id == routes[1].key_id
@@ -140,7 +141,7 @@ pub(crate) fn introductions(
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let seal = |target: &Route, other: &Route| {
         let description = json!({
-            "link":link, "name":other.local_label, "project":project,
+            "link":link, "name":other.local_label, "project":project, "isolated_chat":isolated_chat,
             "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
         });
         let (200, mut packet) = mls_lifecycle::introduce(

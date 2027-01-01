@@ -307,7 +307,7 @@ export default function OverviewConversation({
       {!quick && !paused && composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
-          {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
+          {connection && thread && (!thread.next || (thread.ended && !!thread.inbox_names?.length)) && !delivery.names.length && !writing && !attachment &&
             <ReopenTeam key={thread.thread_id} ready={loaded && rosterReady && !readFailed} {...{ thread, network, device, apps, previous, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (
             <div role="alert">

@@ -154,13 +154,14 @@ pub(super) fn peer_note(
     saved: &[Saved],
     slot: &str,
     epoch: u64,
-) -> Result<Option<String>, (u16, Value)> {
+) -> Result<Option<(String, i64)>, (u16, Value)> {
     let now = chrono::Utc::now().timestamp();
     saved
         .iter()
         .find(|b| b.slot == slot && b.epoch == Some(epoch) && b.until > now)
         .map(|b| {
             compile(home, slot, &b.text)
+                .map(|text| (text, b.sent))
                 .ok_or_else(|| (409, json!({"error":"project_brief_unavailable"})))
         })
         .transpose()

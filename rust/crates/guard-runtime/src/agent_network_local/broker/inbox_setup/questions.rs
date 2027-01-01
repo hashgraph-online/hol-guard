@@ -40,6 +40,8 @@ pub(crate) struct Endpoint {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     exchanges: Vec<teammates::Exchange>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    completed: Vec<teammates::Completion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     teammate_access: Vec<teammates::Access>,
 }
 
@@ -79,6 +81,7 @@ impl Endpoint {
             answered: vec![],
             pending: None,
             exchanges: vec![],
+            completed: vec![],
             teammate_access: vec![],
         }
     }

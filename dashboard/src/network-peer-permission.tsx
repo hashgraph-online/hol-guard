@@ -15,7 +15,7 @@ type Permission = {
 };
 
 // Keep a single attempt across view switches. Never retain the approval proof.
-type Attempt = { id: string; permission?: Permission; until: number; busy?: boolean };
+type Attempt = { id: string; isolated: boolean; permission?: Permission; until: number; busy?: boolean };
 const attempts = new Map<string, Attempt>();
 function currentAttempt(key: string) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
@@ -28,7 +28,8 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
   routes: { key_id: string; uaid: string; local_label: string }[];
 }) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
-  const [pending, setPending] = useState<Permission>(() => currentAttempt(pairKey)?.permission);
+  const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
+  const [isolated, setIsolated] = useState(() => currentAttempt(pairKey)?.isolated ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -39,14 +40,17 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
   }, []);
   const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
-  const detail = names + " can exchange questions and answers directly for one hour. Each sees the other’s name. This doesn’t send your draft or grant file access.";
+  const detail = isolated
+    ? names + " can exchange written questions and answers for one hour. A message can influence what an agent does with its other tools."
+    : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
 
   async function connect(proof?: ContextProof) {
     if (busy || !scope || epoch == null) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
+    if (attempt && attempt.isolated !== isolated) { setIsolated(attempt.isolated); return; }
     if (!attempt) {
-      attempt = { id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempt = { isolated, id: crypto.randomUUID(), until: Date.now() + 3600000 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
@@ -62,7 +66,7 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
         }
         if (!active.current) return;
         const result = await requestContextWorkspace("workspace-grant", {
-          action: "connect_cluster_peers", request_id: attempt.id, scope_id: scope, network_id: network, epoch, routes,
+          action: "connect_cluster_peers", request_id: attempt.id, isolated_chat: attempt.isolated, scope_id: scope, network_id: network, epoch, routes,
         }, proof);
         const approvals = result.approvals;
         if (!Array.isArray(approvals) || approvals.length !== 2 ||
@@ -75,7 +79,6 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
         setGate(undefined);
-        if (!active.current) return;
       }
       if (!active.current) return;
       setPending(permission);
@@ -110,6 +113,13 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
     <summary className="cursor-pointer py-3 font-medium">Let {names} ask each other</summary>
     <div className="space-y-2 pb-3">
       <p>{detail}</p>
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-1" checked={isolated}
+          disabled={busy || !!gate || (!!pending && !expired) || !!currentAttempt(pairKey)}
+          onChange={e => setIsolated(e.target.checked)} />
+        Allow written questions. I’ve set up both agents to read messages without access to other tools or private chats.
+      </label>
+      <p>Both agents see each other’s name. Your draft stays here.</p>
       <p>Send the invitations first, then confirm the other agent in each private chat.</p>
       <InboxChecks network={network} direct />
       {expired ? <p>Permission ended.</p> : pending && <p>Ends at {new Date(pending.expires_at).toLocaleTimeString()}.</p>}
@@ -123,6 +133,6 @@ export function PeerPermission({ network, epoch, scope, routes, pairKey }: {
     </div>
     {gate && <SettingsSaveProofModal open mode="verify-save" gate={gate}
       title="Allow direct questions" detail={detail} confirmLabel="Allow for one hour"
-      pending={busy} error={error || null} onCancel={() => { setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
+      pending={busy} error={error || null} onCancel={() => { if (!pending && !error) attempts.delete(pairKey); setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
   </details>;
 }

@@ -21,6 +21,7 @@ impl Engine {
     pub(crate) fn connect_cluster_peers(
         &mut self,
         runtime: &mut VerifiedRuntime,
+        isolated_chat: bool,
         request_id: &str,
         scope_id: &str,
         network: &str,
@@ -42,7 +43,15 @@ impl Engine {
             return Err(RuntimeError::RequestInvalid);
         }
         let key = hex::encode(Sha256::digest(
-            json!([network, epoch, routes, generation, request_id]).to_string(),
+            json!([
+                network,
+                epoch,
+                routes,
+                generation,
+                request_id,
+                isolated_chat
+            ])
+            .to_string(),
         ));
         let now = chrono::Utc::now();
         scope.peer_permissions.retain(|_, v| {
@@ -57,7 +66,14 @@ impl Engine {
         if scope.peer_permissions.len() >= 64 {
             return Err(RuntimeError::Busy);
         }
-        let [a, b] = round_inbox::introductions(&self.home, network, epoch, routes, scope_id)?;
+        let [a, b] = round_inbox::introductions(
+            &self.home,
+            network,
+            epoch,
+            routes,
+            scope_id,
+            isolated_chat,
+        )?;
         let expires_at = a.expires_at.clone();
         let first =
             self.approve_network_context_send(runtime, scope_id, generation, &routes[0].uaid, a)?;
