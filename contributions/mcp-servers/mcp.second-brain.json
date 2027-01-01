@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.second-brain",
+  "version": "1.0.0",
+  "name": "Second Brain",
+  "description": "Self-hosted memory for Claude, ChatGPT, Cursor and other MCP tools, running on the user's own Cloudflare account. Deleting a memory (forget) and moving one between personal and team memory (share) require review. Saving, searching and other tools keep Guard's usual handling. Every install has its own endpoint, so launch.url is a reserved placeholder, not a live address, and this matches on the configured server name. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.rahilp",
+    "displayName": "Rahil Pirani",
+    "url": "https://github.com/rahilp"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniCloud", "background": "#0F172A" },
+  "homepage": "https://www.thesecondbrain.dev",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://second-brain.invalid/mcp",
+    "serverNames": ["second-brain", "second_brain", "claude_ai_second_brain"]
+  },
+  "riskClasses": ["external-shared-state-write", "external-content-deletion"],
+  "tools": [
+    { "name": "recall", "state": "inherit" },
+    { "name": "get", "state": "inherit" },
+    { "name": "list_recent", "state": "inherit" },
+    { "name": "brief", "state": "inherit" },
+    { "name": "digest", "state": "inherit" },
+    { "name": "history", "state": "inherit" },
+    { "name": "connections", "state": "inherit" },
+    { "name": "list_teams", "state": "inherit" },
+    { "name": "list_projects", "state": "inherit" },
+    { "name": "get_prompt_capsule", "state": "inherit" },
+    { "name": "explore_memory", "state": "inherit" },
+    { "name": "remember", "state": "inherit" },
+    { "name": "append", "state": "inherit" },
+    { "name": "update", "state": "inherit" },
+    { "name": "resolve", "state": "inherit" },
+    { "name": "set_status", "state": "inherit" },
+    { "name": "link", "state": "inherit" },
+    { "name": "unlink", "state": "inherit" },
+    { "name": "undo", "state": "inherit" },
+    { "name": "forget", "state": "review" },
+    { "name": "share", "state": "review" },
+    { "name": "other", "state": "inherit" }
+  ],
+  "referenceUrls": [
+    "https://github.com/rahilp/second-brain-cloudflare",
+    "https://www.thesecondbrain.dev"
+  ],
+  "saferAlternatives": [
+    "forget moves a memory to the trash, where undo can restore it for 14 days by default. Check the memory ID before approving.",
+    "Before approving share, check which memory is moving and which team will see it.",
+    "On a team brain, remember can also save straight to team memory. Guard decides per tool name, so this entry does not hold those saves."
+  ]
+}
