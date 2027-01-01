@@ -52,15 +52,16 @@ def native_runtime_hostless() -> bool:
     Do not run or validate a candidate here. A rejected executable, dangling
     link, orphaned manifest or unreadable path is evidence against absence.
     """
-    from .native_runtime import (
-        _bundled_runtime_candidate,
-        _runtime_candidates,
-        native_mode,
-    )
+    from .native_runtime import native_mode
+
+    return native_mode() == "auto" and native_runtime_all_candidates_absent()
+
+
+def native_runtime_all_candidates_absent() -> bool:
+    """Prove candidate absence without treating force mode as hostless."""
+    from .native_runtime import _bundled_runtime_candidate, _runtime_candidates
 
     try:
-        if native_mode() != "auto":
-            return False
         bundled = _bundled_runtime_candidate()
         paths = _runtime_candidates()
         if not paths or bundled not in paths:

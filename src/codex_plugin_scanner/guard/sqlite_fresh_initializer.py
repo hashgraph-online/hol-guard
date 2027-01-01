@@ -12,8 +12,12 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .mdm.runtime_request import runtime_answer
-from .native_runtime import _bundled_runtime_candidate, native_bundled_helper_status, native_runtime_status
-from .native_runtime_absence import native_bundled_runtime_absent, native_runtime_hostless
+from .native_runtime import _bundled_runtime_candidate, native_bundled_helper_status, native_mode, native_runtime_status
+from .native_runtime_absence import (
+    native_bundled_runtime_absent,
+    native_runtime_all_candidates_absent,
+    native_runtime_hostless,
+)
 
 # SHA-256 of the exact concatenated generated recovery manifest, not a
 # database or schema version supplied by the request.
@@ -89,15 +93,31 @@ def _hardlink_supported(directory: Path) -> bool:
     return True
 
 
+def _fresh_runtime_absent() -> bool:
+    # An empty local store carries no native authority. Source validation
+    # may explicitly select a missing executable; initialize only the schema
+    # in that case and let subsequent native configuration/decision calls
+    # fail closed normally. Other hostless scanner routes remain auto-only.
+    if native_runtime_hostless():
+        return True
+    return native_mode() == "force" and native_runtime_all_candidates_absent()
+
+
 def initialize_fresh_schema(home: Path, *, deadline: float) -> bool:
     """False only before native dispatch; an uncertain owner is never retried."""
     home = home.resolve(strict=True)
     if not _fresh_destination(home) or os.name != "posix":
         return False
-    hostless = native_runtime_hostless()
+    hostless = _fresh_runtime_absent()
     selected = native_runtime_status(deadline_monotonic=deadline)
     if not selected.available or not selected.compatible or selected.identity is None or selected.capabilities is None:
-        if hostless and native_runtime_hostless() and _fresh_destination(home):
+        if (
+            not selected.available
+            and selected.identity is None
+            and hostless
+            and _fresh_runtime_absent()
+            and _fresh_destination(home)
+        ):
             return False
         raise RuntimeError("Guard could not verify its selected fresh store runtime.")
     if _FEATURE not in selected.capabilities.features:

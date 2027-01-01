@@ -16,9 +16,11 @@ from codex_plugin_scanner.guard.store import GuardStore
 
 
 @pytest.fixture(autouse=True)
-def _fresh_warning_state(monkeypatch: pytest.MonkeyPatch) -> None:
+def _fresh_warning_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(native_runtime_values, "_LEGACY_MODE_WARNED", set())
-    monkeypatch.setattr(native_runtime_module, "_runtime_candidates", lambda: ())
+    absent = tmp_path / "package" / "_native" / "hol-guard-runtime"
+    monkeypatch.setattr(native_runtime_module, "_bundled_runtime_candidate", lambda: absent)
+    monkeypatch.setattr(native_runtime_module, "_runtime_candidates", lambda: (absent,))
     monkeypatch.delenv("HOL_GUARD_HOOK_FAST_PATH", raising=False)
 
 

@@ -132,3 +132,37 @@ def test_developer_runtime_compatibility_refuses_late_orphan(tmp_path, monkeypat
     with pytest.raises(RuntimeError, match="orphaned SQLite sidecar"):
         initializer.initialize_fresh_schema(home, deadline=1.0)
     assert not (home / "guard.db").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX native fresh-store ownership only")
+@pytest.mark.parametrize("state", ["absent", "invalid", "dangling", "late"])
+def test_missing_forced_runtime_can_only_initialize_empty_schema_on_positive_absence(tmp_path, monkeypatch, state):
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard.native_runtime_absence import native_runtime_hostless
+
+    bundle = tmp_path / "package" / "_native" / "hol-guard-runtime"
+    explicit = tmp_path / "forced-runtime"
+    home = tmp_path / "home"
+    home.mkdir()
+    if state == "invalid":
+        explicit.write_text("synthetic invalid")
+    elif state == "dangling":
+        explicit.symlink_to(tmp_path / "missing")
+    monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
+    monkeypatch.setattr(native_runtime, "_bundled_runtime_candidate", lambda: bundle)
+    monkeypatch.setattr(native_runtime, "_runtime_candidates", lambda: (explicit, bundle))
+
+    def probe(**_kwargs):
+        if state == "late":
+            explicit.write_text("synthetic late candidate")
+        return SimpleNamespace(available=False, compatible=False, identity=None)
+
+    monkeypatch.setattr(initializer, "native_runtime_status", probe)
+    monkeypatch.setattr(initializer, "runtime_answer", lambda *_a, **_kw: pytest.fail("dispatched"))
+    assert not native_runtime_hostless()
+    if state == "absent":
+        assert initializer.initialize_fresh_schema(home, deadline=1.0) is False
+    else:
+        with pytest.raises(RuntimeError, match="selected fresh store runtime"):
+            initializer.initialize_fresh_schema(home, deadline=1.0)
+    assert not (home / "guard.db").exists()
