@@ -39,6 +39,10 @@ fn entry_effect(route: &str) -> Value {
 impl<R: BufRead, W: Write> Session<R, W> {
     pub(super) fn contained(&mut self, facts: &Value) -> Result<Value, String> {
         let route = match facts["phase"].as_str() {
+            Some("report") => {
+                return crate::contained_wrapper_plan_op::report(facts)
+                    .ok_or_else(|| INVALID.into())
+            }
             Some("authority") => {
                 let mut answer = facts.clone();
                 for delay in crate::contained_test_request::RETRIES {

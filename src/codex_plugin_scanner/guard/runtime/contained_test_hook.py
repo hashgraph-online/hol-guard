@@ -250,14 +250,7 @@ def run_authorized_contained_test(
                 _budget=budget,
                 **common,
             )
-        if output is None:
-            return exit_code
-        status_line = output.status_line(exit_code)
-        if status_line is None:
-            return output.ended(exit_code)
-        sys.stdout.write(status_line)
-        sys.stdout.flush()
-        return 0
+        return exit_code if output is None else output.finish(exit_code)
     if route != "plan":
         raise _reject(None if route == "empty" else receipt)
 
