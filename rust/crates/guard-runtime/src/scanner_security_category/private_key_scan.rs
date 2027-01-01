@@ -11,7 +11,7 @@ const LABELS: [&str; 5] = [
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}')
 }
-fn splitlines(s: &str) -> Vec<&str> {
+fn splitlines(s: &str) -> Vec<(usize, &str)> {
     let mut lines = vec![];
     let mut start = 0;
     let mut iter = s.char_indices().peekable();
@@ -28,7 +28,7 @@ fn splitlines(s: &str) -> Vec<&str> {
                 | '\u{2028}'
                 | '\u{2029}'
         ) {
-            lines.push(&s[start..i]);
+            lines.push((start, &s[start..i]));
             start = i + c.len_utf8();
             if c == '\r' && iter.peek().is_some_and(|(_, x)| *x == '\n') {
                 let (j, _) = iter.next().unwrap();
@@ -37,7 +37,7 @@ fn splitlines(s: &str) -> Vec<&str> {
         }
     }
     if start < s.len() {
-        lines.push(&s[start..]);
+        lines.push((start, &s[start..]));
     }
     lines
 }
@@ -51,10 +51,6 @@ fn body_placeholder(lines: &[&str]) -> bool {
 }
 pub fn first_line(content: &str, example: bool) -> Option<usize> {
     let lines = splitlines(content);
-    let offsets = content
-        .match_indices('\n')
-        .map(|(i, _)| i)
-        .collect::<Vec<_>>();
     for (pos, _) in content.match_indices("-----BEGIN ") {
         let Some(label) = LABELS.iter().find(|label| {
             let tail = &content[pos + 11..];
@@ -63,14 +59,15 @@ pub fn first_line(content: &str, example: bool) -> Option<usize> {
         }) else {
             continue;
         };
-        let line = offsets.partition_point(|i| *i < pos) + 1;
+        // Index body lines and report the finding using the same splitlines boundaries.
+        let line = lines.partition_point(|(start, _)| *start <= pos);
         let header = format!("-----BEGIN {label}-----");
         let footer = format!("-----END {label}-----");
         let mut body = vec![];
         let mut has_footer = false;
         if let Some(tail) = lines
             .get(line - 1)
-            .and_then(|s| s.find(&header).map(|i| &s[i + header.len()..]))
+            .and_then(|(_, s)| s.find(&header).map(|i| &s[i + header.len()..]))
         {
             for fragment in tail.split("\\n").skip(1) {
                 let f = fragment
@@ -81,7 +78,7 @@ pub fn first_line(content: &str, example: bool) -> Option<usize> {
                 }
             }
         }
-        for candidate in lines.get(line..).unwrap_or_default() {
+        for (_, candidate) in lines.get(line..).unwrap_or_default() {
             let l = candidate.trim_matches(ws);
             if l.is_empty() {
                 if !body.is_empty() {
@@ -107,4 +104,26 @@ pub fn first_line(content: &str, example: bool) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_body_and_line_use_the_same_boundaries() {
+        let header = "-----BEGIN PRIVATE KEY-----";
+        let body = "synthetic-not-a-real-private-key-material";
+        let footer = "-----END PRIVATE KEY-----";
+        for separator in [
+            "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\u{85}", "\u{2028}", "\u{2029}", "\n",
+        ] {
+            let content = ["unrelated", header, body, footer].join(separator);
+            assert_eq!(first_line(&content, false), Some(2), "{separator:?}");
+            let missing = ["unrelated", header, footer].join(separator);
+            assert_eq!(first_line(&missing, false), None, "{separator:?}");
+            let placeholder = ["unrelated", header, "[redacted]", footer].join(separator);
+            assert_eq!(first_line(&placeholder, true), None, "{separator:?}");
+        }
+    }
 }

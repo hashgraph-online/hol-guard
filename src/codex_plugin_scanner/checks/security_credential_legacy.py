@@ -299,12 +299,18 @@ def _first_private_key_line(
     content: str,
     *,
     lines: list[str] | None = None,
-    offsets: tuple[int, ...] | None = None,
 ) -> int | None:
     content_lines = lines if lines is not None else content.splitlines()
+    # The body uses splitlines(), including CR-only and Unicode separators.
+    # Derive its index from those exact boundaries rather than LF offsets.
+    starts = []
+    offset = 0
+    for line in content.splitlines(keepends=True):
+        starts.append(offset)
+        offset += len(line)
     example_surface = _is_example_surface(relative_path)
     for match in PRIVATE_KEY_HEADER_RE.finditer(content):
-        line_number = _line_number_for_offset(content, match.start(), offsets)
+        line_number = bisect.bisect_right(starts, match.start())
         label = match.group("label")
         footer = PRIVATE_KEY_FOOTER_TEMPLATE.format(label=label)
         header = match.group(0)
@@ -415,7 +421,7 @@ def _first_hardcoded_secret_line(
             + _documented_step_spans(relative_path, content)
         )
     )
-    first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)
+    first_line = _first_private_key_line(relative_path, content, lines=lines)
     first_offset: int | None = None
     matches_seen = 0
     for detector in SECRET_PATTERNS:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import re
 import unicodedata
 from pathlib import Path
 
@@ -149,7 +148,7 @@ def file_result(call, wire: bytes, source: str):
     max_matches = request["max_matches"]
     if type(max_matches) is not int or not 0 <= max_matches <= MAX_MATCHES:
         raise SecurityProjectionError("Invalid native scanner match budget")
-    max_line = len(re.findall(r"\r\n|\r|\n", source)) + 1
+    max_line = len(source.splitlines()) + 1
     max_lf_line = source.count("\n") + 1
 
     def line(value):

@@ -81,13 +81,15 @@ def select(*, deadline: float) -> Runtime | None:
     selected = native.native_runtime_status(deadline_monotonic=deadline)
     _time(deadline)
     if _compatible(selected):
-        assert selected.identity is not None and selected.capabilities is not None
+        if selected.identity is None or selected.capabilities is None:
+            raise SecurityProjectionError("Native security scanner selection failed")
         if FEATURE in selected.capabilities.features:
             return Runtime(selected.identity, False)
         helper = native.native_bundled_helper_status(deadline_monotonic=deadline)
         _time(deadline)
         if _compatible(helper) and helper.manifest is not None:
-            assert helper.identity is not None and helper.capabilities is not None
+            if helper.identity is None or helper.capabilities is None:
+                raise SecurityProjectionError("Native security scanner selection failed")
             if FEATURE in helper.capabilities.features:
                 return Runtime(helper.identity, True)
             return None
