@@ -46,10 +46,11 @@ class OrderedScan:
         self.findings = 0
         rows = [(wire, item.text) for item, wire in pending]
         batch = make_batch(rows)
-        if batch is None or self.route is None:
+        route = self.route
+        if batch is None or route is None:
             raise RuntimeError("Invalid native security batch staging")
         deadline = time.monotonic() + 30.0
-        results = batch_results(lambda wire: self.route.call(wire, deadline=deadline), batch, rows)
+        results = batch_results(lambda wire: route.call(wire, deadline=deadline), batch, rows)
         return [(item, result) for (item, _), result in zip(pending, results, strict=True)]
 
     def push(self, item: FileObservation):

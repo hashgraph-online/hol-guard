@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from typing import cast
 
 MAX_RUNTIME_SOURCE = 128 * 1024
 MAX_SYMBOLIC_SOURCE = 1_048_576
@@ -177,14 +178,15 @@ class ParserFacts:
                     "alternative": self.nodes(n.orelse),
                 },
             )
-        if isinstance(n, (ast.Try, ast.TryStar)):
+        if isinstance(n, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+            try_node = cast(ast.Try, n)
             return _tag(
                 "Try",
                 {
-                    "body": self.nodes(n.body),
-                    "handlers": [self.nodes([h]) for h in n.handlers],
-                    "success": self.nodes(n.orelse),
-                    "final_body": self.nodes(n.finalbody),
+                    "body": self.nodes(try_node.body),
+                    "handlers": [self.nodes([h]) for h in try_node.handlers],
+                    "success": self.nodes(try_node.orelse),
+                    "final_body": self.nodes(try_node.finalbody),
                 },
             )
         if isinstance(n, ast.ExceptHandler):
