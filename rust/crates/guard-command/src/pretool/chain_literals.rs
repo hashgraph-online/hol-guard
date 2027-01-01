@@ -34,6 +34,8 @@ pub(super) mod fixed;
 mod home;
 #[path = "chain_literals_pwd.rs"]
 mod pwd;
+#[path = "chain_literals_refreshed.rs"]
+mod refreshed;
 #[path = "chain_literals_shell_variable.rs"]
 pub(crate) mod shell_variable;
 #[path = "chain_literals_start.rs"]
@@ -267,6 +269,16 @@ fn project(
     let projected = launch::as_a_list(projected, &substituted, |list| {
         evaluate(&super::payload_with_command(payload, &command, list))
     });
+    if let Some(held) = refreshed::held(&command, &substituted, &projected, |list| {
+        evaluate(&super::payload_with_command(payload, &command, list))
+    }) {
+        // Only a review may answer for the chain in place of the raw verdict.
+        return if held.minimum_action == "review" {
+            held
+        } else {
+            raw
+        };
+    }
     match projected.minimum_action.as_str() {
         "allow" | "warn" | "block" => projected,
         "sandbox-required" if launches_as_judged(&projected, &command, context) => projected,

@@ -3,7 +3,7 @@ mod command_sequences;
 #[path = "date_arguments.rs"]
 mod date_arguments;
 #[path = "entered_directory.rs"]
-mod entered_directory;
+pub(super) mod entered_directory;
 #[path = "safe_reads_head_tail.rs"]
 mod head_tail;
 #[path = "safe_reads_jq.rs"]

@@ -22,7 +22,9 @@ mod proof;
 
 #[path = "git_remote_route.rs"]
 mod route;
+pub(super) use route::entered_on_its_own_line;
 use route::{leading_routes, read_route};
+use route::{opens_a_file_in_the_shell, opens_no_file};
 
 #[path = "git_remote_pull.rs"]
 pub(super) mod pull;
@@ -55,6 +57,7 @@ pub(super) fn exact_safe_command(
         .position(|segment| segment.executable.as_deref() == Some("cd"))
         .and_then(|cd_index| {
             super::worktree_add::verified_worktree_cwd_context(model, cd_index, context)
+                .or_else(|| entered_on_its_own_line(model, cd_index, context))
         });
     let context = super::PathContext {
         cwd: cwd_proof
@@ -138,10 +141,14 @@ pub(super) fn exact_safe_command(
         {
             return None;
         }
-        // A merge may check out a link to a file outside the checkout, which
-        // a read screened before it ran would then follow. Git reads take
-        // blobs from objects and never follow one.
-        if ((merged && !fetch_pipeline)
+        // A merge or a pull may check out a link to a file outside the
+        // checkout, which a read screened before it ran would then follow. A
+        // step that opens no file cannot, and Git reads take blobs from
+        // objects and never follow one.
+        if rewrote.is_some() && opens_a_file_in_the_shell(segment) {
+            return None;
+        }
+        if ((rewrote.is_some() && !opens_no_file(segment))
             || !super::segment_proof::exact_safe_segment_with_context(
                 model, segment, false, context,
             ))

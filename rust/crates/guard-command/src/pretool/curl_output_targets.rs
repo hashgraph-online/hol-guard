@@ -190,3 +190,28 @@ pub(in crate::pretool) fn existing_executable(target: &str, cwd: Option<&str>) -
         false
     }
 }
+
+/// Whether a request the `curl` proof admits only prints or discards what it
+/// fetched, rather than saving the body or the headers to a scratch file.
+pub(in crate::pretool) fn only_prints(arguments: &[String]) -> bool {
+    let mut index = usize::from(matches!(
+        arguments.first().map(String::as_str),
+        Some("-q" | "--disable")
+    ));
+    while let Some(argument) = arguments.get(index).filter(|argument| *argument != "--") {
+        if !argument.starts_with('-') || argument == "-" {
+            index += 1;
+            continue;
+        }
+        let Some((option, value, consumed)) = super::parsed_option(arguments, index) else {
+            return false;
+        };
+        if matches!(option.as_str(), "--output" | "--dump-header")
+            && !matches!(value, Some("-" | "/dev/null"))
+        {
+            return false;
+        }
+        index += consumed;
+    }
+    true
+}

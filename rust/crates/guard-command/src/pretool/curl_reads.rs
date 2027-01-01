@@ -224,26 +224,27 @@ fn option_consumed(
     index: usize,
     context: super::PathContext<'_>,
 ) -> Option<usize> {
-    let argument = arguments[index].as_str();
     // Whether curl makes missing directories above an `-o` or `-D` file.
     let dirs = output_targets::creates_dirs(arguments);
-    if let Some(long) = argument.strip_prefix("--") {
-        let (name, inline) = match long.split_once('=') {
-            Some((name, value)) => (name, Some(value)),
-            None => (long, None),
-        };
-        let option = format!("--{name}");
-        if inline.is_none()
-            && (PLAIN_FLAGS.contains(&option.as_str()) || option == output_targets::CREATE_DIRS)
-        {
-            return Some(1);
+    let (option, value, consumed) = parsed_option(arguments, index)?;
+    value
+        .is_none_or(|value| long_value_safe(&option, value, context, dirs))
+        .then_some(consumed)
+}
+
+/// The long name, value and argument count of the option at `index`. A
+/// cluster of plain flags has neither a name nor a value.
+fn parsed_option(arguments: &[String], index: usize) -> Option<(String, Option<&str>, usize)> {
+    let argument = arguments[index].as_str();
+    let next = || arguments.get(index + 1).map(String::as_str);
+    if argument.starts_with("--") {
+        if let Some((name, value)) = argument.split_once('=') {
+            return Some((name.to_owned(), Some(value), 1));
         }
-        let value = match inline {
-            Some(value) => value,
-            None => arguments.get(index + 1)?.as_str(),
-        };
-        let consumed = if inline.is_some() { 1 } else { 2 };
-        return long_value_safe(&option, value, context, dirs).then_some(consumed);
+        if PLAIN_FLAGS.contains(&argument) || argument == output_targets::CREATE_DIRS {
+            return Some((argument.to_owned(), None, 1));
+        }
+        return Some((argument.to_owned(), Some(next()?), 2));
     }
     let cluster = &argument[1..];
     for (offset, short) in cluster.char_indices() {
@@ -254,14 +255,14 @@ fn option_consumed(
             return None;
         }
         let attached = &cluster[offset + short.len_utf8()..];
-        let (value, consumed) = if attached.is_empty() {
-            (arguments.get(index + 1)?.as_str(), 2)
+        let option = short_option(short)?.to_owned();
+        return Some(if attached.is_empty() {
+            (option, Some(next()?), 2)
         } else {
-            (attached, 1)
-        };
-        return long_value_safe(short_option(short)?, value, context, dirs).then_some(consumed);
+            (option, Some(attached), 1)
+        });
     }
-    Some(1)
+    Some((String::new(), None, 1))
 }
 
 /// The long name of a single-letter option that takes a value.

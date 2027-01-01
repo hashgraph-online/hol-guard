@@ -31,8 +31,9 @@ pub(in crate::pretool) fn verified_cwd_list_context(
 }
 
 /// Like [`verified_cwd_list_context`], but a `;` between later steps counts
-/// too. Only a caller that runs the issued text with the resolved directory
-/// as the sandbox's own may pass it: a step after a `;` runs there whatever
+/// too. A caller that proves the `cd` cannot fail may pass it, and so may one
+/// that runs the issued text with the resolved directory as the sandbox's own.
+/// In the sandbox a step after a `;` runs there whatever
 /// the `cd` did, so it cannot fall back to the session's directory as it
 /// would in the user's shell, and that caller reads every path the step
 /// names against the sandbox root as well as the `cd` target.

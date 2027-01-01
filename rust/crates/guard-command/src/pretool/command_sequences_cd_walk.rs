@@ -271,9 +271,23 @@ fn read_step(
     plain_segment(segment)
         && !changes_directory(segment)
         && (cwd_read_executable(segment.executable.as_deref())
+            || online_read(segment)
             || crate::pretool::version_probes::lone_probe_segment(segment))
         && executable.is_some_and(|name| name != "gh" || selects_repository(segment))
         && exact_safe_segment_with_context(model, segment, allow_git_helper_context, context)
+}
+
+/// A client whose own segment proof admits only reads of a server or registry,
+/// and `yq` beside `jq`. The name admits nothing: that proof still judges every
+/// argument in each directory the step can run in. `curl` can also save what
+/// it fetched, and a write proof treats the working directory as the
+/// workspace, so here it may only print or discard.
+fn online_read(segment: &CommandSegmentV1) -> bool {
+    match segment.executable.as_deref() {
+        Some("kubectl" | "npm" | "pnpm" | "yq") => true,
+        Some("curl") => crate::pretool::curl_reads::output_targets::only_prints(&segment.arguments),
+        _ => false,
+    }
 }
 
 /// `mkdir -p /tmp/run` before the read that is saved there. A write proof

@@ -18,7 +18,7 @@ use crate::shell_structure::ShellCommandSubstitution;
 /// puts the list ahead of it, the `cd` included, in a subshell, which leaves
 /// the steps after it where the chain started; `&>` is one in a plain POSIX
 /// shell.
-pub(super) fn entry_end(chars: &[char]) -> usize {
+pub(in super::super) fn entry_end(chars: &[char]) -> usize {
     entry(chars).map_or(0, |(end, _)| end)
 }
 

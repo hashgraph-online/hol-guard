@@ -232,6 +232,7 @@ pub mod pretool_git_ordinary_refresh;
 pub mod pretool_git_outside_cwd;
 pub mod pretool_git_pager_config;
 pub mod pretool_git_pretty_format_reads;
+pub mod pretool_git_pull_then_read;
 pub mod pretool_git_read_after_temporary_removal;
 pub mod pretool_git_read_climb;
 pub mod pretool_git_read_sequences;
@@ -613,6 +614,7 @@ fn every_test_file_is_compiled() {
     );
 }
 pub mod pretool_cd_gh_read_chain;
+pub mod pretool_cd_own_line_online_reads;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
 pub mod pretool_file_steps_beside_reads;

@@ -306,6 +306,11 @@ pub(super) fn substitution_spans(command: &str) -> Option<(Vec<ShellCommandSubst
     Some((extract_command_substitution_spans(&masked), masked))
 }
 
+/// Where the text after the `cd` that opens `text` starts; `0` without one.
+pub(super) fn entry_end(text: &[char]) -> usize {
+    display::entered::entry_end(text)
+}
+
 /// Whether the shell word holding `substitution` also carries a pattern
 /// character.
 ///
