@@ -124,7 +124,7 @@ pub(crate) fn introductions(
     epoch: u64,
     routes: &[Route; 2],
     scope: &str,
-    isolated_chat: bool,
+    task_coordination: bool,
 ) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
     if routes[0].local_label == routes[1].local_label
         || routes[0].key_id == routes[1].key_id
@@ -145,7 +145,7 @@ pub(crate) fn introductions(
             json!(["peer-project-v1", network, epoch, scope, target.key_id]).to_string(),
         ));
         let description = json!({
-            "link":link, "name":other.local_label, "project":project, "isolated_chat":isolated_chat,
+            "link":link, "name":other.local_label, "project":project, "task_coordination":task_coordination,
             "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
         });
         let (200, mut packet) = mls_lifecycle::introduce(

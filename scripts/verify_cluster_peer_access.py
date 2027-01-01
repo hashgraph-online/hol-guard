@@ -11,18 +11,18 @@ from uuid import uuid4
 
 def verify(runtime: Path) -> None:
     peer = {"handle": str(uuid4())}
-    chat = {"conversation": str(uuid4()), "project": uuid4().hex + uuid4().hex}
+    chat = {"conversation": str(uuid4()), "project": uuid4().hex + uuid4().hex, "task": str(uuid4())}
     request = {**peer, **chat, "request_id": str(uuid4())}
     actions = {
         "list_teammates": {},
         "set_teammate_access": {**peer, "allow": True},
-        "set_teammate_note": {**peer, "text": "Test note"},
-        "ask_teammate": {**request, "text": "Which day?"},
+        "set_teammate_note": {**peer, "task": chat["task"], "text": "working"},
+        "ask_teammate": {**request, "text": "request_review"},
         "pending_teammate_questions": chat,
         "check_teammate": request,
         "finish_teammate_question": request,
         "receive_teammate": peer,
-        "reply_to_teammate": {**peer, "question_id": str(uuid4()), "text": "Tuesday"},
+        "reply_to_teammate": {**peer, "question_id": str(uuid4()), "text": "needs_changes"},
     }
     with tempfile.TemporaryDirectory() as root:
         home = Path(root) / "guard"

@@ -1,6 +1,56 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
+// The adapter supplies the existing shared task key. Only a pair-specific
+// tag crosses the encrypted link. An omitted key means project-wide progress.
+pub(super) fn task_tag(link: &str, task: Option<&str>) -> Result<Option<String>, (u16, Value)> {
+    task.map(|key| {
+        if key.is_empty()
+            || key.len() > 256
+            || key.trim() != key
+            || key.chars().any(char::is_control)
+        {
+            return Err((409, json!({"error":"peer_task_invalid"})));
+        }
+        Ok(hex::encode(Sha256::digest(
+            json!(["peer-task-v1", link, key]).to_string(),
+        )))
+    })
+    .transpose()
+}
+
+pub(super) fn status_value(value: &str) -> bool {
+    matches!(
+        value,
+        "not_started" | "working" | "needs_help" | "ready" | "done" | "unknown"
+    )
+}
+
+// Accept a closed vocabulary in both directions. The receiver resolves
+// the opaque tag against its own approved CIGAR records.
+fn question_kind(text: &str, coordination: bool) -> Option<&str> {
+    if text == "status" {
+        return Some("status");
+    }
+    let (kind, tag) = text.split_once(':')?;
+    if !delivery::is_digest(tag) {
+        return None;
+    }
+    match kind {
+        "status" => Some("status"),
+        "offer_help" | "request_help" | "request_review" if coordination => Some(kind),
+        _ => None,
+    }
+}
+
+pub(super) fn decision(kind: &str, text: &str) -> bool {
+    match kind {
+        "request_help" | "offer_help" => matches!(text, "available" | "declined" | "unknown"),
+        "request_review" => matches!(text, "ready" | "needs_changes" | "unknown"),
+        _ => false,
+    }
+}
+
 // A single provider conversation can span several projects. Match both
 // before listing, reading or retiring a pending request on that endpoint.
 pub(super) fn return_route(
@@ -10,20 +60,24 @@ pub(super) fn return_route(
 ) -> Result<Option<String>, (u16, Value)> {
     Ok(match action {
         Step::AskTeammate {
+            task,
             conversation,
             project,
             ..
         }
         | Step::PendingTeammateQuestions {
+            task,
             conversation,
             project,
         }
         | Step::FinishTeammateQuestion {
+            task,
             conversation,
             project,
             ..
         }
         | Step::CheckTeammate {
+            task,
             conversation,
             project,
             ..
@@ -31,7 +85,7 @@ pub(super) fn return_route(
             if !is_uuid(conversation) || !delivery::is_digest(project) {
                 return Err(changed());
             }
-            Some(hex::encode(Sha256::digest(
+            let original = hex::encode(Sha256::digest(
                 json!([
                     "return-v2",
                     grant.grant_id,
@@ -40,14 +94,29 @@ pub(super) fn return_route(
                     conversation
                 ])
                 .to_string(),
-            )))
+            ));
+            Some(task_tag(&original, task.as_deref())?.unwrap_or(original))
         }
         _ => None,
     })
 }
 
 // Return only known values and a parsed timestamp, never the peer's raw text.
-pub(super) fn progress_reply(text: &str) -> Option<(&str, Option<String>)> {
+pub(super) fn answer(exchange: &Exchange, coordination: bool, text: &str) -> Reply {
+    let kind = exchange.kind.as_deref().ok_or_else(changed)?;
+    let (answer, saved) = if kind == "status" {
+        progress_reply(text).ok_or_else(changed)?
+    } else if coordination && decision(kind, text) {
+        (text, None)
+    } else {
+        return Err(changed());
+    };
+    Ok(
+        json!({"state":"answered", "request_id":exchange.request, "question":kind, "answer":answer, "saved_at":saved}),
+    )
+}
+
+fn progress_reply(text: &str) -> Option<(&str, Option<String>)> {
     if status_value(text) {
         return Some((text, None));
     }
@@ -67,6 +136,26 @@ pub(super) struct Dispatch<'a> {
 }
 
 impl Dispatch<'_> {
+    pub(super) fn ask(
+        &self,
+        request: &str,
+        text: &str,
+        task: Option<&str>,
+        expiry: &str,
+        origin: Option<String>,
+    ) -> Reply {
+        let tag = task_tag(&self.peer.link, task)?;
+        if text != "status"
+            && !(self.peer.task_coordination
+                && tag.is_some()
+                && matches!(text, "offer_help" | "request_help" | "request_review"))
+        {
+            return Err((409, json!({"error":"peer_question_unavailable"})));
+        }
+        let wire = tag.map_or_else(|| text.to_owned(), |tag| format!("{text}:{tag}"));
+        self.send(request, &wire, expiry, origin)
+    }
+
     pub(super) fn question<'a>(
         &self,
         state: &State,
@@ -105,9 +194,7 @@ impl Dispatch<'_> {
         let text = doc["text"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
-        if !self.peer.isolated_chat && text != "status" {
-            return None;
-        }
+        question_kind(text, self.peer.task_coordination)?;
         Some((id, text.to_owned()))
     }
 
@@ -132,15 +219,15 @@ impl Dispatch<'_> {
             return Err(changed());
         }
         let digest = hex::encode(Sha256::digest(text.as_bytes()));
-        if !peer.isolated_chat
-            && !(if reply {
-                progress_reply(text).is_some()
-            } else {
-                text == "status"
-            })
-        {
-            return Err((409, json!({"error":"peer_status_only"})));
-        }
+        let kind = if reply {
+            None
+        } else {
+            Some(
+                question_kind(text, peer.task_coordination)
+                    .ok_or_else(changed)?
+                    .to_owned(),
+            )
+        };
         if let Some(done) = endpoint.completed.iter().find(|e| {
             e.request == request
                 && e.conversation.is_none() == reply
@@ -228,6 +315,7 @@ impl Dispatch<'_> {
                     handle: handle.into(),
                     request: request.into(),
                     reply,
+                    kind,
                     digest,
                     submitted: false,
                     conversation,

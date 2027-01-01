@@ -11,6 +11,8 @@ pub(super) struct Saved {
     epoch: Option<u64>,
     #[serde(default)]
     sent: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task: Option<Task>,
     slot: String,
     until: i64,
     text: String,
@@ -95,6 +97,7 @@ impl Request {
                 saved.remove(0);
             }
             saved.push(Saved {
+                task: None,
                 epoch: Some(epoch),
                 sent,
                 slot,
@@ -107,10 +110,17 @@ impl Request {
 }
 
 // Explicit local edits only. Peer message text is never a memory command.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Task {
+    pub(super) tag: String,
+    pub(super) local_key: String,
+}
+
 pub(super) fn set_peer_note(
     home: &Path,
     saved: &mut Vec<Saved>,
     slot: String,
+    task: Option<Task>,
     epoch: u64,
     expiry: &str,
     text: &str,
@@ -124,7 +134,7 @@ pub(super) fn set_peer_note(
         return Err(invalid());
     }
     prune(saved, Some(epoch));
-    saved.retain(|item| item.slot != slot);
+    saved.retain(|item| item.slot != slot || item.task != task);
     if text.is_empty() {
         return Ok(json!({"state":"forgotten"}));
     }
@@ -136,6 +146,7 @@ pub(super) fn set_peer_note(
         return Err(invalid());
     }
     saved.push(Saved {
+        task,
         epoch: Some(epoch),
         sent,
         slot,
@@ -149,19 +160,35 @@ pub(super) fn forget_peer(saved: &mut Vec<Saved>, slot: &str) {
     saved.retain(|item| item.slot != slot);
 }
 
+pub(super) struct Update {
+    pub(super) status: String,
+    pub(super) sent: i64,
+    pub(super) local_key: Option<String>,
+}
+
 pub(super) fn peer_note(
     home: &Path,
     saved: &[Saved],
     slot: &str,
+    task: Option<&str>,
     epoch: u64,
-) -> Result<Option<(String, i64)>, (u16, Value)> {
+) -> Result<Option<Update>, (u16, Value)> {
     let now = chrono::Utc::now().timestamp();
     saved
         .iter()
-        .find(|b| b.slot == slot && b.epoch == Some(epoch) && b.until > now)
+        .find(|b| {
+            b.slot == slot
+                && b.task.as_ref().map(|t| t.tag.as_str()) == task
+                && b.epoch == Some(epoch)
+                && b.until > now
+        })
         .map(|b| {
             compile(home, slot, &b.text)
-                .map(|text| (text, b.sent))
+                .map(|status| Update {
+                    status,
+                    sent: b.sent,
+                    local_key: b.task.as_ref().map(|t| t.local_key.clone()),
+                })
                 .ok_or_else(|| (409, json!({"error":"project_brief_unavailable"})))
         })
         .transpose()

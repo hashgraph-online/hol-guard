@@ -82,7 +82,7 @@ pub(crate) enum Request {
     #[cfg(feature = "agent_network_mls")]
     ConnectClusterPeers {
         #[serde(default)]
-        isolated_chat: bool,
+        task_coordination: bool,
         request_id: String,
         scope_id: String,
         network_id: String,

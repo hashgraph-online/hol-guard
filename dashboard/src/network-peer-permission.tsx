@@ -15,7 +15,7 @@ type Permission = {
 };
 
 // Keep a single attempt across view switches. Never retain the approval proof.
-type Attempt = { id: string; isolated: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
+type Attempt = { id: string; coordinate: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
 const attempts = new Map<string, Attempt>();
 function currentAttempt(key: string) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
@@ -30,7 +30,7 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
   const scope = project?.scope_id;
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
-  const [isolated, setIsolated] = useState(() => currentAttempt(pairKey)?.isolated ?? false);
+  const [coordinate, setCoordinate] = useState(() => currentAttempt(pairKey)?.coordinate ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -41,23 +41,24 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
   }, []);
   const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
-  const detail = isolated
-    ? names + " can exchange written questions and answers for one hour. A message can influence what an agent does with its other tools."
+  const detail = coordinate
+    ? names + " can check progress, ask for help and request a review for one hour. They can respond with a choice on tasks you’ve shared with both. No chat text or files are sent."
     : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
 
   async function connect(proof?: ContextProof) {
     if (busy || !scope || epoch == null) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
-    if (attempt && attempt.isolated !== isolated) { setIsolated(attempt.isolated); return; }
+    if (attempt && attempt.coordinate !== coordinate) { setCoordinate(attempt.coordinate); return; }
     if (!attempt) {
-      attempt = { isolated, id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempt = { coordinate, id: crypto.randomUUID(), until: Date.now() + 3600000 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
     setBusy(true);
     setError("");
     setStatus("");
+    const previousSend = attempt.started;
     let permission = attempt.permission;
     try {
       if (!permission) {
@@ -68,7 +69,7 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
         if (!active.current) return;
         attempt.started = true;
         const result = await requestContextWorkspace("workspace-grant", {
-          action: "connect_cluster_peers", request_id: attempt.id, isolated_chat: attempt.isolated, scope_id: scope, network_id: network, epoch, routes,
+          action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate, scope_id: scope, network_id: network, epoch, routes,
         }, proof);
         const approvals = result.approvals;
         if (!Array.isArray(approvals) || approvals.length !== 2 ||
@@ -102,7 +103,12 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
         ? "Both invitations arrived. Confirm the other agent in each private chat."
         : "Permissions sent. Each agent needs to check its inbox.");
     } catch (failure) {
-      if (failure instanceof ContextAssistanceApiError) { setError(failure.message); return; }
+      if (failure instanceof ContextAssistanceApiError) {
+        // A refusal precedes grant creation. Preserve an earlier uncertain send.
+        if (!permission && failure.code.includes("approval_gate")) attempt.started = previousSend;
+        setError(failure.message);
+        return;
+      }
       setError(permission ? "Guard couldn’t confirm both deliveries. Retry to check the same permissions."
         : "Guard couldn’t confirm permission. Check the project and both agents, then try again.");
     } finally {
@@ -121,10 +127,10 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
     <div className="space-y-2 pb-3">
       <p>{detail}</p>
       <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={isolated}
+        <input type="checkbox" className="mt-1" checked={coordinate}
           disabled={busy || !!gate || (!!pending && !expired) || !!currentAttempt(pairKey)}
-          onChange={e => setIsolated(e.target.checked)} />
-        Allow written questions. I’ve set up both agents to read messages without access to other tools or private chats.
+          onChange={e => setCoordinate(e.target.checked)} />
+        Also let them ask for help and reviews on shared tasks.
       </label>
       <p>Both agents see each other’s name. Your draft stays here.</p>
       <p>Send the invitations first, then confirm the other agent in each private chat.</p>

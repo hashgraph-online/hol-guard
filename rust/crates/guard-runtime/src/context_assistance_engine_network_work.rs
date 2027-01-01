@@ -21,7 +21,7 @@ impl Engine {
     pub(crate) fn connect_cluster_peers(
         &mut self,
         runtime: &mut VerifiedRuntime,
-        isolated_chat: bool,
+        task_coordination: bool,
         request_id: &str,
         scope_id: &str,
         network: &str,
@@ -49,7 +49,7 @@ impl Engine {
                 routes,
                 generation,
                 request_id,
-                isolated_chat
+                task_coordination
             ])
             .to_string(),
         ));
@@ -72,7 +72,7 @@ impl Engine {
             epoch,
             routes,
             scope_id,
-            isolated_chat,
+            task_coordination,
         )?;
         let expires_at = a.expires_at.clone();
         let first =

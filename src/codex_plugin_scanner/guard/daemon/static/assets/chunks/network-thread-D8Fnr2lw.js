@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BSD4oflf.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-B_2H6Nvu.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-CYqzHdov.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-CX9jYpmZ.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, O as submitAgentNetworkHookEffect, L as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-B_2H6Nvu.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-CX9jYpmZ.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-fYkcli2d.js";
 import { R as ReleaseNotes } from "./release-notes-BQDDhrk9.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
@@ -585,7 +585,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
   const scope = project?.scope_id;
   const [gate, setGate] = reactExports.useState();
   const [pending, setPending] = reactExports.useState(() => currentAttempt(pairKey)?.permission);
-  const [isolated, setIsolated] = reactExports.useState(() => currentAttempt(pairKey)?.isolated ?? false);
+  const [coordinate, setCoordinate] = reactExports.useState(() => currentAttempt(pairKey)?.coordinate ?? false);
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [status, setStatus] = reactExports.useState("");
@@ -598,7 +598,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
   }, []);
   const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
-  const detail = isolated ? names + " can exchange written questions and answers for one hour. A message can influence what an agent does with its other tools." : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
+  const detail = coordinate ? names + " can check progress, ask for help and request a review for one hour. They can respond with a choice on tasks you’ve shared with both. No chat text or files are sent." : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   async function connect(proof) {
     if (busy || !scope || epoch == null) return;
     let attempt = currentAttempt(pairKey);
@@ -606,18 +606,19 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
       setError("Still checking. Try again in a moment.");
       return;
     }
-    if (attempt && attempt.isolated !== isolated) {
-      setIsolated(attempt.isolated);
+    if (attempt && attempt.coordinate !== coordinate) {
+      setCoordinate(attempt.coordinate);
       return;
     }
     if (!attempt) {
-      attempt = { isolated, id: crypto.randomUUID(), until: Date.now() + 36e5 };
+      attempt = { coordinate, id: crypto.randomUUID(), until: Date.now() + 36e5 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
     setBusy(true);
     setError("");
     setStatus("");
+    const previousSend = attempt.started;
     let permission = attempt.permission;
     try {
       if (!permission) {
@@ -633,7 +634,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
         const result = await ask("workspace-grant", {
           action: "connect_cluster_peers",
           request_id: attempt.id,
-          isolated_chat: attempt.isolated,
+          task_coordination: attempt.coordinate,
           scope_id: scope,
           network_id: network,
           epoch,
@@ -665,6 +666,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
       setStatus(results.every((r) => r.status === "fulfilled" && r.value === "peer_verified") ? "Both invitations arrived. Confirm the other agent in each private chat." : "Permissions sent. Each agent needs to check its inbox.");
     } catch (failure) {
       if (failure instanceof ContextAssistanceApiError) {
+        if (!permission && failure.code.includes("approval_gate")) attempt.started = previousSend;
         setError(failure.message);
         return;
       }
@@ -692,12 +694,12 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
           {
             type: "checkbox",
             className: "mt-1",
-            checked: isolated,
+            checked: coordinate,
             disabled: busy || !!gate || !!pending && !expired || !!currentAttempt(pairKey),
-            onChange: (e) => setIsolated(e.target.checked)
+            onChange: (e) => setCoordinate(e.target.checked)
           }
         ),
-        "Allow written questions. I’ve set up both agents to read messages without access to other tools or private chats."
+        "Also let them ask for help and reviews on shared tasks."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Both agents see each other’s name. Your draft stays here." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Send the invitations first, then confirm the other agent in each private chat." }),
@@ -733,7 +735,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BSD4oflf.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CYqzHdov.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -964,7 +966,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BSD4oflf.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CYqzHdov.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

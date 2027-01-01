@@ -40,7 +40,7 @@ impl Drop for ContextDocumentDraft {
 #[serde(deny_unknown_fields)]
 pub(super) struct Introduction {
     #[serde(default)]
-    pub(super) isolated_chat: bool,
+    pub(super) task_coordination: bool,
     pub(super) link: String,
     pub(super) can_ask: bool,
     pub(super) can_receive: bool,

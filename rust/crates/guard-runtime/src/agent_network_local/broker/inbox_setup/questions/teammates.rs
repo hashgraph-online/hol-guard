@@ -7,16 +7,7 @@ use crate::agent_network_local::{
     context_documents::{self, Introduction},
     round_inbox,
 };
-use dispatch::Dispatch;
-
-// A tool-enabled chat can ask for a progress update without ingesting
-// arbitrary peer text. Only the owner can authorize free text in the invitation.
-fn status_value(value: &str) -> bool {
-    matches!(
-        value,
-        "not_started" | "working" | "needs_help" | "ready" | "done" | "unknown"
-    )
-}
+use dispatch::{status_value, Dispatch};
 
 // Retain replay protection until expiry without retaining a completed packet.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -59,6 +50,8 @@ pub(super) struct Exchange {
     handle: String,
     request: String,
     reply: bool,
+    #[serde(default)]
+    kind: Option<String>,
     digest: String,
     submitted: bool,
     // Opaque local return route. Never put a provider chat ID in an envelope.
@@ -261,7 +254,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             let enabled = access.is_some_and(|a| a.allowed);
             peers.push(json!({
                 "handle":handle, "name":peer.name, "project":peer.project,
-                "status_only":!peer.isolated_chat,
+                "status_only":!peer.task_coordination,
                 "expires_at":expiry, "can_ask":enabled && peer.can_ask,
                 "can_receive":enabled && peer.can_receive,
                 "state":match access { None => "invited", Some(a) if a.allowed => "connected", _ => "stopped" }
@@ -283,9 +276,10 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         match &action {
             Step::SetTeammateNote {
                 handle: target,
+                task,
                 text,
             } if target == handle && peer.can_receive => {
-                if !peer.isolated_chat && !text.is_empty() && !status_value(text) {
+                if !text.is_empty() && !status_value(text) {
                     return Err((409, json!({"error":"peer_status_only"})));
                 }
                 let mut updated = endpoint.clone();
@@ -293,6 +287,9 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     home,
                     &mut updated.peer_notes,
                     slot,
+                    dispatch::task_tag(&peer.link, task.as_deref())?
+                        .zip(task.clone())
+                        .map(|(tag, local_key)| project_brief::Task { tag, local_key }),
                     epoch,
                     expiry,
                     text,
@@ -304,6 +301,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             }
             Step::AskTeammate {
                 handle: target,
+                task,
                 project,
                 request_id,
                 text,
@@ -313,7 +311,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     return Err((409, json!({"error":"peer_project_changed"})));
                 }
                 drop(lock);
-                return route.send(request_id, text, expiry, origin);
+                return route.ask(request_id, text, task.as_deref(), expiry, origin);
             }
             Step::PendingTeammateQuestions { .. } if peer.can_ask => {
                 for e in &endpoint.exchanges {
@@ -397,14 +395,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 return match answer {
                     None => Ok(json!({"state":"waiting"})),
                     Some(round_inbox::Answer::Reply(text)) => {
-                        let (answer, saved) = if peer.isolated_chat {
-                            (text.as_str(), None)
-                        } else {
-                            dispatch::progress_reply(&text).ok_or_else(changed)?
-                        };
-                        Ok(json!({
-                            "state":"answered", "request_id":request_id, "answer":answer, "saved_at":saved
-                        }))
+                        dispatch::answer(exchange, peer.task_coordination, &text)
                     }
                     _ => Err(changed()),
                 };
@@ -417,15 +408,9 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     let Some((id, question)) = route.question(&state, item, expiry) else {
                         continue;
                     };
-                    if let Step::ReplyToTeammate {
-                        question_id, text, ..
-                    } = &action
+                    if matches!(&action, Step::ReplyToTeammate { question_id, .. } if question_id != id)
                     {
-                        if question_id != id || !peer.isolated_chat {
-                            continue;
-                        }
-                        drop(lock);
-                        return route.send(id, text, expiry, None);
+                        continue;
                     }
                     if endpoint.completed.iter().any(|e| {
                         e.conversation.is_none()
@@ -449,21 +434,41 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             return route.submit(&exchange.packet);
                         }
                     } else {
-                        let note =
-                            project_brief::peer_note(home, &endpoint.peer_notes, &slot, epoch)?;
-                        if !peer.isolated_chat {
-                            // Only the status approved for this peer can leave the inbox.
-                            let status = note
-                                .filter(|(s, _)| status_value(s))
-                                .map(|(s, saved)| format!("{s}@{saved}"))
-                                .unwrap_or_else(|| "unknown".into());
+                        let (kind, task) = question
+                            .split_once(':')
+                            .map_or(("status", None), |(k, t)| (k, Some(t)));
+                        let note = project_brief::peer_note(
+                            home,
+                            &endpoint.peer_notes,
+                            &slot,
+                            task,
+                            epoch,
+                        )?;
+                        let note = note.filter(|n| status_value(&n.status));
+                        if let Step::ReplyToTeammate { text, .. } = &action {
+                            if note.is_none() || !dispatch::decision(kind, text) {
+                                return Err(changed());
+                            }
                             drop(lock);
-                            return route.send(id, &status, expiry, None);
+                            return route.send(id, text, expiry, None);
+                        }
+                        let Some(note) = note else {
+                            drop(lock);
+                            return route.send(id, "unknown", expiry, None);
+                        };
+                        if kind == "status" {
+                            drop(lock);
+                            return route.send(
+                                id,
+                                &format!("{}@{}", note.status, note.sent),
+                                expiry,
+                                None,
+                            );
                         }
                         return Ok(json!({
-                          "state":"peer_question", "question_id":id, "question":question,
-                          "project":peer.project,
-                          "expires_at":expiry, "approved_note":note.map(|(text, _)| text)
+                          "state":"peer_question", "question_id":id, "question":kind,
+                          "project":peer.project, "task":note.local_key,
+                          "expires_at":expiry, "approved_status":note.status
                         }));
                     }
                 }

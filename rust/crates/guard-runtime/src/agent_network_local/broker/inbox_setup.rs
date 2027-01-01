@@ -18,10 +18,12 @@ enum Step {
     },
     SetTeammateNote {
         handle: String,
+        task: Option<String>,
         text: String,
     },
     AskTeammate {
         handle: String,
+        task: Option<String>,
         project: String,
         request_id: String,
         conversation: String,
@@ -29,16 +31,19 @@ enum Step {
     },
     CheckTeammate {
         handle: String,
+        task: Option<String>,
         project: String,
         request_id: String,
         conversation: String,
     },
     PendingTeammateQuestions {
+        task: Option<String>,
         project: String,
         conversation: String,
     },
     FinishTeammateQuestion {
         handle: String,
+        task: Option<String>,
         project: String,
         request_id: String,
         conversation: String,
