@@ -388,8 +388,7 @@ fn an_allowed_read_does_not_carry_one_nobody_allowed() {
 }
 
 /// The user's own permission for the read still answers the open question,
-/// also beside independently proven plumbing or separately authorized
-/// plumbing whose effective configuration is still unanswered.
+/// also beside independently proven plumbing.
 #[test]
 fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
     let fixture = Fixture::new();
@@ -400,22 +399,8 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
             &["command.git.permission.status"][..],
         ),
         (
-            "git status --short && git merge-base HEAD main",
-            &[
-                "command.git.permission.status",
-                "command.git.permission.ls-files",
-            ][..],
-        ),
-        (
             "git status --short && git ls-files",
             &["command.git.permission.status"][..],
-        ),
-        (
-            "git merge-base HEAD main | xargs git log --oneline -5",
-            &[
-                "command.git.permission.log",
-                "command.git.permission.ls-files",
-            ][..],
         ),
     ] {
         let result = fixture.evaluate(&with_enabled_permissions(permission_ids), command);
@@ -494,3 +479,6 @@ fn an_enabled_rule_does_not_erase_a_left_off_rule_on_the_same_step() {
         Some(&environment)
     ));
 }
+
+#[path = "native_command_git_fanout_permission_tests.rs"]
+mod fanout_permissions;

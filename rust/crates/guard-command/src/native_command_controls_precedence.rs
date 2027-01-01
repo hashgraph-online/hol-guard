@@ -135,27 +135,10 @@ impl CompiledNativeCommandControls {
                 matched.extend(steps);
             }
         }
-        // The compatibility catalog also records a permission-only owner
-        // for bounded Git plumbing. It may answer an unanswered probe only
-        // when that actual owner was explicitly enabled, never from its
-        // packaged default or a different Git permission.
-        for observation in &own_permissions {
-            if observation.mcp_tool.is_some()
-                || observation.extension_id != "command.git"
-                || observation.permission_id != "command.git.permission.ls-files"
-            {
-                continue;
-            }
-            let target = if self
-                .explicitly_enabled_permissions
-                .contains(&observation.permission_id)
-            {
-                &mut permitted
-            } else {
-                &mut matched
-            };
-            target.extend(observation.matcher_evidence.iter().map(|e| e.segment_index));
-        }
+        // A ruleless plumbing permission records which control can block
+        // an independently proven read. It does not authorize unknown
+        // configured helpers (for example, a signature verifier) merely
+        // because the generic ls-files capability was enabled.
         // An enabled rule must never erase another applicable permission the
         // user did not enable, even when both observations cover one step.
         !unanswered.is_empty()
