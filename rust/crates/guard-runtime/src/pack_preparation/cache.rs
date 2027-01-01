@@ -163,23 +163,25 @@ mod tests {
 
     #[test]
     fn publish_replaces_pack_set_when_release_changes_and_keeps_objects_immutable() {
-        let dir =
-            std::env::temp_dir().join(format!("hol-guard-pack-cache-test-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .canonicalize()
+            .expect("canonical temp dir")
+            .join(format!("hol-guard-pack-cache-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        initialize(&dir).unwrap();
+        assert!(initialize(&dir).is_ok());
 
         // A pack set with the same program digest under a new release must update atomically.
         let set_path = dir.join("sets").join("same-program.json");
-        publish(&set_path, br#"{"release":{"sha256":"old"}}"#, true).unwrap();
-        publish(&set_path, br#"{"release":{"sha256":"new"}}"#, true).unwrap();
+        assert!(publish(&set_path, br#"{"release":{"sha256":"old"}}"#, true).is_ok());
+        assert!(publish(&set_path, br#"{"release":{"sha256":"new"}}"#, true).is_ok());
         assert_eq!(
-            fs::read(&set_path).unwrap(),
+            fs::read(&set_path).expect("read set"),
             br#"{"release":{"sha256":"new"}}"#
         );
 
         // Content-addressed objects remain immutable when replace == false.
         let obj_path = dir.join("objects").join("obj.json");
-        publish(&obj_path, br#"{"v":1}"#, false).unwrap();
+        assert!(publish(&obj_path, br#"{"v":1}"#, false).is_ok());
         assert!(publish(&obj_path, br#"{"v":2}"#, false).is_err());
 
         let _ = fs::remove_dir_all(&dir);

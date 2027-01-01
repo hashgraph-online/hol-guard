@@ -209,9 +209,10 @@ class ExtensionControlHost:
             if busy:
                 retry_delay = _MIGRATION_BUSY_RETRY_INTERVAL_SECONDS
             else:
-                self._installed_authority_failures += 1
+                failures = getattr(self, "_installed_authority_failures", 0) + 1
+                self._installed_authority_failures = failures
                 retry_delay = min(
-                    _MIGRATION_RETRY_INTERVAL_SECONDS * (3 ** (self._installed_authority_failures - 1)),
+                    _MIGRATION_RETRY_INTERVAL_SECONDS * (3 ** min(failures - 1, 8)),
                     _MIGRATION_RETRY_MAX_INTERVAL_SECONDS,
                 )
             self._installed_authority_retry_at = time.monotonic() + retry_delay

@@ -271,9 +271,21 @@ class WorkerHost:
 
         if self._installed_authority_admitted:
             return
+        now = time.monotonic()
+        if on_phase is None and now < getattr(self, "_installed_authority_retry_at", 0.0):
+            return
         from ..extension_control_host import migrate_installed_authority
 
-        self._installed_authority_admitted = migrate_installed_authority(self.store, on_phase=on_phase)
+        admitted = migrate_installed_authority(self.store, on_phase=on_phase)
+        self._installed_authority_admitted = admitted
+        if admitted:
+            self._installed_authority_failures = 0
+            self._installed_authority_retry_at = 0.0
+        else:
+            failures = getattr(self, "_installed_authority_failures", 0) + 1
+            self._installed_authority_failures = failures
+            delay = min(_INSTALLED_AUTHORITY_RETRY_SECONDS * (3 ** min(failures - 1, 8)), 300.0)
+            self._installed_authority_retry_at = time.monotonic() + delay
 
     def _start_private_state_resident(self) -> None:
         """Opens the Windows resident stream beside admission.
