@@ -2,7 +2,10 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, SystemTime};
 
-use super::{checked, create, parent, path_for, prune, MAX_IDLE, PREFIX};
+use super::{
+    checked, create, parent, path_for, prune, remove_dropped, take_pending, DROPPED_PREFIX,
+    MAX_IDLE, PREFIX,
+};
 
 fn session(name: &str) -> String {
     format!("{name}-{}", std::process::id())
@@ -92,4 +95,42 @@ fn an_idle_session_directory_is_pruned_and_an_active_one_kept() {
     assert!(staging.exists());
     fs::remove_dir_all(active).unwrap();
     fs::remove_dir_all(staging).unwrap();
+}
+
+#[test]
+fn an_idle_session_directory_is_moved_aside_and_removed_later() {
+    let idle = create("claude-code", &session("aside")).unwrap();
+    fs::write(idle.join("left-behind.txt"), b"x").unwrap();
+    let past = SystemTime::now() - MAX_IDLE - Duration::from_secs(60);
+    File::open(&idle).unwrap().set_modified(past).unwrap();
+    let active = create("claude-code", &session("aside-active")).unwrap();
+    let name = idle.file_name().unwrap().to_str().unwrap().to_owned();
+    let parent = idle.parent().unwrap().to_path_buf();
+    prune(&parent);
+    assert!(!idle.exists());
+    // Another test's run may prune or clean up here as well.
+    remove_dropped();
+    let left = fs::read_dir(&parent).unwrap().flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(&format!("{DROPPED_PREFIX}{name}"))
+    });
+    assert!(!left);
+    assert!(active.exists());
+    // A directory moved aside is never given to a session.
+    assert!(checked(&parent.join(format!("{DROPPED_PREFIX}{name}"))).is_none());
+    fs::remove_dir_all(active).unwrap();
+}
+
+#[test]
+fn a_directory_moved_aside_asks_for_a_cleanup() {
+    let first = create("claude-code", &session("pending")).unwrap();
+    let parent = first.parent().unwrap().to_path_buf();
+    let aside = parent.join(format!("{DROPPED_PREFIX}test-{}", std::process::id()));
+    fs::create_dir(&aside).unwrap();
+    prune(&parent);
+    assert!(take_pending());
+    let _ = fs::remove_dir_all(aside);
+    fs::remove_dir_all(first).unwrap();
 }

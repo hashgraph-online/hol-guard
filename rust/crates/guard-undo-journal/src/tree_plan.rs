@@ -6,17 +6,20 @@
 //! or pipe, and nothing outside a scoped snapshot's named paths. Such a
 //! directory is "clean". Each clean directory whose parent is not clean is
 //! cloned once; every file under it names its place in that clone. Files
-//! directly in a directory that is not clean are kept one at a time, as
-//! before, and so is every file of a tree whose clone failed.
+//! directly in a directory that is not clean are cloned one at a time, and so
+//! is every file of a tree whose clone failed. Many of them share one tree.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::DirBuilder;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::DirBuilderExt;
 
 use nix::fcntl::{openat, OFlag, AT_FDCWD};
 use nix::sys::stat::{fstat, Mode};
 
 use crate::at::{self, Kind};
 use crate::capture::Capture;
+use crate::dropped::REMOVED_AT_ONCE;
 use crate::record::{components, encode, Prior};
 use crate::sharing::{self, open_parent_cached, Cloned, Wanted, WantedTree};
 use crate::trees;
@@ -149,18 +152,42 @@ impl Plan {
         if !capture.clones() {
             return Ok(Vec::new());
         }
-        let mut names = Vec::new();
-        let mut files = Vec::new();
-        for (path, entry) in &self.entries {
-            if matches!(entry, Entry::File { .. })
-                && !ancestors(path).any(|dir| trees.contains_key(dir))
-            {
-                let (name, target) = capture.writer.new_blob();
-                names.push(name);
-                files.push(Wanted { path, target });
-            }
-        }
+        let loose: Vec<&Vec<u8>> = self
+            .entries
+            .iter()
+            .filter(|(path, entry)| {
+                matches!(entry, Entry::File { .. })
+                    && !ancestors(path).any(|dir| trees.contains_key(dir))
+            })
+            .map(|(path, _)| path)
+            .collect();
+        // Many files go together into one tree, which a settled run drops in
+        // one step. A few are as quick to remove one at a time.
+        let together = (loose.len() > REMOVED_AT_ONCE)
+            .then(|| capture.writer.new_tree())
+            .filter(|(_, tree)| DirBuilder::new().mode(0o700).create(tree).is_ok());
+        let (names, files): (Vec<String>, Vec<Wanted<'_>>) = loose
+            .into_iter()
+            .enumerate()
+            .map(|(number, path)| {
+                let (name, target) = match &together {
+                    Some((name, tree)) => {
+                        let number = number.to_string();
+                        (
+                            trees::file_in_tree(name, number.as_bytes()),
+                            tree.join(number),
+                        )
+                    }
+                    None => capture.writer.new_blob(),
+                };
+                (name, Wanted { path, target })
+            })
+            .unzip();
         let cloned = sharing::clone_files(root, &files, capture.deadline())?;
+        if let Some((_, tree)) = together {
+            // No kept file would name an unused tree, so it goes now.
+            let _ = std::fs::remove_dir(tree);
+        }
         Ok(cloned.into_iter().zip(names).collect())
     }
 

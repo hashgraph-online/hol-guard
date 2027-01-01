@@ -167,9 +167,9 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
 - **One temporary directory per session.** With contained entry on, every contained run in a
   harness session gets the same `$TMPDIR`, so a file one call leaves there is still there for the
   next. The directory sits in a per-user directory under the system temporary directory, is open
-  to your user alone, and is removed after 12 idle hours. A run refuses a directory that is a link,
-  belongs to someone else, or is open to other users. Other paths a run creates outside the
-  workspace stay unwritable until the session journal lands.
+  to your user alone, and is removed in the background after 12 idle hours. A run refuses a
+  directory that is a link, belongs to someone else, or is open to other users. Other paths a run
+  creates outside the workspace stay unwritable until the session journal lands.
 - **Box-owned caches.** Every common package manager and build tool cache (npm, Yarn, pnpm, Bun,
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a

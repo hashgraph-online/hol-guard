@@ -27,6 +27,8 @@ use crate::trees;
 pub(crate) struct Dropped {
     /// Trees no kept file is in, each removed whole.
     pub(crate) trees: Vec<PathBuf>,
+    /// How many files those trees hold.
+    pub(crate) tree_files: usize,
     /// Single copies, and unneeded files of a tree that stays.
     pub(crate) blobs: Vec<String>,
 }
@@ -52,6 +54,7 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
         keep
     });
     let mut dropped = Vec::new();
+    let mut tree_files = 0;
     for (tree, files) in unneeded {
         let whole = match needed.get(&tree) {
             None => true,
@@ -59,6 +62,7 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
         };
         if whole {
             dropped.push(writer.blob_path(&tree));
+            tree_files += files.len();
         } else {
             // A tree that stays holds its unneeded files too: they go, so
             // the journal keeps no more than the record counts.
@@ -71,6 +75,7 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
     }
     Dropped {
         trees: dropped,
+        tree_files,
         blobs,
     }
 }

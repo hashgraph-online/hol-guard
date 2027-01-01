@@ -6,12 +6,13 @@
 //! in a directory of this user's sessions under the system temporary
 //! directory, each owned by this user and closed to everyone else. The
 //! sandbox takes it as a writable root only when [`checked`] accepts it, and
-//! a directory idle for longer than [`MAX_IDLE`] is removed the next time any
-//! session creates one.
+//! a directory idle for longer than [`MAX_IDLE`] is moved aside the next time
+//! any session creates one, and removed in the background.
 
 use std::fs::{self, DirBuilder, File};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
@@ -27,12 +28,17 @@ const DIGEST_CHARS: usize = 32;
 pub const MAX_IDLE: Duration = Duration::from_secs(12 * 60 * 60);
 /// A cache clone left unplaced this long is removed.
 const STAGING_IDLE: Duration = Duration::from_secs(60 * 60);
+/// A directory moved aside, for a background process to remove.
+const DROPPED_PREFIX: &str = ".dropped-";
 /// The longest session id that names a directory.
 const MAX_SESSION_BYTES: usize = 256;
 /// Session directories looked at when pruning, at most.
 const PRUNE_SCAN: usize = 1024;
 /// Stale session directories removed per creation, at most.
 const PRUNE_LIMIT: usize = 16;
+
+/// Whether a directory moved aside may be waiting to be removed.
+static PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Where this user's session directories live, under the canonical system
 /// temporary directory.
@@ -124,6 +130,46 @@ pub fn checked(path: &Path) -> Option<PathBuf> {
     closed_directory(path).then(|| path.to_path_buf())
 }
 
+/// Move an idle session's directory out of the way, for a background process
+/// to remove.
+fn set_aside(path: &Path, name: &str) -> bool {
+    let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH) else {
+        return false;
+    };
+    let aside = format!("{DROPPED_PREFIX}{name}-{}", now.as_nanos());
+    let moved = fs::rename(path, path.with_file_name(aside)).is_ok();
+    if moved {
+        PENDING.store(true, Ordering::Release);
+    }
+    moved
+}
+
+/// Whether directories moved aside may still be there since this was last
+/// asked. The caller then starts a process that calls [`remove_dropped`].
+pub fn take_pending() -> bool {
+    PENDING.swap(false, Ordering::AcqRel)
+}
+
+/// Remove every directory moved aside. Nothing uses them any more, so this
+/// may run while sessions do.
+pub fn remove_dropped() {
+    let Some(parent) = parent().filter(|parent| closed_directory(parent)) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(DROPPED_PREFIX)
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Remove session directories idle for longer than [`MAX_IDLE`].
 fn prune(parent: &Path) {
     let Ok(entries) = fs::read_dir(parent) else {
@@ -138,7 +184,12 @@ fn prune(parent: &Path) {
         let path = entry.path();
         // A cache clone a failed seeding left behind; see
         // `contained_cache_seed`. Only this user can write this directory.
-        let staging = entry.file_name().to_string_lossy().starts_with(".seed-");
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let dropped = name.starts_with(DROPPED_PREFIX);
+        let staging = dropped || name.starts_with(".seed-");
+        if dropped {
+            PENDING.store(true, Ordering::Release);
+        }
         if !staging && checked(&path).is_none() {
             continue;
         }
@@ -156,7 +207,13 @@ fn prune(parent: &Path) {
             })
             .and_then(|modified| now.duration_since(modified).ok());
         let limit = if staging { STAGING_IDLE } else { MAX_IDLE };
-        if idle.is_some_and(|idle| idle > limit) && fs::remove_dir_all(&path).is_ok() {
+        if idle.is_none_or(|idle| idle <= limit) {
+            continue;
+        }
+        // A session's directory can hold whole package caches, so the run
+        // that finds it only moves it aside. What is still there long after
+        // that lost its remover, and is removed here.
+        if (!staging && set_aside(&path, &name)) || fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }
     }
