@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::super::tests::{codex_home, TOKEN};
 use super::*;
 use crate::claude_hook_bridge_fixture::Exchange;
+use crate::codex_approval_page::open_pending_with_source;
 use crate::pyjson::parse_mapping_lone_surrogates;
 
 /// Daemon answers with what `pending_pretool_approval` returned for each in

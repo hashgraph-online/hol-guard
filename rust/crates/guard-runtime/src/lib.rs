@@ -66,7 +66,6 @@ mod approval_gate_settings_binding;
 mod approval_gate_state;
 mod approval_gate_verify;
 mod approval_link;
-mod approval_page_reuse;
 mod approval_persist_select_op;
 mod approval_proof_op;
 mod approval_queue_identity_op;
@@ -315,6 +314,7 @@ mod cloud_review_event;
 mod cloud_sync_privacy;
 mod codex_app_server_socket;
 mod codex_app_server_target_op;
+mod codex_approval_page;
 mod codex_config_rpc;
 mod codex_config_switch;
 #[path = "adapters/detection/codex_detect.rs"]

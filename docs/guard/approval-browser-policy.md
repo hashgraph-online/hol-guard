@@ -18,12 +18,15 @@ their existing timing and deduplication rules.
 
 ## One page at a time in Codex
 
-An open approval page lists every waiting request and moves to the next one
-after an answer. So while the request the last page was opened for is still
-unanswered, the Codex native bridge opens no further page. The new request is
-filed and waited for as usual, appears in the open page within about twelve
-seconds, and its link is printed by the hook. After five minutes without an
-answer, the next request opens a new page, in case the first was closed.
+The Codex native bridge opens one approval page at a time. While the request
+the last page was opened for is still unanswered, a new request is filed and
+waited for as usual, and the hook prints its link, but its page waits. It opens
+when the earlier request is answered, or after five minutes in case that page
+was closed. Each page comes from its own signed link, because a link lets you
+decide that one request only.
+
+If the hook runs out of time first, the request stays in the approval list and
+its link still works.
 
 Before this, a Codex session nobody was watching opened one page per request.
 On a small Windows machine the browser then used so much of the processor that
