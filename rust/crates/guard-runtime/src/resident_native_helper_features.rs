@@ -274,6 +274,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::aibom_instruction_trust::FEATURE,
     crate::aibom_mcp_surface_trust::FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
+    crate::aibom_scanner_attribution::FEATURE,
     crate::scanner_analyzer_availability::FEATURE,
     crate::scanner_release_binding::FEATURE,
     crate::scanner_release_declarations::FEATURE,

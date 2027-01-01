@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 from ..approval_gate_nudge import approval_gate_posture
 from ..command_probes import without_command_probes
 from ..harness_version_api import compatibility_or_unknown
+from ..native_aibom_attribution import NativeAibomAttributionError
 from ..native_aibom_summaries import NativeAibomSummariesError
 from ..native_command_state import CommandStateRefusedError, CommandStateUnavailableError
 from ..native_daemon_peer import load_guard_daemon_endpoint_url
@@ -439,7 +440,7 @@ def _run_guard_doctor_command(
     with nullcontext() if args.harness else without_command_probes():
         try:
             payload["aibom"] = build_aibom_status_payload(store, context, generated_at=_now())
-        except (NativeAibomSummariesError, NativeInventoryUrlRedactionError) as error:
+        except (NativeAibomSummariesError, NativeInventoryUrlRedactionError, NativeAibomAttributionError) as error:
             # The rest of the report still diagnoses why the resident is missing.
             payload["aibom"] = {"available": False, "error": str(error)}
     from ..harness_posture import harness_posture_summary

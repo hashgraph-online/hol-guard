@@ -30,6 +30,7 @@ mod aibom_op;
 mod aibom_paths;
 mod aibom_primary_content;
 mod aibom_report_summaries_op;
+mod aibom_scanner_attribution;
 mod aibom_skill_rules;
 mod aibom_skills;
 mod aibom_stored_export_batch;
