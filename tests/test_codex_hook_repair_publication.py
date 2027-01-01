@@ -121,8 +121,7 @@ def test_invalid_apply_marker_never_downgrades_to_a_write(prepared_repair, monke
             repair.publish_codex_hook_repair(_authorize(prepared, owner))
         assert refused.value.reason == "codex_hook_recovery_invalid"
         assert not manifest.exists()
-        assert hook_publication_pending(context.guard_home)
-        assert recover_hook_publication(context.guard_home)
+        # A confirmed publication rolls back before the refusal returns.
         assert not hook_publication_pending(context.guard_home)
 
 
@@ -179,8 +178,7 @@ def test_repair_refuses_missing_marker_or_extra_fields(prepared_repair, monkeypa
             repair.publish_codex_hook_repair(_authorize(prepared, owner))
         assert refused.value.reason == "codex_hook_recovery_invalid"
         assert not manifest.exists()
-        assert hook_publication_pending(context.guard_home)
-        assert recover_hook_publication(context.guard_home)
+        # A confirmed publication rolls back before the refusal returns.
         assert not hook_publication_pending(context.guard_home)
 
 

@@ -18,8 +18,8 @@ import pytest
 
 from codex_plugin_scanner.guard import native_execution as decision_module
 from codex_plugin_scanner.guard import native_resident_decision as shared
-from codex_plugin_scanner.guard.hook_review.hook_fail_closed import _review_document
-from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError
+from codex_plugin_scanner.guard.native_hook_availability import offline_availability
+from codex_plugin_scanner.guard.native_resident_decision import ResidentDecisionError, resident_document
 
 _URL = "http://127.0.0.1:4781/requests/abc"
 _RESULT = {
@@ -77,8 +77,12 @@ def _inputs(**changes: object) -> dict[str, Any]:
 
 
 def _ask(deadline: float | None = None, **changes: object) -> dict[str, Any]:
-    return _review_document(
-        "silent_review_block", _inputs(**changes), guard_home=Path("/home/dev/.hol-guard"), deadline=deadline
+    return resident_document(
+        offline_availability()["resident_transport"]["decision"],
+        "silent_review_block",
+        _inputs(**changes),
+        guard_home=Path("/home/dev/.hol-guard"),
+        deadline=deadline,
     )
 
 

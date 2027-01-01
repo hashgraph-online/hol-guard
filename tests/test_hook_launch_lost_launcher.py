@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 
@@ -87,12 +88,17 @@ def test_the_child_never_sees_the_launch_line_request(tmp_path: Path) -> None:
     assert "announce" not in request.lower()
 
 
+class _JobOptions(TypedDict, total=False):
+    allow_windows_breakaway: bool
+    windows_kill_on_job_close: bool
+
+
 @pytest.mark.parametrize(
     ("options", "ends_with_launcher"),
     [({}, True), ({"allow_windows_breakaway": True}, False), ({"windows_kill_on_job_close": False}, False)],
 )
 def test_only_a_child_held_in_its_job_ends_with_a_windows_launcher(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], ends_with_launcher: bool
+    monkeypatch: pytest.MonkeyPatch, options: _JobOptions, ends_with_launcher: bool
 ) -> None:
     traces: list[LaunchTrace] = []
 
@@ -127,7 +133,9 @@ def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch:
         started = f'{{"launch":"started","pid":{child.pid},"marker":"began"}}'
         lost = _launch(_stuck_launcher(tmp_path / "launcher", _STARTING, started))
         assert lost.containment_failed
-        launcher_pid = launch._LOST_LAUNCHES[0].process.pid
+        process = launch._LOST_LAUNCHES[0].process
+        assert process is not None
+        launcher_pid = process.pid
         asked: list[dict[str, object]] = []
 
         def settle(operation: dict[str, object], **_kwargs: object) -> dict[str, object]:
@@ -165,6 +173,7 @@ def test_a_launcher_killed_while_starting_its_child_is_settled_by_its_session(
 ) -> None:
     assert _launch(_stuck_launcher(tmp_path / "launcher", _STARTING)).containment_failed
     [lost] = launch._LOST_LAUNCHES
+    assert lost.process is not None
     session = lost.process.pid
     answers: list[object] = [None, [session + 1], [True], [session]]
 
@@ -195,18 +204,44 @@ def test_a_runtime_that_does_not_know_sessions_still_settles_a_group(
     assert not launch._containment_failed(launcher=sys.executable)
 
 
+def _recovery_query(trace: LaunchTrace) -> dict[str, object]:
+    """Read the worker's first recovery request without acting on any process."""
+    from codex_plugin_scanner.guard.native_hook_direct import _DRIVER
+    from codex_plugin_scanner.guard.native_stdio import exchange
+
+    from .native_runtime_fixtures import _resolve_native_hook_runtime
+
+    queries: list[dict[str, object]] = []
+
+    def observe(step: dict[str, object]) -> dict[str, object]:
+        query = step["query"]
+        assert isinstance(query, dict)
+        queries.append(query)
+        return {"ok": True, "answer": {"stopped": []}}
+
+    result = exchange(
+        _resolve_native_hook_runtime(),
+        time.monotonic() + 5,
+        _DRIVER,
+        {"quarantine": {"traces": [trace.observation()], "pids": []}},
+        observe,
+    )
+    assert isinstance(result, dict)
+    return queries[0]
+
+
 def test_a_session_is_looked_at_only_once_the_launcher_and_its_lines_are_done() -> None:
     process = subprocess.Popen(["sleep", "60"])
     try:
         trace = LaunchTrace(process=process, leads_session=True, starting=True)
-        assert trace.lost_session() is None
+        assert "sessions" not in _recovery_query(trace)
         process.kill()
         process.wait()
-        assert trace.lost_session() is None
+        assert "sessions" not in _recovery_query(trace)
         trace.output_ended = True
-        assert trace.lost_session() == {"id": process.pid, "group": None}
+        assert _recovery_query(trace)["sessions"] == [{"id": process.pid, "group": None}]
         trace.leads_session = False
-        assert trace.lost_session() is None
+        assert "sessions" not in _recovery_query(trace)
     finally:
         process.kill()
         process.wait()
@@ -228,9 +263,9 @@ def test_launch_lines_are_read_to_their_end_before_the_output_closes(tmp_path: P
         _launch(_stuck_launcher(tmp_path / f"launcher-{attempt}", _STARTING))
         [lost] = launch._LOST_LAUNCHES
         until = time.monotonic() + 5
-        while lost.lost_session() is None and time.monotonic() < until:
+        while not lost.output_ended and time.monotonic() < until:
             time.sleep(0.01)
-        assert lost.lost_session() is not None
+        assert "sessions" in _recovery_query(lost)
         launch._LOST_LAUNCHES.clear()
 
 
@@ -243,7 +278,7 @@ def test_a_lost_launch_line_never_proves_that_nothing_started(tmp_path: Path, mo
     [lost] = launch._LOST_LAUNCHES
     lost.announces = True
     assert not lost.child_ended()
-    assert lost.lost_session() is not None
+    assert "sessions" in _recovery_query(lost)
 
 
 def test_a_launcher_that_is_still_exiting_is_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -264,7 +299,7 @@ def test_a_windows_launchers_exit_ends_its_job() -> None:
     started = LaunchTrace(windows_job=True, process=process, output_ended=True, starting=True, child_pid=731)
     unknown = LaunchTrace(windows_job=True, process=process, output_ended=True, starting=True)
     assert started.child_ended()
-    assert started.lost_group() is None
+    assert "groups" not in _recovery_query(started)
     assert not unknown.child_ended()
 
 

@@ -14,7 +14,7 @@ import sys
 import sysconfig
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -78,79 +78,54 @@ def hook_validation_deadline(deadline: float | None) -> Iterator[None]:
 
 
 def _python_package_roots() -> tuple[Path, ...]:
-    """Return package roots belonging to the running Python installation.
+    """Resolve interpreter facts using the installer's packaged search list."""
+    from .native_hook_availability import offline_availability
 
-    ``sysconfig`` supplies the authoritative purelib/platlib locations for the
-    active interpreter.  The explicit prefix-derived candidates cover common
-    POSIX venv and distro layouts, including Debian/Ubuntu ``dist-packages``,
-    without trusting an arbitrary directory merely because it has a familiar
-    basename.  ``site`` and the installed ``codex_plugin_scanner`` location cover
-    pipx/venv layouts where the active purelib spelling differs from the path
-    that imported the package.
-    """
-
+    layout = offline_availability()["interpreter_layout"]
     roots: set[Path] = set()
 
-    def add_root(value: str | Path | None) -> None:
-        if value is None:
-            return
-        try:
-            roots.add(Path(value).expanduser().resolve(strict=False))
-        except (OSError, RuntimeError):
-            return
+    def collect(value: object) -> None:
+        if isinstance(value, str) and value:
+            with suppress(OSError, RuntimeError):
+                roots.add(Path(value).expanduser().resolve(strict=False))
 
     try:
-        configured_paths = sysconfig.get_paths()
+        paths = sysconfig.get_paths()
+        for key in layout["sysconfig"]:
+            collect(paths.get(key))
     except (AttributeError, OSError, ValueError):
-        configured_paths = {}
-    for key in ("purelib", "platlib"):
-        value = configured_paths.get(key)
-        if isinstance(value, str) and value:
-            add_root(value)
+        pass
 
     try:
         import site
 
-        getsitepackages = getattr(site, "getsitepackages", None)
-        if callable(getsitepackages):
-            site_packages = getsitepackages()
-            if isinstance(site_packages, (list, tuple)):
-                for value in site_packages:
-                    if isinstance(value, str) and value:
-                        add_root(value)
-        getusersitepackages = getattr(site, "getusersitepackages", None)
-        if callable(getusersitepackages):
-            user_site = getusersitepackages()
-            if isinstance(user_site, str) and user_site:
-                add_root(user_site)
+        read_sites = getattr(site, "getsitepackages", None)
+        locations = read_sites() if callable(read_sites) else ()
+        if isinstance(locations, (list, tuple)):
+            for location in locations:
+                collect(location)
+        collect(site.getusersitepackages())
     except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
         pass
 
     try:
         import codex_plugin_scanner
 
-        package_file = getattr(codex_plugin_scanner, "__file__", None)
-        if isinstance(package_file, str) and package_file:
-            # site-packages/codex_plugin_scanner/__init__.py -> site-packages
-            add_root(Path(package_file).expanduser().resolve(strict=False).parent.parent)
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+        source = codex_plugin_scanner.__file__
+        if isinstance(source, str) and source:
+            roots.add(Path(source).expanduser().resolve(strict=False).parent.parent)
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
         pass
 
-    version_dirs = {
-        f"python{sys.version_info.major}",
-        f"python{sys.version_info.major}.{sys.version_info.minor}",
-    }
-    for prefix_value in {sys.prefix, sys.exec_prefix}:
-        if not prefix_value:
+    for prefix in {sys.prefix, sys.exec_prefix}:
+        if not prefix:
             continue
         try:
-            prefix = Path(prefix_value).expanduser().resolve(strict=False)
+            base = Path(prefix).expanduser().resolve(strict=False)
         except (OSError, RuntimeError):
             continue
-        for lib_dir in ("lib", "lib64"):
-            for version_dir in version_dirs:
-                for package_dir in ("site-packages", "dist-packages"):
-                    add_root(prefix / lib_dir / version_dir / package_dir)
+        for suffix in layout["suffixes"]:
+            collect(str(base / suffix.format(major=sys.version_info.major, minor=sys.version_info.minor)))
 
     return tuple(sorted(roots, key=str))
 

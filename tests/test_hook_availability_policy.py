@@ -41,6 +41,7 @@ def test_availability_denies_inspection_and_high_impact_without_review(tmp_path:
     )
     assert allow["reason_code"] == "native_pre_tool_unavailable"
     assert allow["policy_action"] == "block"
+    assert isinstance(allow["hookSpecificOutput"], dict)
     assert allow["hookSpecificOutput"]["permissionDecision"] == "deny"
     deny = availability_harness_response(
         harness="cursor",
@@ -93,7 +94,7 @@ def _dispatch_metadata(harness, **fields):
 
 
 def _dispatch_reply(harness, event, route):
-    return {"worker_dispatch": {"harness": harness, "event": event, "route": route, "call": "review", "claim": True}}
+    return {"harness": harness, "event": event, "route": route, "call": "review", "claim": True}
 
 
 @pytest.mark.parametrize(
@@ -105,30 +106,37 @@ def test_worker_event_route_projects_only_routing_metadata(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
-    def project(request, *, guard_home, deadline):
+    def project(_driver, limit, frame, _respond, **_transport):
+        request = frame["library"]
         assert request == {
             "event": "copilotPermissionRequest",
             "worker_dispatch": _dispatch_metadata("copilot", tool_name="Read"),
         }
-        assert guard_home == tmp_path
-        assert deadline == 123.0
+        assert limit == 123.1
         if route is None:
             return {"event_name": "PermissionRequest"}
         return _dispatch_reply("copilot", event, route)
 
-    monkeypatch.setattr(policy, "_native_availability", project)
-    assert policy.native_worker_event_route(
-        {
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", project)
+    plan = policy.native_worker_dispatch(
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={
             "event": "copilotPermissionRequest",
             "tool_name": "Read",
             "tool_input": {"path": "sample.txt"},
             "tool_response": "output",
         },
+        default="copilot",
         harness="copilot",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == ((event, route, None) if event is not None else (None, None, None))
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        (event, route, None) if event is not None else (None, None, None)
+    )
 
 
 @pytest.mark.parametrize(
@@ -140,7 +148,8 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
 ) -> None:
     from codex_plugin_scanner.guard import native_hook_availability as policy
 
-    def project(request, **_transport):
+    def project(_driver, _limit, frame, _respond, **_transport):
+        request = frame["library"]
         if forwarded is None:
             assert request == {
                 "hook_event_name": "PostToolUse",
@@ -150,14 +159,23 @@ def test_worker_event_route_omits_oversized_tool_names_but_preserves_routing(
         assert request["worker_dispatch"] == _dispatch_metadata("claude-code", tool_name=forwarded)
         return _dispatch_reply("claude-code", "PostToolUse", "claude_question")
 
-    monkeypatch.setattr(policy, "_native_availability", project)
-    assert policy.native_worker_event_route(
-        {"hook_event_name": "PostToolUse", "tool_name": tool_name},
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", project)
+    plan = policy.native_worker_dispatch(
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={"hook_event_name": "PostToolUse", "tool_name": tool_name},
+        default="claude-code",
         harness="claude-code",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=None,
-    ) == ("PostToolUse", "hook_review" if forwarded is None else "claude_question", None)
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        "PostToolUse",
+        "hook_review" if forwarded is None else "claude_question",
+        None,
+    )
 
 
 @pytest.mark.parametrize("standalone_route", ["permission_passthrough", None])
@@ -171,24 +189,32 @@ def test_worker_route_uses_local_rust_when_older_resident_only_supplies_event(
         lambda *_args, **_kwargs: {"event_name": "PermissionRequest"},
     )
 
-    def standalone(request, *, deadline):
+    def standalone(_driver, limit, frame, _respond, **_transport):
+        request = frame["library"]
         assert request == {
             "event": "copilotPermissionRequest",
             "worker_dispatch": _dispatch_metadata("copilot"),
         }
-        assert deadline == 123.0
+        assert limit == 123.1
         if standalone_route is None:
             return {"event_name": "PermissionRequest"}
         return _dispatch_reply("copilot", "copilotPermissionRequest", standalone_route)
 
-    monkeypatch.setattr(policy, "_runtime_availability", standalone)
-    assert policy.native_worker_event_route(
-        {"event": "copilotPermissionRequest"},
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_stdio.driver_exchange", standalone)
+    plan = policy.native_worker_dispatch(
+        home_dir=tmp_path,
+        workspace=None,
+        binding=lambda: None,
+        payload={"event": "copilotPermissionRequest"},
+        default="copilot",
         harness="copilot",
-        event_name=None,
+        event=None,
         guard_home=tmp_path,
         deadline=123.0,
-    ) == (("copilotPermissionRequest", standalone_route, None) if standalone_route is not None else (None, None, None))
+    )
+    assert (plan.get("event"), plan.get("route"), plan.get("response")) == (
+        ("copilotPermissionRequest", standalone_route, None) if standalone_route is not None else (None, None, None)
+    )
 
 
 @pytest.mark.parametrize("harness", ["Claude_Code", None])
@@ -293,8 +319,9 @@ def test_unavailable_event_response_is_decoded_from_native_projection(monkeypatc
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "post_toolcall"},
+        "unavailable_event",
         "pi",
+        payload={"hook_event_name": "post_toolcall"},
         guard_home=tmp_path,
         deadline=12.0,
         record_post_tool_activity=True,
@@ -334,13 +361,15 @@ def test_unavailable_event_response_can_request_native_pre_tool_activity(monkeyp
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "beforeShellExecution"},
+        "unavailable_event",
         "codex",
+        payload={"hook_event_name": "beforeShellExecution"},
         guard_home=tmp_path,
         deadline=12.0,
         record_pre_tool_activity=True,
     )
     assert answer is not None and answer["activity_recorded"] is True
+    assert isinstance(calls[0]["params"], dict)
     assert calls[0]["params"]["record_pre_tool_activity"] is True
 
 
@@ -360,10 +389,12 @@ def test_unavailable_event_response_can_request_rust_watch_continue(monkeypatch,
 
     monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_render.native_render_cli", render)
     answer = native_unavailable_event_response(
-        {"hook_event_name": "PreToolUse"},
+        "unavailable_event",
         "pi",
+        payload={"hook_event_name": "PreToolUse"},
         guard_home=tmp_path,
         watch_continue=True,
     )
     assert answer is not None and answer["watch_continue"] is True
+    assert isinstance(calls[0]["params"], dict)
     assert calls[0]["params"]["watch_continue"] is True

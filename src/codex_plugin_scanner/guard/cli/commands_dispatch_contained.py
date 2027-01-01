@@ -63,6 +63,88 @@ def _lane_wait_seconds(guard_home: Path) -> float:
     return float(plan["wait_ms"]) / 1000
 
 
+def forward_contained_command(
+    args: argparse.Namespace, context: HarnessContext, workspace: Path | None, store: GuardStore
+) -> int | None:
+    """Let a capable selected runtime claim and finish the call exactly once."""
+    import signal
+    import socket
+    import subprocess
+    import threading
+    from contextlib import suppress
+
+    from ..desktop_core_currency import superseded_desktop_core
+    from ..hook_review.hook_worker import HookWorker
+    from ..native_runtime import _verified_selection, native_runtime_status
+    from ..native_runtime_request_scope import _status_binary_unchanged
+
+    if workspace is None or sys.platform not in {"darwin", "linux"}:
+        return None
+    status = native_runtime_status(deadline_monotonic=time.monotonic() + 10)
+    selected = _verified_selection(status, "contained-cli-sink-v1")
+    if selected is None or superseded_desktop_core() is not None:
+        return None
+    if threading.current_thread() is not threading.main_thread() or not _status_binary_unchanged(status):
+        return 126
+    command = [
+        str(selected[0].path),
+        "contained-workspace-sink",
+        "--cli-timeout-seconds",
+        str(args.timeout_seconds),
+        "--harness",
+        str(args.harness),
+        "--guard-home",
+        str(context.guard_home),
+        "--workspace",
+        str(workspace),
+        "--request-file",
+        str(args.request_file),
+        "--request-sha256",
+        str(args.request_sha256),
+        "--home",
+        str(context.home_dir),
+    ]
+    worker: HookWorker | None = None
+    child: subprocess.Popen[bytes] | None = None
+    handlers = {}
+
+    def forward(signum: int, _frame: object) -> None:
+        if child is not None:
+            with suppress(OSError):
+                child.send_signal(signum)
+
+    try:
+        host, peer = socket.socketpair()
+        with host, peer:
+            host.settimeout(35)
+            with subprocess.Popen(command, stdin=peer.fileno()) as child:
+                try:
+                    peer.close()
+                    for sig in (signal.SIGINT, signal.SIGTERM):
+                        handlers[sig] = signal.signal(sig, forward)
+                    request = host.recv(1)
+                    if request == b"P":
+                        worker = HookWorker(store=store, workspace=workspace, home_dir=context.home_dir)
+                    if request in (b"P", b"L") and superseded_desktop_core() is None:
+                        host.sendall(b"+")
+                except BaseException:
+                    # Popen waits on context exit, even if the handshake timed out.
+                    with suppress(OSError):
+                        child.kill()
+                    raise
+                finally:
+                    host.close()
+                code = child.wait()
+                return code if code >= 0 else 128 - code
+    except (OSError, ValueError, RuntimeError):
+        return 126
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+        if worker is not None:
+            worker.close()
+
+
 def _run_guard_execute_contained_test_command(
     args: argparse.Namespace,
     *,
@@ -72,6 +154,16 @@ def _run_guard_execute_contained_test_command(
     store: GuardStore | None = None,
     **_kwargs: object,
 ) -> int:
+    if guard_home is None or workspace is None or context is None or store is None:
+        return 126
+
+    # Only parsed CLI launches own the process signals and standard streams.
+    # Embedded callers supply their own authority and execution context.
+    if getattr(args, "guard_command", None) == "execute-contained-test":
+        result = forward_contained_command(args, context, workspace, store)
+        if result is not None:
+            return result
+
     from ..desktop_core_currency import OUT_OF_SYNC_REASON, superseded_desktop_core
     from ..native_payload_facts import HOOK_EXECUTION_ENVIRONMENT_KEY, current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
@@ -81,9 +173,6 @@ def _run_guard_execute_contained_test_command(
     from ..runtime.restricted_workspace_grant_lookup import grant_store
     from .commands_hook_native_authority import try_native_hook_authority
     from .contained_failure_note import record_contained_failure
-
-    if guard_home is None or workspace is None or context is None or store is None:
-        return 126
 
     def execution_workspace(original: dict[str, object]) -> Path:
         if "cwd" not in original:

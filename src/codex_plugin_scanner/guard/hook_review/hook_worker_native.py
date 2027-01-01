@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from ..native_hook_availability import offline_availability
 from ..native_hook_direct import _DRIVER as _DRIVER
 from ..native_hook_direct import dispatch_native_review
-from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_posture_granted,
 )
+from ..native_hook_review_binding import admission_channels
 from ..native_policy_fence_window import PolicySourceFenceBusyError
 from ..native_resident_client import (
     native_resident_client_failure_code,
@@ -42,11 +42,11 @@ from .hook_worker_unavailable import structured_outage_overlay, unavailable_even
 
 
 def _edge_harness_response(edge: Mapping[str, object], deadline: float | None = None) -> dict[str, object]:
-    """Return the native rendering, including observations from legacy edges."""
+    """The worker completes transition observations before handing off the reply."""
     rendered = edge["harness_response"]
     if not isinstance(rendered, dict):
         raise ValueError(_OUTAGES["invalid"]["reason_code"])
-    return completed_harness_response(rendered, edge, deadline)
+    return rendered
 
 
 _OUTAGES = offline_availability()["pre_tool"]["outages"]
@@ -158,6 +158,7 @@ class HookWorkerNativeMixin:
             "claim": claim_saved_approval,
             "writer": callable(getattr(self.activity_writer, writer_methods()["pre"], None)),
             "uncertain": post_tool_evidence is not None and post_tool_evidence.uncertain,
+            "submitted": post_tool_evidence is not None and post_tool_evidence.activity_submitted,
             "deferred": defer_accepted_recording,
             "workspace": workspace is not None,
             "state": 0 if policy_snapshot is None else 1 + int(policy_snapshot.get("mode") == "enforce"),
@@ -166,7 +167,7 @@ class HookWorkerNativeMixin:
         def dispatch(request: dict[str, Any], nested: NestedExchange | None) -> dict[str, object]:
             nonlocal accepted_edge, accepted_receipt, native_event, native_harness
             if deadline is not None and time.monotonic() >= deadline:
-                return {"ok": True, "answered": False, "uncertain": True}
+                return {"ok": True, "answered": False, "uncertain": True, "skipped": True}
             edge, direct_answer = dispatch_native_review(
                 self,
                 operation=request,
@@ -181,8 +182,6 @@ class HookWorkerNativeMixin:
                 deadline=deadline,
                 policy_snapshot=policy_snapshot,
                 recording_only=recording_only,
-                defer_accepted_recording=defer_accepted_recording,
-                claim_saved_approval=claim_saved_approval,
                 **({"post_tool_evidence": post_tool_evidence} if post_tool_evidence is not None else {}),
             )
             reply: dict[str, object] = {
@@ -193,6 +192,8 @@ class HookWorkerNativeMixin:
             }
             if edge is None:
                 return reply
+            if direct_answer and edge.get("outcome") == "defer":
+                return {**reply, "answered": False}
             accepted_edge = edge
             if post_tool_evidence is not None:
                 post_tool_evidence.observe_edge(direct_answer, edge.get("activity_recorded") is True)
@@ -205,6 +206,7 @@ class HookWorkerNativeMixin:
                 native_event, native_harness = str(edge["event_name"]), str(edge["harness"])
                 reply.update(
                     edge=edge,
+                    admission={**admission_channels(self.store), "claim": delivery.claim} if delivery else None,
                     accepted=accepted_receipt is not None,
                     combined=final_pre_tool_handoff_supported(self),
                     expired=deadline is not None and time.monotonic() >= deadline,
@@ -269,15 +271,19 @@ class HookWorkerNativeMixin:
             if op == "post":
                 if post_tool_evidence is not None:
                     post_tool_evidence.activity_submitted = True
-                submit_post_tool_edge(
+                submitted = submit_post_tool_edge(
                     self,
                     harness=native_harness,
                     payload=payload,
                     receipt=accepted_receipt,
                     receipt_recorded=request["receipt_recorded"],
-                    activity_recorded=accepted_edge.get("activity_recorded") is True,
-                    discovery_recorded=accepted_edge.get("post_tool_discovery_recorded") is True,
+                    activity_recorded=request["activity_recorded"],
+                    discovery_recorded=request["discovery_recorded"],
+                    write=request["write"],
                 )
+                return {"ok": True, "submitted": submitted}
+            if op == "post_activity":
+                self._record_post_tool_activity(harness=native_harness, event=request["event"], payload=payload)
             elif op == "receipt":
                 submit_edge_receipt(self, accepted_receipt, recorded=False)
             elif op == "activity":
@@ -313,13 +319,20 @@ class HookWorkerNativeMixin:
             edge = accepted_edge
             return _edge_harness_response(edge, deadline), True
         if not accepted_edge:
-            if post_tool_evidence is not None and post_tool_evidence.claim_outage_activity(event_name, {}):
+            if outcome.get("unavailable") is True:
+                reason_code = outcome["reason_code"]
+                record = outcome["record"] is True
+            else:
+                # A lost driver reply leaves only the packaged outage plan.
+                reason_code = unavailable_event_code(event_name)
+                record = post_tool_evidence is not None and post_tool_evidence.claim_outage_activity(event_name, {})
+            if record and post_tool_evidence is not None:
+                post_tool_evidence.activity_submitted = True
                 self._record_post_tool_activity(
                     harness=harness,
                     payload=payload,
                     event=event_name,
                 )
-            reason_code = unavailable_event_code(event_name)
             return (
                 _record_unavailable_native(
                     self,
@@ -348,6 +361,7 @@ class HookWorkerNativeMixin:
         if delivery is not None:
             if outcome.get("reviewed") is True:
                 delivery.reviewed_harness = native_harness
+                delivery.routes = tuple(outcome["routes"])
             if "activity_recorded" in outcome:
                 delivery.activity_recorded = outcome["activity_recorded"] is True
         return response, True

@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import pytest
 
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
-from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
-from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call, native_review_settle
+from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+from tests.native_pause_support import native_hook_review_pause_preview, native_review_settle
+from tests.test_native_review_admitted_call import admit_accepted_call
 
 
 class _PauseStore:
@@ -57,7 +58,8 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 ) -> None:
     review = hook_native_review_approval
     clock = SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(pause_transport, "time", clock)
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     lookups: list[dict[str, object]] = []
     expired = case.startswith("expired_")
     saved = case == "saved_deny" or case.startswith("expired_saved")
@@ -87,7 +89,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         "native_saved_decision_response",
         lambda *_a, **_k: {"decision": "deny", "status": "saved"} if saved else None,
     )
-    monkeypatch.setattr(review, "admit_accepted_call", lambda *_a, **kwargs: kwargs["response"])
+    monkeypatch.setattr(review.AdmissionWriter, "record", lambda *_a: False)
 
     pause = partial(
         review.pause_native_pre_tool_for_approval,
@@ -116,6 +118,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
         if saved or custom:
             assert verdict["decision"] == "deny"
         else:
+            assert isinstance(verdict["hookSpecificOutput"], dict)
             assert verdict["hookSpecificOutput"]["permissionDecision"] == ("allow" if case == "reuse" else "deny")
     if saved:
         assert verdict["status"] == "saved"
@@ -136,7 +139,7 @@ def test_pause_reuse_plan_keeps_the_review_and_spend_boundaries(
 def test_pending_pause_rejects_a_projection_that_queues_a_review(tmp_path: Path) -> None:
     store = _PauseStore({"reuse": "pending", "action": "queue", "without_reuse": None})
     with pytest.raises(pause_transport.NativeHookReviewPauseError, match="unavailable"):
-        pause_transport.native_hook_review_pause_preview(
+        native_hook_review_pause_preview(
             store,
             harness="codex",
             artifact_id="artifact",
@@ -161,9 +164,8 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     review = hook_native_review_approval
-    monkeypatch.setattr(
-        hook_native_review_pause_selection, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0)
-    )
+    monkeypatch.setattr(pause_transport, "time", SimpleNamespace(monotonic=lambda: 10.0, time=lambda: 100.0))
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     if outcome in {"oversize", "scalar_lost", "scalar_malformed"}:
         monkeypatch.setattr(pause_transport, "GUARD_STORE_MAX_REQUEST_BYTES", 1)
     calls: list[tuple[str, dict[str, object]]] = []
@@ -210,9 +212,9 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
     monkeypatch.setattr(review, "native_saved_decision_response", lambda *_a, **_k: None)
     monkeypatch.setattr(
-        review,
-        "admit_accepted_call",
-        (lambda *_a, **kwargs: kwargs["response"]) if outcome == "oversize" else unexpected,
+        review.AdmissionWriter,
+        "record",
+        (lambda *_a: False) if outcome == "oversize" else unexpected,
     )
     monkeypatch.setattr(
         review, "fail_closed_pre_tool", lambda *_a, **kwargs: {"decision": "deny", "reason_code": kwargs["reason_code"]}
@@ -232,6 +234,7 @@ def test_terminal_reuse_owns_the_spend_and_receipt_without_retry(
     )
 
     if outcome in {"gone", "oversize", "pending"}:
+        assert isinstance(response["hookSpecificOutput"], dict)
         assert response["hookSpecificOutput"]["permissionDecision"] == ("allow" if allowed else "deny")
     else:
         assert response["decision"] == ("allow" if allowed else "deny")
@@ -258,7 +261,8 @@ def test_oversized_completion_cannot_start_a_scalar_spend_after_expiry(tmp_path:
         return 1
 
     clock = SimpleNamespace(monotonic=lambda: now, time=lambda: 100.0)
-    monkeypatch.setattr(hook_native_review_pause_selection, "time", clock)
+    monkeypatch.setattr(pause_transport, "time", clock)
+    monkeypatch.setattr(hook_native_review_approval, "time", pause_transport.time)
     monkeypatch.setattr(pause_transport, "_request_bytes", size)
     review = hook_native_review_approval
     monkeypatch.setattr(review, "native_exact_command_block_response", lambda *_a, **_k: None)
@@ -301,8 +305,9 @@ def test_reuse_settle_prefers_the_pause_effect_bridge() -> None:
     call = store.calls[0]
     assert call["action"] == "reuse"
     assert call["method"] == "settle_native_review_reuse"
-    assert call["args"]["spend"] is True  # type: ignore[index]
-    assert call["args"]["spend_before_ms"] == 1234  # type: ignore[index]
+    assert isinstance(call["args"], dict)
+    assert call["args"]["spend"] is True
+    assert call["args"]["spend_before_ms"] == 1234
 
 
 class _LegacySettleStore:
@@ -334,11 +339,13 @@ def test_reuse_settle_falls_back_for_an_older_store() -> None:
     assert store.calls[0]["peek"] is True
 
 
+class _UnsupportedMethodError(RuntimeError):
+    reason = "native_guard_store_method_unknown"
+
+
 class _BridgeUnavailableStore(_LegacySettleStore):
     def native_review_pause_effect(self, **_kwargs: object) -> object:
-        error = RuntimeError("older resident")
-        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
-        raise error
+        raise _UnsupportedMethodError("older resident")
 
 
 def test_reuse_settle_retries_the_direct_method_when_bridge_is_unknown() -> None:
@@ -377,9 +384,7 @@ class _AdmissionBridgeUnavailableStore:
 
     def native_review_pause_effect(self, **kwargs: object) -> object:
         self.bridge_calls.append(kwargs)
-        error = RuntimeError("older resident")
-        error.reason = "native_guard_store_method_unknown"  # type: ignore[attr-defined]
-        raise error
+        raise _UnsupportedMethodError("older resident")
 
     def record_native_review_admission(self, **kwargs: object) -> object:
         self.direct_calls.append(kwargs)
@@ -402,7 +407,8 @@ def test_accepted_saved_review_uses_the_pause_effect_bridge() -> None:
     )
     assert store.calls[0]["action"] == "saved_decision"
     assert store.calls[0]["method"] == "record_native_review_admission"
-    assert store.calls[0]["args"]["payload"]["tool_use_id"] == "call-1"  # type: ignore[index]
+    assert isinstance(store.calls[0]["args"], dict)
+    assert store.calls[0]["args"]["payload"]["tool_use_id"] == "call-1"
 
 
 def test_accepted_saved_review_falls_back_to_direct_admission_with_relay_call() -> None:

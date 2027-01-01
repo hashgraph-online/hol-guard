@@ -37,9 +37,18 @@ def function_node(path: Path, name: str, *, class_name: str | None = None) -> as
     return candidates[0]
 
 
-def function_calls(node: ast.AST) -> set[str]:
+def function_calls(node: ast.AST, *, local_only: bool = False) -> set[str]:
     calls: set[str] = set()
-    for child in ast.walk(node):
+    pending = [node]
+    while pending:
+        child = pending.pop()
+        if (
+            local_only
+            and child is not node
+            and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef))
+        ):
+            continue
+        pending.extend(ast.iter_child_nodes(child))
         if not isinstance(child, ast.Call):
             continue
         if isinstance(child.func, ast.Name):
@@ -325,8 +334,20 @@ def _bridge_failures(root: Path) -> list[str]:
                 'result = edge_projection({"raw": facts}, nested, limit, forward)',
                 '"features": list(status.capabilities.features)',
                 'if step["op"] != "transmit":',
-                'encoded = encode_frame_payload(step["frame"], raw)',
+                '"payload_bytes": len(raw),',
+                'encoded = join_frame(step["frame"], raw)',
                 'if result.get("accepted") is True and isinstance(response_payload, dict):',
+            ),
+        )
+    )
+    failures.extend(
+        required_tokens(
+            root / "rust/crates/guard-runtime/src/worker_envelope.rs",
+            (
+                'input["payload_bytes"].as_u64().ok_or(INVALID)?',
+                "guard_contracts::MAX_NATIVE_REQUEST_BYTES",
+                ".checked_sub(header.len() + suffix.len())",
+                "if size > available as u64 {",
             ),
         )
     )
@@ -337,6 +358,7 @@ def _bridge_failures(root: Path) -> list[str]:
                 "let Ok(admitted) = admission::admit(facts) else {",
                 'let options = &admitted["options"];',
                 ".extend(options.as_object().ok_or(INVALID)?.clone());",
+                'frame["payload_bytes"] = host["payload_bytes"].clone();',
                 "let Ok(envelope) = envelope::build(&frame) else {",
                 "response::inspect(",
                 '"admitted":admitted',
@@ -423,19 +445,22 @@ def _worker_failures(root: Path) -> list[str]:
     # direct call. Every link must still reach the snapshot-bound native edge.
     for path, name, class_name, callee in review_chain:
         node = function_node(path, name, class_name=class_name)
-        if callee not in function_calls(node):
+        # A nested retry callback cannot establish that the initial review ran.
+        if callee not in function_calls(node, local_only=name == "review_native_edge"):
             failures.append(f"{class_name or 'module'}.{name} does not invoke {callee}")
     native_edge_snapshot = function_node(
         native_hook, "_review_native_edge_with_snapshot", class_name="HookWorkerNativeMixin"
     )
     if "dispatch_native_review" not in function_calls(native_edge_snapshot):
         failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge")
+    if "exchange" not in function_calls(native_edge_snapshot):
+        failures.append("HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke exchange")
     direct_path = root / "src/codex_plugin_scanner/guard/native_hook_direct.py"
     if not direct_path.is_file():
         failures.append("missing native review transport")
     else:
         calls = function_calls(function_node(direct_path, "dispatch_native_review"))
-        for required in ("exchange", "native_hook_direct", "_review_raw_hook_native"):
+        for required in ("native_hook_direct", "_review_raw_hook_native"):
             if required not in calls:
                 failures.append(f"dispatch_native_review does not invoke {required}")
     # The resident renders the harness response for the edge decision; the

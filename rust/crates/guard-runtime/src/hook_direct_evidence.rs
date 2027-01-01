@@ -490,7 +490,7 @@ pub(crate) use drain_ops::{
     HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_FEATURE,
     HOOK_DIRECT_EVIDENCE_SHUTDOWN_RECOVERY_V2_FEATURE,
 };
-pub(crate) use drain_ops::{delivery_plan, worker};
+pub(crate) use drain_ops::{delivery_plan, worker, worker_post};
 #[cfg(any(unix, windows))]
 pub(crate) use drain_ops::{
     start_native_consumer, HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE,

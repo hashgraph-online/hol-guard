@@ -94,9 +94,6 @@ fn decode(facts: &Value, mode: &str, reply: &Value) -> Result<Value, String> {
         );
     }
     let plan = PauseContinuation::from_wire(&facts["inputs"]).map_err(|_| INVALID)?;
-    if mode == "claimed" {
-        return preview(&plan, reply, false, true);
-    }
     if !reply.is_object() {
         if reply.is_string() && super::selection::valid_reuse(reply).is_ok() {
             return Ok(json!({"reuse":reply}));
@@ -151,9 +148,37 @@ pub(super) fn drive(
     mode: &str,
     call: &mut impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
+    let peer = &facts["peer"];
+    let supports = |name: &str| {
+        peer["features"]
+            .as_array()
+            .is_some_and(|features| features.iter().any(|value| value == name))
+    };
     if mode == "claimed" {
-        let reply = call(json!({"op":"claimed"}))?;
-        return decode(facts, mode, &reply["value"]);
+        // Negotiate before touching the store. Even a read can record an
+        // audit, so a missing acknowledgement cannot be retried.
+        let plan = PauseContinuation::from_wire(&facts["inputs"]).map_err(|_| INVALID)?;
+        let claim = facts["claim"].as_bool().ok_or(INVALID)?;
+        let scalar = !claim
+            && peer["identified"] == true
+            && peer["version"] == "3.62.0"
+            && supports(super::FEATURE)
+            && !supports(super::REUSE_FALLBACK_FEATURE);
+        let reply = call(
+            json!({"op":"claimed","plan":(!scalar).then_some(&facts["inputs"]),
+            "spend_before_ms":claim.then_some(&facts["spend_before_ms"])}),
+        )?;
+        if reply["failed"] == true || reply.get("value").is_none() {
+            return Err(INVALID.into());
+        }
+        if scalar {
+            let value = &reply["value"];
+            if !value.is_null() && !matches!(value.as_str(), Some("allowed" | "blocked")) {
+                return Err(INVALID.into());
+            }
+            return preview(&plan, &plan.preview(value.clone()), false, true);
+        }
+        return preview(&plan, &reply["value"], false, true);
     }
     let complete = mode == "complete";
     if facts["effect"] != true {
@@ -177,7 +202,7 @@ pub(super) fn drive(
     match mode {
         "inspect" => {
             args["select_without_spend"] = json!(true);
-            if facts["inspection"] == INSPECTION_FEATURE {
+            if facts["has_verdict"] == true && supports(INSPECTION_FEATURE) {
                 kind = "inspection"
             }
         }
@@ -189,7 +214,16 @@ pub(super) fn drive(
         _ => return Err(INVALID.into()),
     }
     let mut step = json!({"op":"effect","method":method,"args":args,"attach":kind,"bounded":matches!(kind,"terminal"|"inspection")});
+    if kind == "terminal" {
+        step["args"]["render_expired_retry"] = json!(true);
+        if facts["inputs"]["containment_receipt_only"] == true {
+            step["args"]["terminal_selection"] = json!({"render_containment":true});
+        }
+    }
     if matches!(kind, "terminal" | "inspection" | "complete") {
+        if complete {
+            call(json!({"op":"deadline"}))?;
+        }
         let size = call(json!({"op":"measure","step":step}))?;
         if size["fits"] != true {
             if complete {
@@ -200,6 +234,11 @@ pub(super) fn drive(
             } else {
                 "preview"
             };
+            if mode == "terminal" {
+                let args = step["args"].as_object_mut().ok_or(INVALID)?;
+                args.remove("render_expired_retry");
+                args.remove("terminal_selection");
+            }
             step["attach"] = json!(kind);
             step["bounded"] = json!(false);
         }

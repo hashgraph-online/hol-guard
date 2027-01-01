@@ -1,8 +1,4 @@
-"""Route hook rendering to Rust and deliver fixed envelopes during an outage.
-
-Only Rust interprets a verdict or removes approval links. If both native
-renderers miss the deadline, the deny contains no verdict-derived text.
-"""
+"""Deliver fixed Rust envelopes during an outage."""
 
 from __future__ import annotations
 
@@ -10,23 +6,12 @@ import json
 from collections.abc import Mapping
 from contextlib import suppress
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
 from ..contracts.evidence import EVIDENCE_DELIVERY as EVIDENCE_DELIVERY
-from ..native_hook_availability import (
-    canonical_harness,
-    offline_availability,
-    standalone_fail_closed_verdict,
-    standalone_queue_failure,
-)
-from ..native_hook_render import (
-    native_render_cli,
-    native_render_fail_closed_response,
-    native_render_fail_closed_verdict,
-)
-from ..native_resident_decision import ResidentDecisionError, resident_document
+from ..native_hook_availability import canonical_harness, offline_availability
+from ..native_hook_render import native_render_fail_closed_response
 
 ENVELOPES_CONTRACT_PATH: Final = (
     Path(__file__).resolve().parent.parent / "contracts" / "hook-fail-closed-envelopes.v1.json"
@@ -57,11 +42,13 @@ def _load_contract() -> dict[str, Any]:
 _CONTRACT: Final = _load_contract()
 PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = offline_availability()
-_DECISION = OFFLINE_AVAILABILITY["resident_transport"]["decision"]
-_review_document = partial(resident_document, _DECISION)
 WORKSPACE_STEPS: Final[dict[str, Any]] = OFFLINE_AVAILABILITY["workspace_steps"]
 CURSOR_LAUNCH: Final[dict[str, Any]] = _CONTRACT["cursor_launch"]
-CURSOR_REPLIES: Final[dict[str, object]] = _CONTRACT["cursor_replies"]
+CURSOR_PROTOCOL: Final = {
+    "transport": CURSOR_LAUNCH,
+    "replies": _CONTRACT["cursor_replies"],
+    "completion": _CONTRACT["cursor_completion"],
+}
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
     name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
 }
@@ -139,66 +126,6 @@ def package_block(harness: str, reason: str | None, reason_code: str) -> dict[st
     """Deliver the fixed package denial without another resident call."""
     message = reason if reason and reason.strip() else _CONTRACT["package_block_reason"]
     return _envelope("package_block", harness, reason=message, reason_code=reason_code)
-
-
-def render_review_queue_failure(harness: str, *, guard_home: Path, deadline: float | None) -> dict[str, object]:
-    """Ask Rust for the queue-write denial, or emit only the fixed outage envelope."""
-
-    for attempt in _DECISION["queue_attempts"]:
-        if attempt == "resident":
-            rendered = native_render_cli(
-                "review_queue_failed", harness, {"verdict": {}}, guard_home=guard_home, deadline=deadline
-            )
-            if rendered is not None and rendered[0] == "document" and rendered[1] is not None:
-                return rendered[1]
-        elif attempt == "standalone":
-            response = standalone_queue_failure(harness, deadline=deadline)
-            if response is not None:
-                return response
-    return _envelope("pre_tool", harness, **_CONTRACT["review_queue_failed"])
-
-
-def render_pre_tool_review(
-    harness: str,
-    verdict: Mapping[str, object],
-    *,
-    approval: Mapping[str, object] | None,
-    guard_home: Path,
-    deadline: float | None = None,
-) -> dict[str, object]:
-    """Resident-rendered paused review with its signed approval link, or a fixed deny.
-
-    The fixed deny carries no link: the review is still queued in the approval inbox.
-    """
-
-    inputs = {
-        "harness": harness,
-        "verdict": dict(verdict),
-        # The resident reads only the link and the request id; the stored row can be large.
-        "approval": None
-        if approval is None
-        else {key: value for key in _DECISION["approval"] if isinstance(value := approval.get(key), str)},
-        "guard_home": str(guard_home),
-    }
-    link = inputs["approval"].get("approval_url") if isinstance(inputs["approval"], dict) else None
-    approval_url = link if isinstance(link, str) else None
-    for attempt in _DECISION["attempts"]:
-        if attempt == "review":
-            with suppress(ResidentDecisionError):
-                response = _review_document(_DECISION["kind"], inputs, guard_home=guard_home, deadline=deadline)
-                if response is not None:
-                    return response
-        elif attempt == "verdict":
-            rendered = native_render_fail_closed_verdict(
-                harness, verdict, approval_url=approval_url, guard_home=guard_home, deadline=deadline
-            )
-            if rendered is not None:
-                return rendered
-        elif attempt == "standalone":
-            standalone = standalone_fail_closed_verdict(harness, verdict, approval_url=approval_url, deadline=deadline)
-            if standalone is not None:
-                return standalone
-    return fail_closed_pre_tool(harness)
 
 
 def _event_row(event_name: str, events: Mapping[str, Any], prefixes: Mapping[str, Any], default: object) -> Any:

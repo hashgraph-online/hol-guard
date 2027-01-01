@@ -4,7 +4,7 @@ use crate::resident_query_driver::{emit, identifier, receive};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-pub(crate) const FEATURE: &str = "ordered-adapter-client-v3";
+pub(crate) const FEATURE: &str = "ordered-adapter-client-v4";
 pub(crate) const COMMAND: &str = "ordered-adapter-client";
 const LIMIT: usize = 4 * 1024 * 1024 + 64 * 1024;
 const INVALID: &str = "native_hook_adapter_request_invalid";
@@ -126,6 +126,13 @@ fn queue_fields(facts: &Value) -> Result<Value, String> {
 
 fn delivery(facts: &Value) -> Value {
     let mut result = json!({"prepared":true});
+    // Pick one available store entry point before any mutation. A missing
+    // result cannot authorize a second submission through the older method.
+    if let Some(methods) = facts.get("methods").and_then(Value::as_array) {
+        result["method"] = json!(["queue_native_review_pause_effect", "queue_native_review"]
+            .into_iter()
+            .find(|method| methods.iter().any(|name| name == *method)));
+    }
     if facts["respond"] != true {
         return result;
     }

@@ -431,7 +431,7 @@ fn overlay_free_ancestors(candidate: &Path) -> bool {
 }
 
 /// Every overlay file name is absent from `directory`.
-fn overlay_absent(directory: &Path) -> bool {
+pub(crate) fn overlay_absent(directory: &Path) -> bool {
     WORKSPACE_CONFIG_FILENAMES.iter().all(|name| {
         matches!(
             std::fs::symlink_metadata(directory.join(name)),

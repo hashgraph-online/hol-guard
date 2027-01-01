@@ -9,10 +9,9 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import native_hook_edge as exact
 from codex_plugin_scanner.guard import native_stdio
 from codex_plugin_scanner.guard.native_hook_review_pause import PauseSelection
-from tests.hook_transport_support import bind_scalar
+from tests.hook_transport_support import bind_scalar, review_evidence_parts
 
 
 def _evidence(**overrides: object) -> dict[str, object]:
@@ -35,14 +34,14 @@ def _evidence(**overrides: object) -> dict[str, object]:
 
 
 def test_the_edge_evidence_is_read_as_sent() -> None:
-    assert exact.review_evidence_parts(_evidence()) == (True, "b", "t", None)
+    assert review_evidence_parts(_evidence()) == (True, "b", "t", None)
     once = _evidence(token=None, once_only_reason="compound_command")
-    assert exact.review_evidence_parts(once) == (True, "b", None, "compound_command")
+    assert review_evidence_parts(once) == (True, "b", None, "compound_command")
 
 
 def test_the_resident_decides_the_policy_binding() -> None:
     rejected = _evidence(policy_binding_valid=False, binding=None, token=None, once_only_reason="unproven_launch")
-    assert exact.review_evidence_parts(rejected) == (False, None, None, "unproven_launch")
+    assert review_evidence_parts(rejected) == (False, None, None, "unproven_launch")
 
 
 @pytest.mark.parametrize(
@@ -55,12 +54,12 @@ def test_the_resident_decides_the_policy_binding() -> None:
     ],
 )
 def test_a_wire_answer_without_one_identity_is_rejected(overrides: dict[str, object]) -> None:
-    assert exact.review_evidence_parts(_evidence(**overrides)) is None
+    assert review_evidence_parts(_evidence(**overrides)) is None
 
 
 @pytest.mark.parametrize("evidence", [None, {}, _evidence(policy_binding_valid="yes"), _evidence(binding=1)])
 def test_missing_or_malformed_evidence_proves_nothing(evidence: Mapping[str, object] | None) -> None:
-    assert exact.review_evidence_parts(evidence) is None
+    assert review_evidence_parts(evidence) is None
 
 
 def _pause(
@@ -206,6 +205,7 @@ def test_codex_non_spending_retry_leaves_admission_to_the_caller(
             return "allowed"
 
     response = _pause(review, tmp_path, _REVIEW, review_evidence=_evidence(), claim_saved_approval=False, store=Store())
+    assert isinstance(response["hookSpecificOutput"], dict)
     assert response["hookSpecificOutput"]["permissionDecision"] == "allow"
     assert response["approval_reuse_status"] == "accepted"
 

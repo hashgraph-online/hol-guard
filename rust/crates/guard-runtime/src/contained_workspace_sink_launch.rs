@@ -269,7 +269,7 @@ impl Launch<'_> {
             self.workspace,
             &self.private.path,
             self.signals,
-            RUN_TIMEOUT_SECONDS,
+            self.signals.run_seconds,
             process::Notes::Workspace(&|seen| self.heard(seen)),
             self.run_id.is_some(),
         );
@@ -382,7 +382,7 @@ impl Launch<'_> {
             &workspace,
             &self.private.path,
             self.signals,
-            RUN_TIMEOUT_SECONDS,
+            self.signals.run_seconds,
             process::Notes::Workspace(&|seen| self.heard(seen)),
             // Linux keeps no denial log to tag.
             false,

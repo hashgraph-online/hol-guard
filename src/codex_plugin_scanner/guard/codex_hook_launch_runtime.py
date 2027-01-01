@@ -154,11 +154,15 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
         return True
 
     def observe() -> list[dict[str, object]]:
-        return [{"group": trace.lost_group(), "session": trace.lost_session()} for trace in _LOST_LAUNCHES]
+        return [trace.observation() for trace in _LOST_LAUNCHES]
 
     def probe(step: dict[str, object]) -> dict[str, object] | None:
-        if step["op"] == "check" and isinstance(query := step.get("query"), dict):
-            answer = native_launcher_call({**query, "op": "check_survivors"}, launcher=launcher, deadline=deadline)
+        if (
+            step["op"] == "check"
+            and isinstance(query := step.get("query"), dict)
+            and query.get("op") == "check_survivors"
+        ):
+            answer = native_launcher_call(query, launcher=launcher, deadline=deadline)
         elif step["op"] == "inspect" and isinstance(ids := step.get("ids"), list):
             answer = inspect_reaped_sessions(ids, deadline)
         else:

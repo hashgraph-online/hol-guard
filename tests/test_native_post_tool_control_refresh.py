@@ -86,8 +86,9 @@ def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
     # A contained test run publishes its own snapshot while the tool runs, so
     # the result review must rebind instead of answering fail-safe.
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 4, "mode": "observe"}))
-    plan = Mock(return_value={"decision": "refresh", "generation": 3, "replacement_mode": "any_acknowledged"})
-    monkeypatch.setattr(review, "native_review_retry_decision", plan)
+    refresh = {"decision": "refresh", "generation": 3, "replacement_mode": "any_acknowledged"}
+    plan = Mock(return_value={"decision": refresh})
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", plan)
     # Another supersession must not spend a second refresh or extend the deadline.
     codes = [review.SNAPSHOT_NOT_CURRENT_ERROR, second_failure]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
@@ -107,7 +108,7 @@ def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
     [
         {"decision": "unavailable"},
         None,
-        {"decision": "refresh"},
+        {"decision": "refresh", "generation": 4},
         {"decision": "refresh", "replacement_mode": "unknown"},
         {"decision": "refresh", "replacement_mode": "enforce"},
         {"decision": "refresh", "replacement_mode": "any_acknowledged", "generation": 4},
@@ -117,7 +118,7 @@ def test_superseded_post_tool_snapshot_retries_under_refreshed_binding(
 def test_post_tool_snapshot_requires_native_refresh_plan(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: dict[str, object] | None
 ) -> None:
-    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value=decision))
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", Mock(return_value={"decision": decision}))
     reasons, calls = _post_tool_rejections(
         worker, tmp_path, monkeypatch, [review.SNAPSHOT_NOT_CURRENT_ERROR], time.monotonic() + 2
     )
@@ -153,8 +154,9 @@ def test_post_tool_refresh_needs_deadline_and_publisher(
 def test_post_tool_refresh_failure_keeps_unavailable_answer(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    plan = Mock(return_value={"decision": "refresh", "replacement_mode": "any_acknowledged"})
-    monkeypatch.setattr(review, "native_review_retry_decision", plan)
+    refresh = {"decision": "refresh", "generation": 3, "replacement_mode": "any_acknowledged"}
+    plan = Mock(return_value={"decision": refresh})
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", plan)
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(side_effect=error))
     codes = [review.SNAPSHOT_NOT_CURRENT_ERROR]
     reasons, calls = _post_tool_rejections(worker, tmp_path, monkeypatch, codes, time.monotonic() + 2)
