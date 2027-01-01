@@ -401,15 +401,14 @@ impl Engine {
                 &pending.message,
             )? {
                 if round.plan.project_brief.is_some() && reply == round_inbox::BRIEF_UNAVAILABLE {
-                    t.inbox
-                        .as_mut()
-                        .ok_or(RuntimeError::ScopeDenied)?
-                        .brief_unavailable = true;
-                    // Keep the cursor on the inbox. No local turn can start.
-                    return match t.save_and_wake(&self.home, network, false, &mut self.agents) {
-                        Err(RuntimeError::ContextStale) => Ok(()),
-                        _ => Err(RuntimeError::ScopeDenied),
-                    };
+                    let inbox = t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?;
+                    inbox.brief_unavailable = true;
+                    match t.save_and_wake(&self.home, network, false, &mut self.agents) {
+                        Ok(()) => self.end_thread(runtime, network, false),
+                        Err(RuntimeError::ContextStale) => (),
+                        Err(error) => return Err(error),
+                    }
+                    return Ok(());
                 }
                 t.replies.push(reply);
                 match t.save_and_wake(&self.home, network, false, &mut self.agents) {

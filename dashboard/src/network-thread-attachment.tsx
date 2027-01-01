@@ -4,6 +4,15 @@ import { name } from "./network-thread-transcript";
 export const received = (a?: Attachment) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
 export type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 
+export function reviewedAttachment(
+  note: Attachment | undefined, consent: string | undefined, participants: string[][],
+  plan?: { routes: { key_id: string }[]; sender_scope: string },
+) {
+  if (!note || !consent) return note;
+  const inboxes = plan ? plan.routes.map(r => ["inbox:" + r.key_id, plan.sender_scope]) : [];
+  return { ...note, text: received(note) ? "" : note.text, approved_audience: [...inboxes, ...participants] };
+}
+
 export function useProjectBrief(note: Attachment | undefined, audience: string) {
   const [choice, setChoice] = useState("");
   useLayoutEffect(() => setChoice(""), [audience, note]);

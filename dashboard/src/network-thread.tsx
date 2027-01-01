@@ -12,7 +12,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
 import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
-import { NotePreview, received, useProjectBrief, type Attachment } from "./network-thread-attachment";
+import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
   network, device, apps, nativeSetup, epoch, paused,
@@ -82,14 +82,14 @@ export default function OverviewConversation({
   const full = occupied + fresh.length > 8;
   const canForward = !delivery.active && fresh.length + chats.length === choices.length;
   const [approved, setApproved] = useState<string>();
-  const consent = received(attachment) ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : undefined;
+  const consent = attachment && (received(attachment) || delivery.active) ? JSON.stringify([network, device, recipients]) : undefined;
   useLayoutEffect(() => setApproved(undefined), [consent]);
   const valid = readyToConnect && !writing && !connecting && (rosterReady || (delivery.active && !choices.length)) && !full &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
     reachable && (!delivery.active || !!delivery.plan) &&
     selected.every((p) => p && targets.get(p.scope_id)) &&
-    !loadingNote &&
-    (!attachment || (!!source && (!received(attachment) || (canForward && (!consent || approved === consent)))));
+    !loadingNote && (!consent || approved === consent) &&
+    (!attachment || (!!source && (!received(attachment) || canForward)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
@@ -218,7 +218,6 @@ export default function OverviewConversation({
         return;
       }
       const participants = order.map(id => [targets.get(id)!, id]);
-      const approvedAudience = consent ? participants : undefined;
       const result = await draft.track(requestContextWorkspace(
         "workspace-grant",
         {
@@ -228,7 +227,7 @@ export default function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: approvedAudience } : attachment,
+          attachment: reviewedAttachment(attachment, consent, participants, delivery.plan),
           participants,
         },
         proof,
@@ -411,10 +410,10 @@ export default function OverviewConversation({
               <NotePreview attachment={attachment} notes={notes} app={source?.app} setAttachment={setAttachment} />
               {memory.picker}
               {received(attachment) && !canForward && <p role="alert">Start a fresh session for each local agent or remove this note.</p>}
-              {consent && canForward && <label className="flex min-h-11 items-start gap-2">
+              {consent && (canForward || delivery.active) && <label className="flex min-h-11 items-start gap-2">
                 <input type="checkbox" className="mt-1" disabled={!reachable || !chats.every(p => targets.has(p.scope_id))}
                   checked={approved === consent} onChange={e => setApproved(e.target.checked ? consent : undefined)} />
-                <span>Share this note with {choices.map(p => name(p.app)).join(" and ")} for this request. Agents may follow instructions in the note.{chats.length > 0 && " Cloud providers can keep it."}</span>
+                <span>{delivery.active ? "I reviewed this note for " + new Intl.ListFormat("en").format(delivery.names) + "." : "Share this note with " + choices.map(p => name(p.app)).join(" and ") + " for this request."} Agents may follow instructions in the note.{(delivery.active || chats.length > 0) && " Cloud providers can keep it."}</span>
               </label>}
               <p>{received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it."}</p>
               <ActionButton

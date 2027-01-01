@@ -7,7 +7,8 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Saved {
-    epoch: u64,
+    #[serde(default)]
+    epoch: Option<u64>,
     slot: String,
     until: i64,
     text: String,
@@ -16,7 +17,7 @@ pub(super) struct Saved {
 pub(super) fn prune(saved: &mut Vec<Saved>, epoch: u64) -> bool {
     let before = saved.len();
     let now = chrono::Utc::now().timestamp();
-    saved.retain(|b| b.epoch == epoch && b.until > now);
+    saved.retain(|b| b.epoch == Some(epoch) && b.until > now);
     before != saved.len()
 }
 
@@ -73,14 +74,21 @@ impl Request {
             .map_err(|_| unavailable())?
             .timestamp()
             - 3600;
-        let until = sent.min(now) + 7 * 86400;
+        if sent > now {
+            return Err(unavailable());
+        }
+        let until = sent + 7 * 86400;
         if saving && prior.is_none_or(|b| b.until < until) {
+            if prior.is_none() && saved.len() >= 8 && saved.iter().all(|b| b.until > until) {
+                return Err(unavailable());
+            }
             saved.retain(|b| b.slot != slot);
+            saved.sort_by_key(|b| b.until);
             if saved.len() >= 8 {
                 saved.remove(0);
             }
             saved.push(Saved {
-                epoch,
+                epoch: Some(epoch),
                 slot,
                 until,
                 text,

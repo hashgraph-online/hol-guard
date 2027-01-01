@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DXCKrdbb.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DpAVW_t0.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DT9iPTbd.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-BcjYjDxq.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, _ as __vitePreload, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DpAVW_t0.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-BcjYjDxq.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
@@ -396,7 +396,7 @@ function SaveReply({
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DXCKrdbb.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DT9iPTbd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -612,7 +612,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DXCKrdbb.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DT9iPTbd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -902,6 +902,11 @@ function useProjects(nativeSetup, canStart, enabled, canStartOmp = false) {
   };
 }
 const received = (a) => !!a?.revision && typeof a.revision === "object" && "received" in a.revision;
+function reviewedAttachment(note, consent, participants, plan) {
+  if (!note || !consent) return note;
+  const inboxes = plan ? plan.routes.map((r) => ["inbox:" + r.key_id, plan.sender_scope]) : [];
+  return { ...note, text: received(note) ? "" : note.text, approved_audience: [...inboxes, ...participants] };
+}
 function useProjectBrief(note, audience) {
   const [choice, setChoice] = reactExports.useState("");
   reactExports.useLayoutEffect(() => setChoice(""), [audience, note]);
@@ -1036,9 +1041,9 @@ function OverviewConversation({
   const full = occupied + fresh.length > 8;
   const canForward = !delivery.active && fresh.length + chats.length === choices.length;
   const [approved, setApproved] = reactExports.useState();
-  const consent = received(attachment) ? JSON.stringify([network, device, recipients, attachment?.scope_id, attachment?.note_id, attachment?.revision]) : void 0;
+  const consent = attachment && (received(attachment) || delivery.active) ? JSON.stringify([network, device, recipients]) : void 0;
   reactExports.useLayoutEffect(() => setApproved(void 0), [consent]);
-  const valid = readyToConnect && !writing && !connecting && (rosterReady || delivery.active && !choices.length) && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && (!delivery.active || !!delivery.plan) && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!attachment || !!source && (!received(attachment) || canForward && (!consent || approved === consent)));
+  const valid = readyToConnect && !writing && !connecting && (rosterReady || delivery.active && !choices.length) && !full && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && (!delivery.active || !!delivery.plan) && selected.every((p) => p && targets.get(p.scope_id)) && !loadingNote && (!consent || approved === consent) && (!attachment || !!source && (!received(attachment) || canForward));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
   const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length && !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering && previous && previous.length > 0 && previous.every((p) => p !== void 0) ? async (app, text) => {
@@ -1150,7 +1155,6 @@ function OverviewConversation({
         return;
       }
       const participants = order.map((id) => [targets.get(id), id]);
-      const approvedAudience = consent ? participants : void 0;
       const result = await draft.track(ask(
         "workspace-grant",
         {
@@ -1160,7 +1164,7 @@ function OverviewConversation({
           network_id: network,
           device_ref: device,
           message,
-          attachment: received(attachment) ? { ...attachment, text: "", approved_audience: approvedAudience } : attachment,
+          attachment: reviewedAttachment(attachment, consent, participants, delivery.plan),
           participants
         },
         proof
@@ -1359,7 +1363,7 @@ function OverviewConversation({
         /* @__PURE__ */ jsxRuntimeExports.jsx(NotePreview, { attachment, notes, app: source?.app, setAttachment }),
         memory.picker,
         received(attachment) && !canForward && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Start a fresh session for each local agent or remove this note." }),
-        consent && canForward && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-start gap-2", children: [
+        consent && (canForward || delivery.active) && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex min-h-11 items-start gap-2", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             "input",
             {
@@ -1371,10 +1375,9 @@ function OverviewConversation({
             }
           ),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-            "Share this note with ",
-            choices.map((p) => name(p.app)).join(" and "),
-            " for this request. Agents may follow instructions in the note.",
-            chats.length > 0 && " Cloud providers can keep it."
+            delivery.active ? "I reviewed this note for " + new Intl.ListFormat("en").format(delivery.names) + "." : "Share this note with " + choices.map((p) => name(p.app)).join(" and ") + " for this request.",
+            " Agents may follow instructions in the note.",
+            (delivery.active || chats.length > 0) && " Cloud providers can keep it."
           ] })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: received(attachment) ? "Only forward with permission. Guard won’t save the note to other projects. Replies can quote it and stay in this conversation." : noteLocation + " Other chats with project access can see it." }),
