@@ -250,7 +250,7 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
     """Lend process-local handles to one native continuation. Never restart a lost exchange."""
     from ..codex_live_decision_revalidation import _unpack_native_input, codex_live_store_input
     from ..library_calls import LibraryCallError
-    from ..native_hook_review_binding import admit_accepted_call
+    from ..native_hook_review_binding import admission_channels, admit_accepted_call
     from ..native_stdio import session
     from ..project_identity import _process_directory
 
@@ -328,7 +328,7 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
                 payload=reviewed,
                 response=step["response"],
                 relay_launch={"workspace": step["workspace"], "home_dir": str(server.home_dir)},
-                live_result=step["result"],
+                routes=tuple(step["routes"]),
             )
             return {"value": True}
         raise LibraryCallError("invalid_arguments")
@@ -338,7 +338,16 @@ def _live_session(store: GuardStore, args: Mapping[str, Any], *, signed: bool) -
         request.update(message=args.get("message"), signature=args.get("signature"))
     else:
         request["args"] = {key: args.get(key) for key in ("request_id", "payload", "port", "daemon_pid", "home_dir")}
-    result = session("codex-live-session", deadline, request, respond, limit=8 * 1024 * 1024, probe=validation)
+    request["admission"] = admission_channels(store)
+    result = session(
+        "codex-live-session",
+        deadline,
+        request,
+        respond,
+        limit=8 * 1024 * 1024,
+        probe=validation,
+        feature="codex-live-session-witness-v1",
+    )
     if not isinstance(result, dict):
         raise LibraryCallError("invalid_arguments")
     return result

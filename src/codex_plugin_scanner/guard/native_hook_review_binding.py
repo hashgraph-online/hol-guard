@@ -203,6 +203,13 @@ def admitted_call_payload(payload: Mapping[str, object]) -> dict[str, object]:
     return {key: payload[key] for key in PAUSE_DELIVERY["admission"]["witness"] if key in payload}
 
 
+def admission_channels(store: object) -> dict[str, bool]:
+    return {
+        "direct": callable(getattr(store, "record_native_review_admission", None)),
+        "legacy": callable(getattr(store, "record_native_admitted_call", None)),
+    }
+
+
 class AdmissionWriter:
     """Keep witness data local and expose one store operation per callback."""
 
@@ -250,50 +257,14 @@ def admit_accepted_call(
     payload: Mapping[str, object],
     response: _Response,
     relay_launch: Mapping[str, object] | None = None,
+    routes: tuple[str, ...],
     pause_action: str | None = None,
-    claim_saved_approval: bool = True,
-    claimed: bool = False,
-    live_result: Mapping[str, object] | None = None,
 ) -> _Response:
-    """Give the resident the final review evidence before the hook returns.
-
-    ``relay_launch`` (the launch's ``workspace`` and ``home_dir``) also hands the reviewed payload to
-    the resident, which records an approved browser call for Guard's relay when the launch is
-    relayed. The resident owns that decision.
-    """
-
-    if response is None or "approval_reuse_status" not in response:
+    """Execute only the supplied store operations after the final binding check."""
+    if not routes or response is None or response.get("approval_reuse_status") != "accepted":
         return response
-    from .hook_review.hook_fail_closed import PAUSE_DELIVERY
-    from .native_hook_availability import projected_route
-
-    plan = PAUSE_DELIVERY["admission"]
-    status = response["approval_reuse_status"]
-    stamps: dict[str, object] = {
-        "harness": harness,
-        "status": status,
-        "claim": claim_saved_approval,
-        "claimed": claimed,
-    }
-    if live_result is not None:
-        tree = plan["live"]
-        stamps.update(
-            completed=live_result.get("completed"),
-            action=live_result.get("action"),
-            handled=live_result.get("review_admission_handled", False),
-        )
-    elif pause_action is not None:
-        if not isinstance(claim_saved_approval, bool) or not isinstance(claimed, bool):
-            return response
-        tree = plan["pause"].get(pause_action)
-    else:
-        tree = plan["worker"]
-    family = projected_route(tree, stamps, {})
-    if family not in plan["routes"] or not isinstance(harness, str):
-        return response
-    writer = AdmissionWriter(store, harness, payload, status, relay_launch)
-    mask = 4 * callable(writer.bridge) + 2 * callable(writer.direct) + callable(writer.legacy)
-    for route in plan["routes"][family][mask]:
+    writer = AdmissionWriter(store, harness, payload, response["approval_reuse_status"], relay_launch)
+    for route in routes:
         if not writer.record(route, pause_action):
             break
     return response

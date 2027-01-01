@@ -32,6 +32,8 @@ class ReviewDelivery:
     """Evidence from this call's edge, held until its final binding check."""
 
     reviewed_harness: str | None = None
+    claim: bool = False
+    routes: tuple[str, ...] = ()
     receipt: Mapping[str, object] | None = None
     receipt_recorded: bool = False
     activity_recorded: bool = False

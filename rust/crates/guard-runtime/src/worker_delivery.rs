@@ -29,7 +29,7 @@ mod retry;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v17";
+pub(crate) const FEATURE: &str = "worker-delivery-v18";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -195,6 +195,14 @@ impl<R: BufRead, W: Write> Session<R, W> {
             self.call(json!({"op":"activity","response":answer,"recorded":recorded,"receipt_recorded":self.receipt_recorded}))?;
         }
         let mut result = json!({"response":answer,"reviewed":reviewed});
+        if reviewed && facts["admission"].is_object() {
+            result["routes"] = crate::hook_review_admission_plan::final_routes(
+                &facts["admission"],
+                edge["harness"].as_str().ok_or(INVALID)?,
+                &answer,
+                None,
+            );
+        }
         if has("stage_activity") {
             result["activity_recorded"] = json!(recorded);
         }

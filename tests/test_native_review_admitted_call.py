@@ -7,9 +7,48 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call
+from codex_plugin_scanner.guard.mdm.runtime_request import runtime_answer
+from codex_plugin_scanner.guard.native_hook_review_binding import admission_channels
+from codex_plugin_scanner.guard.native_hook_review_binding import admit_accepted_call as write_witness
 
 PAYLOAD = {"tool_call_id": "call-1", "tool_name": "bash", "tool_input": {"command": "ls -la"}}
+
+
+def admit_accepted_call(store, *, harness, response, payload, pause_action=None, live_result=None, relay_launch=None):
+    stage = {"stage": "worker", "claim_saved_approval": True}
+    if live_result is not None:
+        stage = {
+            "stage": "live",
+            "completed": live_result["completed"],
+            "action": live_result["action"],
+            "handled": live_result.get("review_admission_handled", False),
+        }
+    elif pause_action is not None:
+        stage = {"stage": "pause", "action": pause_action, "claim_saved_approval": True, "claimed": False}
+    plan = runtime_answer(
+        "native-hook-review-admission-plan-v1",
+        "hook-review-admission-plan",
+        {
+            "harness": harness,
+            "stage": stage,
+            "approval_reuse_status": (response or {}).get("approval_reuse_status"),
+            "bridge": callable(getattr(store, "native_review_pause_effect", None)),
+            **admission_channels(store),
+        },
+        output_limit=4096,
+        timeout_seconds=5,
+        allow_bundled_helper=True,
+    )
+    assert plan is not None and isinstance(plan["routes"], list)
+    return write_witness(
+        store,
+        harness=harness,
+        response=response,
+        payload=payload,
+        routes=tuple(plan["routes"]),
+        pause_action=pause_action,
+        relay_launch=relay_launch,
+    )
 
 
 class _Store:

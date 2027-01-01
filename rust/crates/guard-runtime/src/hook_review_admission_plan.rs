@@ -102,6 +102,38 @@ impl Request {
     }
 }
 
+/// Return the ordered transports on the existing reply. Execution remains
+/// deferred until the host has crossed its final policy fence.
+pub(crate) fn final_routes(
+    host: &Value,
+    harness: &str,
+    response: &Value,
+    live: Option<&Value>,
+) -> Value {
+    let stage = match live {
+        Some(result) => Stage::Live {
+            completed: result["completed"].clone(),
+            action: result["action"].clone(),
+            handled: result
+                .get("review_admission_handled")
+                .cloned()
+                .unwrap_or(json!(false)),
+        },
+        None => Stage::Worker {
+            claim_saved_approval: host["claim"] == true,
+        },
+    };
+    let request = Request {
+        harness: harness.to_owned(),
+        approval_reuse_status: response["approval_reuse_status"].clone(),
+        bridge: false,
+        direct: host["direct"] == true,
+        legacy: host["legacy"] == true,
+        stage,
+    };
+    json!(request.routes())
+}
+
 /// Only an explicit unknown-method reply permits another write. The host
 /// retains the payload, relay launch and timestamp for the whole exchange.
 pub(crate) fn record_pause(

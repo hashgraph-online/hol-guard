@@ -41,14 +41,22 @@ def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) 
             calls.append("legacy")
 
     def deliver(action: str | None, *, claimed: bool = False, claim: bool = True) -> None:
+        from codex_plugin_scanner.guard.hook_review.hook_fail_closed import PAUSE_DELIVERY
+        from codex_plugin_scanner.guard.native_hook_availability import projected_route
+
+        plan = PAUSE_DELIVERY["admission"]
+        tree = plan["worker"] if action is None else plan["pause"].get(action)
+        family = projected_route(
+            tree, {"harness": "codex", "status": "accepted", "claim": claim, "claimed": claimed}, {}
+        )
+        routes = plan["routes"][family][5] if family in plan["routes"] else ()
         admit_accepted_call(
             Store(),
             harness="codex",
             payload={"tool_call_id": "call-1", "tool_name": "bash"},
             response={"approval_reuse_status": "accepted"},
             pause_action=action,
-            claimed=claimed,
-            claim_saved_approval=claim,
+            routes=tuple(routes),
         )
 
     deliver("reuse", claimed=True)

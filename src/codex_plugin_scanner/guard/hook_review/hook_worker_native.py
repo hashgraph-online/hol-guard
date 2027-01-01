@@ -14,6 +14,7 @@ from ..native_hook_render import (
     native_allowed_exact_command_block_response,
     native_posture_granted,
 )
+from ..native_hook_review_binding import admission_channels
 from ..native_policy_fence_window import PolicySourceFenceBusyError
 from ..native_resident_client import (
     native_resident_client_failure_code,
@@ -204,6 +205,7 @@ class HookWorkerNativeMixin:
                 native_event, native_harness = str(edge["event_name"]), str(edge["harness"])
                 reply.update(
                     edge=edge,
+                    admission={**admission_channels(self.store), "claim": delivery.claim} if delivery else None,
                     accepted=accepted_receipt is not None,
                     combined=final_pre_tool_handoff_supported(self),
                     expired=deadline is not None and time.monotonic() >= deadline,
@@ -347,6 +349,7 @@ class HookWorkerNativeMixin:
         if delivery is not None:
             if outcome.get("reviewed") is True:
                 delivery.reviewed_harness = native_harness
+                delivery.routes = tuple(outcome["routes"])
             if "activity_recorded" in outcome:
                 delivery.activity_recorded = outcome["activity_recorded"] is True
         return response, True

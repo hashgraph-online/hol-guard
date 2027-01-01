@@ -8,6 +8,7 @@ use std::io::{BufRead, Write};
 
 pub(crate) const COMMAND: &str = "codex-live-session";
 pub(crate) const FEATURE: &str = "codex-live-session-v1";
+pub(crate) const WITNESS_FEATURE: &str = "codex-live-session-witness-v1";
 const INVALID: &str = "invalid_arguments";
 const LIMIT: usize = 8 * 1024 * 1024;
 
@@ -78,6 +79,7 @@ fn project(input: &Value, prepared: &Value, id: &str) -> Option<Value> {
 fn continue_call(
     args: Value,
     signed: bool,
+    admission: &Value,
     mut call: impl FnMut(Value) -> Result<Value, String>,
 ) -> Result<Value, String> {
     let payload = &args["payload"];
@@ -176,9 +178,25 @@ fn continue_call(
             .get("review_admission_handled")
             .is_none_or(|flag| flag == false)
     {
-        call(
-            json!({"op":"witness","response":fresh,"workspace":review["workspace"],"result":result}),
-        )?;
+        if admission.is_object() {
+            let routes = crate::hook_review_admission_plan::final_routes(
+                admission,
+                "codex",
+                &fresh,
+                Some(&result),
+            );
+            if routes.as_array().is_some_and(|rows| !rows.is_empty()) {
+                call(
+                    json!({"op":"witness","routes":routes,"workspace":review["workspace"],
+                    "response":fresh}),
+                )?;
+            }
+        } else {
+            // Retain the original callback shape for installed v1 hosts.
+            call(
+                json!({"op":"witness","response":fresh,"workspace":review["workspace"],"result":result}),
+            )?;
+        }
     }
     result
         .as_object_mut()
@@ -242,7 +260,7 @@ pub(crate) fn run(mut input: impl BufRead, mut output: impl Write) -> Result<(),
     } else {
         request["args"].clone()
     };
-    let result = continue_call(args, signed, |request| {
+    let result = continue_call(args, signed, &request["admission"], |request| {
         emit(&mut output, json!({"request":request}), LIMIT)?;
         let reply = if request["op"] == "prepare" {
             // The decoded live input permits 96 levels inside the store and reply envelopes.

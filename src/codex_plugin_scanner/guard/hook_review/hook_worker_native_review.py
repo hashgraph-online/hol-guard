@@ -300,7 +300,7 @@ def _review_native_edge_once(
 
     fenced: bool | None = None
     unleased_binding: str | None = None
-    delivery = ReviewDelivery(attempt=post_tool_evidence)
+    delivery = ReviewDelivery(attempt=post_tool_evidence, claim=claim_saved_approval)
     try:
         with native_review_fence(
             policy_snapshot=policy_snapshot,
@@ -427,7 +427,7 @@ def _review_native_edge_once(
             return admit_accepted_call(
                 worker.store,
                 harness=delivery.reviewed_harness,
-                claim_saved_approval=claim_saved_approval,
+                routes=delivery.routes,
                 payload=payload,
                 response=response,
                 relay_launch=relay_launch(workspace, home_dir, claim=claim_saved_approval),
