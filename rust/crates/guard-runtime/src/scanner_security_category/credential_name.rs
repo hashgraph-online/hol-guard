@@ -1,5 +1,6 @@
 //! Static credential-shaped identifier classifier, with no value lookup.
-fn regex_fold(ch: char) -> char {
+// Python re.I matches ASCII letters against these four extra scalars.
+pub(super) fn regex_ascii_fold(ch: char) -> char {
     match ch {
         '\u{0130}' | '\u{0131}' => 'i',
         '\u{017f}' => 's',
@@ -17,7 +18,7 @@ pub fn credential_name(name: &str, indirect: bool) -> bool {
             return false;
         }
     }
-    let folded: String = name.chars().map(regex_fold).collect();
+    let folded: String = name.chars().map(regex_ascii_fold).collect();
     let parts = folded.split('_').collect::<Vec<_>>();
     for (i, part) in parts.iter().enumerate() {
         if [

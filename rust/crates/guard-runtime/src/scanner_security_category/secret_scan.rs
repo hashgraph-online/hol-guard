@@ -1,5 +1,6 @@
 //! Historical first static credential finding; parser facts remain scoped.
 use super::{
+    credential_name::regex_ascii_fold,
     field_maps, literal_end, private_key_scan,
     python_word_table::WORD,
     secret_candidates::{self, Candidate, Visit},
@@ -41,7 +42,7 @@ fn word(c: char) -> bool {
     WORD.get(i).is_some_and(|(a, b)| *a <= v && v <= *b)
 }
 fn test_filename(name: &str) -> bool {
-    let n = name.to_lowercase();
+    let n = name.chars().map(regex_ascii_fold).collect::<String>();
     n.starts_with("test_")
         || n.rsplit_once('.').is_some_and(|(stem, ext)| {
             !ext.is_empty()
@@ -114,16 +115,6 @@ fn splitlines(s: &str) -> Vec<&str> {
     }
     lines
 }
-// CPython re.I expands ASCII letter matching to these four Unicode
-// scalars, without expanding a single character or changing word boundaries.
-fn regex_ascii_fold(c: char) -> char {
-    match c {
-        '\u{0130}' | '\u{0131}' => 'i',
-        '\u{017f}' => 's',
-        '\u{212a}' => 'k',
-        _ => c.to_ascii_lowercase(),
-    }
-}
 fn illustrative_context(lines: &[&str], line: usize, known: bool) -> bool {
     if known {
         return true;
@@ -188,7 +179,7 @@ pub fn scan(content: &str, facts: &Facts, limit: usize) -> Option<Option<usize>>
         .map(|p| p.to_lowercase())
         .collect::<Vec<_>>();
     let suffix = facts.suffix.to_lowercase();
-    let name = parts.last().map_or("", String::as_str);
+    let name = facts.parts.last().copied().unwrap_or("");
     let example = DOCS.contains(&suffix.as_str())
         || parts.iter().any(|p| EXAMPLES.contains(&p.as_str()))
         || test_filename(name);
@@ -375,6 +366,35 @@ fn unicode_documentation_context_preserves_first_secret_line() {
         assert_eq!(
             scan(&format!("{context}\n{fixture}\n"), &facts, 10_000),
             Some(expected)
+        );
+    }
+}
+
+#[test]
+fn unicode_test_filename_preserves_legacy_scoped_stand_in_values() {
+    for (name, expected) in [
+        ("teſt_config.py", None),
+        ("config.teſt.py", None),
+        ("config.ſpec.py", None),
+        ("test_config.py", None),
+        ("config.test.py", None),
+        ("TEST_CONFIG.PY", None),
+        ("config.py", Some(1)),
+        ("teſting_config.py", Some(1)),
+    ] {
+        let parts = [name];
+        let facts = Facts {
+            parts: &parts,
+            suffix: ".py",
+            python: &[],
+            shell: &[],
+            lexical_text_spans: None,
+            tsx_code_limit: None,
+        };
+        assert_eq!(
+            scan("password=\"new-secret-token\"\n", &facts, 10_000),
+            Some(expected),
+            "{name}"
         );
     }
 }

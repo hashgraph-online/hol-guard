@@ -1,5 +1,6 @@
 //! Conservative static documentation-vs-setting context classification.
 //! It accepts only preidentified scanner candidate spans and never executes text.
+use super::credential_name::regex_ascii_fold as fold;
 use super::python_word_table::WORD;
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}')
@@ -16,14 +17,6 @@ fn word(c: char) -> bool {
         }
     })
     .is_ok()
-}
-fn fold(c: char) -> char {
-    match c {
-        '\u{0130}' | '\u{0131}' => 'i',
-        '\u{017f}' => 's',
-        '\u{212a}' => 'k',
-        _ => c.to_ascii_lowercase(),
-    }
 }
 fn token_at(chars: &[char], index: usize, phrase: &str) -> Option<usize> {
     if index > 0 && word(chars[index - 1]) {

@@ -1,5 +1,6 @@
 //! Existing static credential detector grammar. Results contain only source
 //! spans and detector IDs; no credential values are returned or looked up.
+use super::credential_name::regex_ascii_fold as fold;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub detector: usize,
@@ -10,14 +11,6 @@ pub struct Candidate {
 }
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}')
-}
-fn fold(c: char) -> char {
-    match c {
-        '\u{0130}' | '\u{0131}' => 'i',
-        '\u{017f}' => 's',
-        '\u{212a}' => 'k',
-        _ => c.to_ascii_lowercase(),
-    }
 }
 fn lit(chars: &[char], i: usize, s: &str, insensitive: bool) -> Option<usize> {
     let end = i.checked_add(s.chars().count())?;
