@@ -1,9 +1,63 @@
 //! Accessors for services owned by one resident policy store.
 use super::PolicySnapshotStore;
 
+// A command control refresh can advance the write counter without changing
+// any rules. Compare the authenticated policies outside the store lock. Never
+// bridge missing publications, a key rotation, or an intervening policy edit.
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn same_delivery_policy(
+    previous: &super::PolicySnapshotV3,
+    next: &super::PolicySnapshotV3,
+) -> bool {
+    if previous.generation.checked_add(1) != Some(next.generation) {
+        return false;
+    }
+    if previous.policy_digest == next.policy_digest {
+        return true;
+    }
+    let Some(old) = previous
+        .command_extensions
+        .as_ref()
+        .and_then(|b| b.authority.as_ref())
+    else {
+        return false;
+    };
+    let mut candidate = next.clone();
+    let Some(new) = candidate
+        .command_extensions
+        .as_mut()
+        .and_then(|b| b.authority.as_mut())
+    else {
+        return false;
+    };
+    if old.mutation_revision.checked_add(1) != Some(new.mutation_revision) {
+        return false;
+    }
+    new.mutation_revision = old.mutation_revision;
+    guard_policy_snapshot::policy_digest(&candidate).is_ok_and(|d| d == previous.policy_digest)
+}
+
 impl PolicySnapshotStore {
     #[cfg(feature = "agent_network_mls")]
     pub(crate) fn network_dispatch_generation(&self) -> Result<u64, &'static str> {
+        self.network_generations().map(|(execution, _)| execution)
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn context_delivery_generation(&self, approved: u64) -> Result<u64, &'static str> {
+        // New approvals always record the actual generation, including after a
+        // refresh. Only honor an older one if we observed every equivalent
+        // publication since approval. Otherwise dispatch compares against the
+        // live generation and records a stale approval through its usual path.
+        let (current, first) = self.network_generations()?;
+        if (first..current).contains(&approved) {
+            return Ok(approved);
+        }
+        Ok(current)
+    }
+
+    #[cfg(feature = "agent_network_mls")]
+    fn network_generations(&self) -> Result<(u64, u64), &'static str> {
         let state = self
             .state
             .lock()
@@ -18,7 +72,7 @@ impl PolicySnapshotStore {
         {
             return Err("network_policy_stale");
         }
-        Ok(snapshot.generation)
+        Ok((snapshot.generation, state.context_generation))
     }
 
     pub(crate) fn swarm(&self) -> &crate::swarm_op::ResidentSwarm {

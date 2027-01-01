@@ -40,8 +40,14 @@ use crate::runner_authority_op::{KindResult, ERR_INVALID};
 pub(crate) mod aibom_extensions;
 #[path = "inventory_artifact_metadata.rs"]
 mod artifact_metadata;
+#[path = "inventory_contract_projection.rs"]
+mod contract_projection;
 #[path = "inventory_item_description.rs"]
 mod item_description;
+
+pub(crate) const CONTRACT_PROJECTION_FEATURE: &str = "inventory-contract-projection-v1";
+const CONTRACT_KEYS: [&str; 3] = ["op", "value", "python_minor"];
+const CONTRACT_INPUT_BYTES: usize = 128 * 1024;
 
 const SAFE_JSON_KEYS: [&str; 4] = ["op", "value", "parent_key", "parent_sensitive"];
 const ASSERT_KEYS: [&str; 2] = ["op", "payload"];
@@ -66,6 +72,29 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
             );
             Ok(json!({ "value": answer }))
         }
+        Some("serialize_contract") => {
+            exact_keys(fields, &CONTRACT_KEYS)?;
+            let source = text(fields, "value")?;
+            let python_minor = fields
+                .get("python_minor")
+                .and_then(Value::as_u64)
+                .ok_or(ERR_INVALID)?;
+            if !matches!(python_minor, 12 | 13) || source.len() > CONTRACT_INPUT_BYTES {
+                return Err(ERR_INVALID);
+            }
+            let (value, mapped) = parse(source)?;
+            if !matches!(&value, PyVal::Dict(_)) || !ascii_keys(&value) {
+                return Err(ERR_INVALID);
+            }
+            let redacted = safe_json(&value, "", false);
+            let projected = contract_projection::project(&redacted, mapped);
+            if !contract_payload_safe(&projected, mapped) {
+                return Ok(json!({"safe": false}));
+            }
+            let mut answer = String::new();
+            dumps(&projected, false, mapped, &mut answer);
+            Ok(json!({"safe": true, "value": answer}))
+        }
         Some("assert_payload_safe") => {
             exact_keys(fields, &ASSERT_KEYS)?;
             let (payload, mapped) = parse(text(fields, "payload")?)?;
@@ -77,6 +106,113 @@ pub(crate) fn dispatch(args: &Value) -> KindResult {
         Some("artifact_metadata") => artifact_metadata::dispatch(fields),
         _ => Err(ERR_INVALID),
     }
+}
+
+// Python versions bundle different Unicode uppercase tables. The host
+// selects this route only when key casing is entirely ASCII, while values
+// (including free-form Unicode and mapped surrogates) remain unchanged.
+fn ascii_keys(value: &PyVal) -> bool {
+    match value {
+        PyVal::Dict(entries) => entries
+            .iter()
+            .all(|(key, item)| key.is_ascii() && ascii_keys(item)),
+        PyVal::List(items) => items.iter().all(ascii_keys),
+        _ => true,
+    }
+}
+
+// Preserve the existing final safety partition. Hold borrowed members and
+// encoded batches only; never clone a nested subtree or retain its full
+// serialization across a recursive partition.
+fn contract_payload_safe(value: &PyVal, mapped: bool) -> bool {
+    let mut text = String::new();
+    dumps_sorted_spaced(value, mapped, &mut text);
+    if text.len() <= CONTRACT_INPUT_BYTES || !matches!(value, PyVal::Dict(_) | PyVal::List(_)) {
+        return encoded_payload_is_safe(&text);
+    }
+    drop(text);
+    contract_container_safe(value, mapped)
+}
+
+#[derive(Clone, Copy)]
+enum ContractMember<'a> {
+    Key(&'a str),
+    Value(&'a PyVal),
+}
+
+fn contract_container_safe(value: &PyVal, mapped: bool) -> bool {
+    match value {
+        PyVal::Dict(entries) => contract_members_safe(
+            entries
+                .iter()
+                .flat_map(|(key, item)| [ContractMember::Key(key), ContractMember::Value(item)]),
+            mapped,
+        ),
+        PyVal::List(items) => {
+            contract_members_safe(items.iter().map(ContractMember::Value), mapped)
+        }
+        _ => unreachable!("only oversized containers are partitioned"),
+    }
+}
+
+fn contract_members_safe<'a>(
+    members: impl Iterator<Item = ContractMember<'a>>,
+    mapped: bool,
+) -> bool {
+    let mut batch = String::from("[");
+    let mut size = 0;
+    for member in members {
+        let mut text = String::new();
+        match member {
+            ContractMember::Key(key) => write_string(key, true, mapped, &mut text),
+            ContractMember::Value(value) => dumps_sorted_spaced(value, mapped, &mut text),
+        }
+        let member_size = text.len() + 2;
+        if member_size > CONTRACT_INPUT_BYTES {
+            match member {
+                ContractMember::Value(value)
+                    if matches!(value, PyVal::Dict(_) | PyVal::List(_)) =>
+                {
+                    // The existing Python partition recurses through a
+                    // member whose size *plus two* exceeds its budget;
+                    // a container of exactly budget bytes is still checked
+                    // whole when the recursive call starts.
+                    if text.len() <= CONTRACT_INPUT_BYTES {
+                        if !encoded_payload_is_safe(&text) {
+                            return false;
+                        }
+                    } else {
+                        drop(text);
+                        if !contract_container_safe(value, mapped) {
+                            return false;
+                        }
+                    }
+                }
+                _ => {
+                    if !encoded_payload_is_safe(&text) {
+                        return false;
+                    }
+                }
+            }
+            continue;
+        }
+        if size != 0 && size + member_size > CONTRACT_INPUT_BYTES {
+            batch.push(']');
+            if !encoded_payload_is_safe(&batch) {
+                return false;
+            }
+            batch.clear();
+            batch.push('[');
+            size = 0;
+        }
+        if size != 0 {
+            batch.push_str(", ");
+        }
+        batch.push_str(&text);
+        size += member_size;
+    }
+    batch.push(']');
+    size == 0 || encoded_payload_is_safe(&batch)
 }
 
 fn exact_keys(fields: &Map<String, Value>, keys: &[&str]) -> Result<(), &'static str> {

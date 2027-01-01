@@ -30,6 +30,7 @@ mod aibom_op;
 mod aibom_paths;
 mod aibom_primary_content;
 mod aibom_report_summaries_op;
+mod aibom_scanner_attribution;
 mod aibom_skill_rules;
 mod aibom_skills;
 mod aibom_stored_export_batch;
@@ -773,6 +774,9 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+mod guard_store_consumer_artifact_persistence;
+#[cfg(test)]
+mod guard_store_consumer_artifact_persistence_tests;
 mod guard_store_consumer_history;
 #[cfg(unix)]
 mod guard_store_contained_root;
@@ -1600,6 +1604,8 @@ mod scanner_analyzer_availability;
 mod scanner_category_validation;
 mod scanner_manifest_validation;
 mod scanner_mcp_manifest_trust;
+mod scanner_packaged_binary;
+mod scanner_packaged_binary_op;
 mod scanner_release_binding;
 mod scanner_release_declarations;
 mod scanner_release_history;

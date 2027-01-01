@@ -12,6 +12,7 @@ from .aibom_models import (
     AibomExportFormat,
 )
 from .aibom_report_compat import aggregate_redaction_report
+from .aibom_reporting import _stored_skill_attributions
 from .harness_context import HarnessContext
 from .native_aibom_stored_export import project_stored_export
 from .native_aibom_summaries import project_report
@@ -35,13 +36,13 @@ def build_inventory_json_payload(
     )
     metadata_by_artifact = api._metadata_lookup_from_snapshots(snapshots)
     items: list[dict[str, object]] = []
-    for item in store.list_inventory():
+    stored = list(store.list_inventory())
+    attributions = _stored_skill_attributions(stored, metadata_by_artifact, context.workspace_dir)
+    for item, (config_path, config_path_exists, attribution) in zip(stored, attributions, strict=True):
         enriched = api._redact_inventory_store_item(item, home_dir=context.home_dir)
         artifact_id = str(item.get("artifact_id") or "")
         harness = str(item.get("harness") or "")
         extensions = metadata_by_artifact.get((harness, artifact_id))
-        config_path = api._store_row_config_path(item) if str(item.get("artifact_type") or "") == "skill_file" else None
-        config_path_exists = config_path.exists() if config_path is not None else None
         if not extensions:
             extensions = api._store_only_artifact_metadata_extensions(
                 enriched,
@@ -49,6 +50,7 @@ def build_inventory_json_payload(
                 generated_at=generated_at,
                 config_path=config_path,
                 config_path_exists=config_path_exists,
+                attribution=attribution,
             )
             if config_path_exists is False:
                 enriched["present"] = False

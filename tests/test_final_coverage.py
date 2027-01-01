@@ -36,7 +36,7 @@ def test_skill_frontmatter_oserror_in_loop():
         (s / "SKILL.md").write_text("---\nname: test\n---\ncontent")
 
         with patch(
-            "codex_plugin_scanner.checks.best_practices.read_skill_metadata",
+            "codex_plugin_scanner.checks.best_practice_observations.read_skill_metadata",
             side_effect=OSError("mock permission denied"),
         ):
             r = check_skill_frontmatter(d)
