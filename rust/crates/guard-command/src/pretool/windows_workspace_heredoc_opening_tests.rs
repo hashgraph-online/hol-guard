@@ -204,6 +204,14 @@ fn other_openings_keep_the_review_they_had() {
         // A program read from its input has a file name, `<stdin>`.
         let command = format!("{opening}\nprint(__file__)\nEOF");
         assert!(fixture.boxed(&command).is_none(), "{command}");
+        // It can reach that name through its own module too.
+        for body in [
+            "import __main__\nprint(__main__.__file__)",
+            "import sys\nprint(sys.modules[__name__].__file__)",
+        ] {
+            let command = format!("{opening}\n{body}\nEOF");
+            assert!(fixture.boxed(&command).is_none(), "{command}");
+        }
         // The file of a module it loads is the same either way.
         let command = format!("{opening}\nimport json\nprint(json.__file__)\nEOF");
         assert!(fixture.boxed(&command).is_some(), "{command}");

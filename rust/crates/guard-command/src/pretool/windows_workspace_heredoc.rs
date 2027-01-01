@@ -174,15 +174,17 @@ pub(super) fn python_heredoc(
 
 /// Whether a fed Python program may ask what it is called. Python names one
 /// read from its input `-`, in a file called `<stdin>`, and one given as a word
-/// `-c`, in no file. `module.__file__` asks about another file.
+/// `-c`, in no file. `module.__file__` asks about another file,
+/// unless the program can name its own module.
 pub(super) fn names_itself(program: &Program) -> bool {
     let Program::Python { source, .. } = program else {
         return false;
     };
+    let own_module = source.contains("__main__") || source.contains("__name__");
     source.contains("argv")
         || source
             .match_indices("__file__")
-            .any(|(at, _)| !source[..at].ends_with('.'))
+            .any(|(at, _)| own_module || !source[..at].ends_with('.'))
 }
 
 /// The Python program of a heredoc, started in `cwd`.
