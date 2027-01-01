@@ -35,7 +35,6 @@ def select_review_pause(
     verdict: Mapping[str, object],
     payload: Mapping[str, object],
     relay_launch: Mapping[str, object] | None,
-    settle: Callable[..., str | None] | None = None,
     nested: NestedExchange | None = None,
     package: Callable[[], bool] | None = None,
     delivery: Callable[[dict[str, Any]], dict[str, object]] | None = None,
@@ -62,7 +61,6 @@ def select_review_pause(
         delivery=delivery,
         package=package,
         check_deadline=lambda: require_review_time(deadline),
-        scalar=settle,
     )
     if result.get("expired"):
         raise TimeoutError("Native approval review deadline expired")

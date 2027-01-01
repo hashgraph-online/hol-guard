@@ -1,13 +1,21 @@
 """Keep resident fixtures separate from the native process that validates replies."""
 
-from functools import partial
-
 
 def bind_scalar(monkeypatch, settle):
-    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval as review
-    from codex_plugin_scanner.guard.hook_review.hook_native_review_pause_selection import select_review_pause
+    from codex_plugin_scanner.guard import native_stdio
 
-    monkeypatch.setattr(review, "select_review_pause", partial(select_review_pause, settle=settle))
+    exchange = native_stdio.driver_exchange
+
+    def with_scalar(plan, deadline, request, respond, **kwargs):
+        def forward(step) -> dict[str, object] | None:
+            if "selection" in request and step.get("attach") == "scalar":
+                args = {"peek": False, "spend_before_ms": None, **step["args"]}
+                return {"ok": True, "value": settle(None, **args)}
+            return respond(step)
+
+        return exchange(plan, deadline, request, forward, **kwargs)
+
+    monkeypatch.setattr(native_stdio, "driver_exchange", with_scalar)
 
 
 def bind_standalone(monkeypatch, standalone):

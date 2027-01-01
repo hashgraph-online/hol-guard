@@ -15,6 +15,7 @@ from codex_plugin_scanner.guard.native_hook_review_pause import (
     terminal_review_selection,
 )
 from codex_plugin_scanner.guard.sqlite_tuning import sqlite_operation_deadline_monotonic
+from tests.hook_transport_support import bind_scalar
 from tests.native_pause_support import (
     PausePlan,
     PausePreview,
@@ -87,7 +88,11 @@ def test_admission_needs_no_planner_round_trip(monkeypatch: pytest.MonkeyPatch) 
         ({"action": "queue", "reuse": None, "response": None}, None),
     ],
 )
-def test_expired_retry_selection_is_read_only(reply: dict[str, object], selection: PauseSelection | None) -> None:
+def test_expired_retry_selection_is_read_only(
+    reply: dict[str, object], selection: PauseSelection | None, monkeypatch
+) -> None:
+    bind_scalar(monkeypatch, lambda *_a, **_k: pytest.fail("resident already selected"))
+
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert action == "reuse" and method == "settle_native_review_reuse"
@@ -126,7 +131,6 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
             verdict={},
             payload={},
             relay_launch=None,
-            settle=lambda *_a, **_k: pytest.fail("resident already selected"),
         )
 
     if selection is None:
@@ -140,7 +144,9 @@ def test_expired_retry_selection_is_read_only(reply: dict[str, object], selectio
 
 
 @pytest.mark.parametrize("saved,receipt_only", [(True, False), (False, True)])
-def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) -> None:
+def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool, monkeypatch) -> None:
+    bind_scalar(monkeypatch, lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"))
+
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert args["spend"] is False and args["peek"] is True
@@ -175,12 +181,11 @@ def test_inconsistent_legacy_plan_cannot_spend(saved: bool, receipt_only: bool) 
             verdict={},
             payload={},
             relay_launch=None,
-            settle=lambda *_a, **_k: pytest.fail("inconsistent preview must not spend"),
         )
 
 
 @pytest.mark.parametrize("older", [False, True])
-def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> None:
+def test_non_spending_selection_keeps_approval_for_the_caller(older: bool, monkeypatch) -> None:
     class Store:
         def native_review_pause_effect(self, *, action: str, method: str, args: Mapping[str, object]) -> object:
             assert action == "reuse" and method == "settle_native_review_reuse"
@@ -196,6 +201,7 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         assert args["spend"] is False and args["peek"] is False
         fallback_calls.append(args)
 
+    bind_scalar(monkeypatch, legacy_settle)
     result = select_review_pause(
         Store(),
         harness="codex",
@@ -224,7 +230,6 @@ def test_non_spending_selection_keeps_approval_for_the_caller(older: bool) -> No
         verdict={},
         payload={},
         relay_launch=None,
-        settle=legacy_settle,
     )
     assert result == PauseSelection("queue")
     assert len(fallback_calls) == int(older)

@@ -16,7 +16,6 @@ import pytest
 
 from codex_plugin_scanner.guard import native_guard_store, native_store_policy, store_policy
 from codex_plugin_scanner.guard.native_hook_review_binding import (
-    native_review_settle,
     native_review_settle_claimed_payload,
 )
 from codex_plugin_scanner.guard.native_hook_review_pause import (
@@ -25,7 +24,7 @@ from codex_plugin_scanner.guard.native_hook_review_pause import (
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.native_pause_support import native_hook_review_claimed_selection
+from tests.native_pause_support import native_hook_review_claimed_selection, native_review_settle
 
 _IDENTITY = f"native-review-v4:{'a' * 64}:deny:review:review:native_sensitive_access_review"
 _ARTIFACT = "claude-code:native-pretool:Bash"
@@ -166,7 +165,8 @@ def test_read_only_review_renders_without_consuming_a_grant(tmp_path: Path, acti
         assert result.response is not None
         assert result.disposition == ("reuse" if action == "block" else "containment")
         assert result.reuse == ("blocked" if action == "block" else None)
-        assert result.response["hookSpecificOutput"]["permissionDecision"] == "deny"
+        output = result.response["hookSpecificOutput"]
+        assert isinstance(output, dict) and output["permissionDecision"] == "deny"
     assert _effects(store) == 0
     if action == "allow":
         assert native_review_settle(store, **identity, spend=True) == "allowed"

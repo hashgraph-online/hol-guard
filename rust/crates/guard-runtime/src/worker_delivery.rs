@@ -26,10 +26,12 @@ mod raw;
 mod response;
 #[path = "worker_retry.rs"]
 mod retry;
+#[path = "worker_review_store.rs"]
+mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v25";
+pub(crate) const FEATURE: &str = "worker-delivery-v26";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -91,24 +93,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
     }
 
     fn select(&mut self, facts: &Value) -> Result<Value, String> {
-        use crate::hook_review_pause_op::selection::select;
-        if facts["deliver"] != true && facts["inputs"].get("evidence").is_none() {
-            return select(facts, |request| self.call(request));
-        }
-        let Some((selection, binding)) = response::review(facts) else {
-            return Ok(
-                json!({"disposition":"invalid_binding","reuse":null,"response":null,"late":true}),
-            );
-        };
-        if selection["deliver"] != true {
-            self.call(json!({"op":"bind_review","binding":binding}))?;
-        }
-        select(&selection, |mut request| {
-            if request["op"] == "command_block" {
-                request["binding"] = binding.clone();
-            }
-            self.call(request)
-        })
+        review_store::select(facts, |request| self.call(request))
     }
 
     fn receipt(&mut self) -> Result<(), String> {

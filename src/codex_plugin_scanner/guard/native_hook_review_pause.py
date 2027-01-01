@@ -6,12 +6,13 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from .native_guard_store import GUARD_STORE_MAX_REQUEST_BYTES
 from .native_hook_adapter import NativeHookAdapterError, _request_bytes
-from .native_hook_review_binding import _review_settle_identity, admitted_call_payload
+from .native_hook_review_binding import admitted_call_payload
 from .native_stdio import NestedExchange
 from .sqlite_tuning import sqlite_operation_deadline
 
@@ -73,7 +74,6 @@ def _exchange_pause(
     clock: Mapping[str, float | None] | None = None,
     nested: NestedExchange | None = None,
     check_deadline: Callable[[], None] | None = None,
-    scalar: Callable[..., str | None] | None = None,
     peek: bool = False,
     confirm: bool = False,
 ) -> dict[str, Any]:
@@ -104,8 +104,13 @@ def _exchange_pause(
             "only": only,
             "finish": finish,
             "deliver": delivery is not None,
-            "bound": identity is not None and bool(launch_target),
-            "effect": callable(effect) and ("evidence" in inputs or (identity is not None and bool(launch_target))),
+            "binding": {
+                "identity": identity,
+                "artifact_id": artifact_id,
+                "tool_name": tool_name,
+                "launch_target": launch_target,
+            },
+            "effect": callable(effect),
             "peek": peek,
             "confirm": confirm,
             "spend_before_ms": spend_before_ms,
@@ -114,31 +119,27 @@ def _exchange_pause(
     }
     measured: dict[str, object] | None = None
 
+    def store_args(step: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **step["args"],
+            "workspace": str(workspace) if workspace is not None else None,
+            "now": datetime.now(tz=timezone.utc).isoformat(),
+        }
+
     def request(step: dict[str, Any]) -> dict[str, Any]:
-        args = _review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace)
-        args.update(step["args"], artifact_hash=identity)
+        args = store_args(step)
         attach = step.get("attach")
         if attach == "terminal":
-            args["terminal_selection"] = {**step["args"].get("terminal_selection", {}), **(terminal or {})}
+            args["terminal_selection"] = {**(terminal or {}), **step["args"].get("terminal_selection", {})}
         elif attach == "inspection":
             args["inspection_verdict"] = dict(inspection_verdict or {})
         elif attach == "complete":
-            args.update(terminal or {})
+            args = {**(terminal or {}), **args}
         return {"action": "reuse", "method": step["method"], "args": args}
 
     def forward(step: dict[str, Any]) -> dict[str, object]:
-        nonlocal measured, terminal, identity, artifact_id, tool_name, launch_target
+        nonlocal measured
         op = step["op"]
-        if op in ("bind_review", "command_block"):
-            binding = step["binding"]
-            if binding["spend_before_ms"] is not None:
-                terminal = {**(terminal or {}), "spend_before_ms": binding["spend_before_ms"]}
-            identity = binding["identity"]
-            artifact_id = binding["artifact_id"]
-            tool_name = binding["tool_name"]
-            launch_target = binding["launch_target"]
-            if op == "bind_review":
-                return {"ok": True}
         if (
             op in ("command_block", "saved_decision", "enqueue", "selected", "record")
             and finish
@@ -152,22 +153,6 @@ def _exchange_pause(
         if op == "deadline" and check_deadline:
             check_deadline()
             return {"ok": True}
-        if step.get("attach") == "scalar" and scalar is not None:
-            args = step["args"]
-            outcome = scalar(
-                store,
-                harness=harness,
-                artifact_id=artifact_id,
-                tool_name=tool_name,
-                launch_target=launch_target,
-                workspace=workspace,
-                identity=identity,
-                spend=args["spend"],
-                require_confirmation=args["spend"],
-                peek=args.get("peek", False),
-                spend_before_ms=args.get("spend_before_ms"),
-            )
-            return {"ok": True, "value": outcome}
         if op == "measure":
             if step["step"]["attach"] == "complete" and check_deadline:
                 check_deadline()
@@ -182,16 +167,12 @@ def _exchange_pause(
         try:
             if op == "claimed":
                 settle = getattr(store, "settle_claimed_native_review", None)
-                if not callable(settle) or identity is None:
+                if not callable(settle):
                     return {"ok": False}
                 value = settle(
-                    **_review_settle_identity(harness, artifact_id, tool_name, launch_target, workspace),
-                    identity=identity,
+                    **store_args(step),
                     claimed_saved_allow_hash=claimed_saved_allow_hash,
                     claimed_approval_request_id=claimed_approval_request_id,
-                    claim_saved_approval=claim_saved_approval,
-                    spend_before_ms=step["spend_before_ms"],
-                    pause_plan=step["plan"],
                 )
             elif op == "legacy":
                 legacy = getattr(store, "settle_native_review_reuse", None)

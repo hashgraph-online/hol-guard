@@ -40,3 +40,10 @@ def native_hook_review_pause_preview(
 def native_hook_review_claimed_selection(store: object, **facts: Any) -> PauseSelection:
     reply = _exchange_pause(store, only="claimed", **facts)
     return PauseSelection(reply["action"], reply["reuse"])
+
+
+def native_review_settle(store: object, *, spend: bool, require_confirmation: bool = False, **facts: Any) -> str | None:
+    reply = _exchange_pause(
+        store, inputs={}, only="scalar", claim_saved_approval=spend, confirm=require_confirmation, **facts
+    )
+    return reply["reuse"]

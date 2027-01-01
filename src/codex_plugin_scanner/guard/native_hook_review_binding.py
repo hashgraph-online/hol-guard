@@ -90,53 +90,6 @@ def native_hook_review_binding(
 __all__ = ["native_hook_review_binding"]
 
 
-def _review_settle_identity(
-    harness: str, artifact_id: str, tool_name: str, launch_target: str, workspace: Path | None
-) -> dict[str, object]:
-    return {
-        "harness": harness,
-        "artifact_id": artifact_id,
-        "artifact_name": tool_name,
-        "launch_target": launch_target,
-        "workspace": str(workspace) if workspace is not None else None,
-        "now": datetime.now(tz=timezone.utc).isoformat(),
-    }
-
-
-def native_review_settle(
-    store: object,
-    *,
-    harness: str,
-    artifact_id: str,
-    tool_name: str,
-    launch_target: str,
-    workspace: Path | None,
-    identity: str | None,
-    spend: bool,
-    require_confirmation: bool = False,
-    peek: bool = False,
-    spend_before_ms: int | None = None,
-) -> str | None:
-    from .native_hook_review_pause import _exchange_pause
-
-    result = _exchange_pause(
-        store,
-        harness=harness,
-        artifact_id=artifact_id,
-        tool_name=tool_name,
-        launch_target=launch_target,
-        workspace=workspace,
-        identity=identity,
-        inputs={},
-        only="scalar",
-        claim_saved_approval=spend,
-        peek=peek,
-        confirm=require_confirmation,
-        spend_before_ms=spend_before_ms,
-    )
-    return result["reuse"]
-
-
 def native_review_settle_claimed_payload(
     store: object,
     *,
@@ -272,6 +225,5 @@ def admit_accepted_call(
 
 __all__ += [
     "admit_accepted_call",
-    "native_review_settle",
     "native_review_settle_claimed_payload",
 ]

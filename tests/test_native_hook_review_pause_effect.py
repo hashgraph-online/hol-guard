@@ -6,8 +6,7 @@ import pytest
 
 from codex_plugin_scanner.guard import native_hook_review_pause as pause_transport
 from codex_plugin_scanner.guard.hook_review import hook_native_review_approval, hook_native_review_pause_selection
-from codex_plugin_scanner.guard.native_hook_review_binding import native_review_settle
-from tests.native_pause_support import native_hook_review_pause_preview
+from tests.native_pause_support import native_hook_review_pause_preview, native_review_settle
 from tests.test_native_review_admitted_call import admit_accepted_call
 
 
