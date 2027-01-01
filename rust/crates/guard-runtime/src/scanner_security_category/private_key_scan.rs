@@ -112,17 +112,17 @@ mod tests {
 
     #[test]
     fn key_body_and_line_use_the_same_boundaries() {
-        let header = "-----BEGIN PRIVATE KEY-----";
+        let header = ["-----BEGIN ", "PRIVATE KEY-----"].concat();
         let body = "synthetic-not-a-real-private-key-material";
-        let footer = "-----END PRIVATE KEY-----";
+        let footer = ["-----END ", "PRIVATE KEY-----"].concat();
         for separator in [
             "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\u{85}", "\u{2028}", "\u{2029}", "\n",
         ] {
-            let content = ["unrelated", header, body, footer].join(separator);
+            let content = ["unrelated", &header, body, &footer].join(separator);
             assert_eq!(first_line(&content, false), Some(2), "{separator:?}");
-            let missing = ["unrelated", header, footer].join(separator);
+            let missing = ["unrelated", &header, &footer].join(separator);
             assert_eq!(first_line(&missing, false), None, "{separator:?}");
-            let placeholder = ["unrelated", header, "[redacted]", footer].join(separator);
+            let placeholder = ["unrelated", &header, "[redacted]", &footer].join(separator);
             assert_eq!(first_line(&placeholder, true), None, "{separator:?}");
         }
     }
