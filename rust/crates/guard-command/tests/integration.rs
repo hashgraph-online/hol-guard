@@ -258,6 +258,7 @@ pub mod pretool_git_submodules;
 pub mod pretool_git_tag_clean_reads;
 pub mod pretool_git_temp_repository;
 pub mod pretool_git_textconv_config;
+pub mod pretool_git_tracked_settings;
 pub mod pretool_git_worktree;
 pub mod pretool_git_worktree_add_checks;
 pub mod pretool_git_worktree_chain;

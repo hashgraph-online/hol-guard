@@ -22,7 +22,7 @@ fn evaluate(
     evaluate_in(repository, repository, command, xdg_config_home, no_system)
 }
 
-fn evaluate_in(
+pub(crate) fn evaluate_in(
     repository: &Path,
     cwd: &Path,
     command: &str,

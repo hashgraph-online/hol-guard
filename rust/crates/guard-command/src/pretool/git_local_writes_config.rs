@@ -6,7 +6,7 @@ use super::super::git_remote_ops::include_reaches_tree;
 use super::super::git_session_probe::Probe;
 use super::hooks::CHECKOUT_HOOKS;
 use crate::CanonicalCommandV1;
-use std::path::{Component, Path};
+use std::path::{Path, PathBuf};
 
 /// Whether every setting in front of the Git step only names the commit
 /// identity or adjusts output; none can choose a program Git runs.
@@ -53,37 +53,78 @@ pub(super) fn rewritten(
     {
         return true;
     }
-    if !effective.keys().any(|key| included(key))
-        || !writes
-            .iter()
-            .any(|(index, hooks)| rewrites_files(model, *index, hooks))
+    if !writes
+        .iter()
+        .any(|(index, hooks)| rewrites_files(model, *index, hooks))
     {
         return false;
     }
-    // An include may name a file of the work tree, which such a step replaces.
+    // Such a step replaces a configuration file that is part of the work tree.
     let Some(toplevel) = probe
         .text(&["rev-parse", "--show-toplevel"])
         .and_then(|toplevel| std::fs::canonicalize(toplevel).ok())
     else {
         return true;
     };
-    effective.iter().any(|(key, values)| {
-        included(key)
-            && values.iter().any(|value| {
-                let own = repository
-                    .get(key)
-                    .is_some_and(|values| values.contains(value));
-                if own || value.starts_with('~') || Path::new(value).is_absolute() {
-                    include_reaches_tree(value, &probe.home, &toplevel)
-                } else {
-                    outer_include_enters(value, &toplevel)
-                }
-            })
+    let enters = |path: &Path| !super::super::git_hook_files::outside_checkout(path, &toplevel);
+    // The user's own configuration, also where a link keeps it in a project.
+    if enters(&probe.home.join(".gitconfig"))
+        || enters(
+            &probe
+                .default_global_attributes_path()
+                .with_file_name("config"),
+        )
+    {
+        return true;
+    }
+    if !effective.keys().any(|key| included(key)) {
+        return false;
+    }
+    let Some(includes) = includes(probe, &toplevel, included) else {
+        return true;
+    };
+    includes.iter().any(|(key, value, directory)| {
+        if value.starts_with('~') || Path::new(value).is_absolute() {
+            return include_reaches_tree(value, &probe.home, &toplevel);
+        }
+        repository
+            .get(key)
+            .is_some_and(|values| values.contains(value))
+            || enters(&directory.join(value))
     })
 }
 
+/// Every include Git applies or could apply, as its key, its value and the
+/// directory of the file that holds it, which a relative value starts from.
+fn includes(
+    probe: &Probe,
+    toplevel: &Path,
+    included: impl Fn(&str) -> bool,
+) -> Option<Vec<(String, String, PathBuf)>> {
+    let listing = probe.output(&[
+        "--no-pager",
+        "config",
+        "--includes",
+        "--show-origin",
+        "--null",
+        "--list",
+    ])?;
+    let mut records = std::str::from_utf8(&listing).ok()?.split_terminator('\0');
+    let mut found = Vec::new();
+    while let Some(origin) = records.next() {
+        let (key, value) = records.next()?.split_once('\n').unwrap_or_default();
+        let key = key.to_ascii_lowercase();
+        if included(&key) {
+            let holder = toplevel.join(origin.strip_prefix("file:")?);
+            found.push((key, value.to_owned(), holder.parent()?.to_path_buf()));
+        }
+    }
+    Some(found)
+}
+
 /// Whether a step may replace or remove a tracked file while Git can still
-/// read its configuration. A checkout that ends the command has read it all.
+/// read its configuration. A checkout that ends the command has read it all,
+/// unless a step before it may still run beside it.
 /// A `reset` or `restore` is a write here only in the forms that leave the
 /// work tree alone (`index_only_reset`, `index_only_restore`).
 fn rewrites_files(model: &CanonicalCommandV1, index: usize, hooks: &[&str]) -> bool {
@@ -94,20 +135,15 @@ fn rewrites_files(model: &CanonicalCommandV1, index: usize, hooks: &[&str]) -> b
     match verb {
         Some("add" | "branch" | "commit" | "reset" | "restore" | "tag") => false,
         Some("stash") => !matches!(words.get(1).map(String::as_str), Some("list" | "show")),
-        _ => hooks != CHECKOUT_HOOKS || index + 1 < model.segments.len(),
+        _ => {
+            hooks != CHECKOUT_HOOKS
+                || index + 1 < model.segments.len()
+                || !(1..model.segments.len()).all(|next| {
+                    super::super::worktree_add::separator_between(model, next - 1, next)
+                        .is_some_and(|gap| matches!(gap.trim(), "&&" | ";"))
+                })
+        }
     }
-}
-
-/// Whether a relative include of the user's or the system's configuration can
-/// name a file of the work tree. Git resolves it beside the including file,
-/// whose directory is not reported, so each one above the tree is tried.
-fn outer_include_enters(value: &str, toplevel: &Path) -> bool {
-    Path::new(value)
-        .components()
-        .any(|part| part == Component::ParentDir)
-        || toplevel.ancestors().skip(1).any(|directory| {
-            !super::super::git_hook_files::outside_checkout(&directory.join(value), toplevel)
-        })
 }
 
 /// `external_off` and `textconv_off` are set only when every write in the
