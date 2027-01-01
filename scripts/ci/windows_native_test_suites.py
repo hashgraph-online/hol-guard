@@ -24,6 +24,12 @@ SUITES: dict[str, tuple[Target, ...]] = {
             "hol-guard-runtime",
             ("-p", "hol-guard-runtime", "--lib"),
             (
+                # Inventory attribution uses the host path separators and grammar.
+                (
+                    "--exact",
+                    "aibom_scanner_attribution::tests::mcp_config_precedence_relative_finding_and_missing_root",
+                    "aibom_scanner_attribution::tests::double_slash_root_uses_the_platform_path_grammar",
+                ),
                 # Hook-workspace ownership boundaries.
                 ("directory_trust::hook_workspace_windows_tests", "--nocapture"),
                 # Encrypted secret initialization and reads.

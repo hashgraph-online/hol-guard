@@ -3,6 +3,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::slot;
+
 const INVALID: &str = "invalid Claude category facts";
 const MAX_PACKAGES: usize = 32;
 const MAX_FACTS: usize = 512;
@@ -156,10 +158,6 @@ struct Finding {
     file_path: String,
     line_number: Option<u32>,
     source: &'static str,
-}
-
-fn slot(index: usize) -> String {
-    format!("__hol_scanner_slot_{index}__")
 }
 
 fn finding(

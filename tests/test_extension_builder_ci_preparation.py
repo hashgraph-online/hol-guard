@@ -427,6 +427,7 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
         == set(files[1])
         == {
             "test_installed_mcp_retirement",
+            "test_installed_fleet_inventory_projection",
             "test_installed_policy_projection",
             "test_installed_policy_snapshot_hook_observations",
             "test_contained_plan_binding",
@@ -452,6 +453,11 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
         )
         assert step["run"].count(inspection) == 1
     assert "test_windows_installed_mcp_session_watchdog_retires_child" in relays[0]["run"]
+    assert all(step["run"].count("tests/test_installed_fleet_inventory_projection.py") == 1 for step in relays)
+    # The mixed-runtime proof in the current lane must bind the real prior package too.
+    assert '$env:HOL_GUARD_MCP_PREVIOUS_BINARY = $priorRuntime' in relays[0]["run"]
+    assert '"windows-mcp-previous/Scripts/python.exe"' in relays[0]["run"]
+    assert 's.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"' in relays[0]["run"]
     assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
     assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])

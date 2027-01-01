@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
 from codex_plugin_scanner.guard import native_guard_store, native_runtime_resilience
 from codex_plugin_scanner.guard.headless_receipt_facts import (
     _RESULT_KEY_BYTES,
@@ -145,3 +146,71 @@ def test_feature_without_bound_launcher_keeps_legacy_receipt_before_dispatch(mon
     assert selections == [status]
     assert len(receipts) == 1 and receipts[0].receipt_id == summary["id"]
     assert receipts[0].artifact_hash == "60fd550e25fe087fdde12eb61ad0c6bd0c217e9acfe98afc0832d8393c0dcf0a"
+
+
+def test_consumer_persistence_binds_launcher_and_only_accepts_finite_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = "a" * 64
+    status = SimpleNamespace(
+        identity=SimpleNamespace(sha256=identity),
+        capabilities=SimpleNamespace(
+            features={
+                native_guard_store.GUARD_STORE_FEATURE,
+                native_guard_store.CONSUMER_PERSISTENCE_FEATURE,
+                native_guard_store.HEADLESS_RECEIPT_BOUND_LAUNCHER_FEATURE,
+            }
+        ),
+    )
+    monkeypatch.setattr(native_guard_store, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(native_guard_store, "ensure_resident_prerequisite", lambda *a, **k: True)
+    mode = "success"
+
+    def request(**kwargs: Any) -> dict[str, object]:
+        assert kwargs["expected_runtime_sha256"] == identity
+        assert kwargs["required_feature"] == native_guard_store.CONSUMER_PERSISTENCE_FEATURE
+        sent = kwargs["request"]
+        result = {
+            "schema": native_guard_store._RESULT_SCHEMA,
+            "request_id": sent["request_id"],
+            "request_sha256": "sha256:"
+            + native_guard_store._canonical_request_sha256(native_guard_store._digest_material(sent)),
+            "status": "ok",
+            "code": "ok",
+            "payload": None,
+        }
+        if mode == "marker":
+            result["payload"] = "consumer_artifact_persistence_unsupported"
+        elif mode == "marker-generation":
+            result.update(payload="consumer_artifact_persistence_unsupported", outbox_generation=1)
+        elif mode == "wrong-digest":
+            result.update(payload="consumer_artifact_persistence_unsupported", request_sha256="wrong")
+        elif mode == "raw-refusal":
+            result.update(
+                status="error",
+                code="native_guard_store_invalid",
+                payload={"message": "native_guard_store_method_unknown"},
+            )
+        elif mode == "unexpected":
+            result["payload"] = {"unknown": True}
+        return result
+
+    monkeypatch.setattr(native_guard_store, "_resident_request", request)
+
+    def write() -> tuple[Any, int | None]:
+        return native_guard_store.native_guard_store_call(
+            store_path=tmp_path / "guard.db",
+            guard_home=tmp_path,
+            source="guard",
+            method="record_consumer_artifact_persistence",
+            args={},
+            deadline_monotonic=native_guard_store.time.monotonic() + 30,
+        )
+
+    assert write() == (None, None)
+    mode = "marker"
+    assert write() == (native_guard_store.CONSUMER_PERSISTENCE_UNSUPPORTED, None)
+    for malformed in ("marker-generation", "wrong-digest", "raw-refusal", "unexpected"):
+        mode = malformed
+        with pytest.raises(NativeGuardStoreUnavailable):
+            write()
