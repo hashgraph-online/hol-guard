@@ -28,7 +28,7 @@ from ..native_hook_availability import (
     canonical_harness,
     canonical_hook_event_name,
 )
-from ..native_hook_direct import DIRECT_ANSWER_SECONDS, direct_response, native_hook_direct
+from ..native_hook_direct import DIRECT_ANSWER_SECONDS, native_hook_direct
 from ..native_hook_render import (
     native_cli_hook_emit,
     native_render_cli,
@@ -197,8 +197,7 @@ def try_native_hook_authority(
 
     worker: HookWorker | None = None
     evidence = PostToolEvidenceAttempt()
-    direct: dict[str, object] | None = None
-    rendered: dict[str, object] | None = None
+    rendered: object = None
     direct_uncertain = False
     asked: float | None = None
     started = time.monotonic()
@@ -213,7 +212,7 @@ def try_native_hook_authority(
         asked = time.monotonic()
 
     def ask(step: dict[str, Any], nested: NestedExchange) -> dict[str, object]:
-        nonlocal direct, rendered, asked, deadline
+        nonlocal rendered, asked, deadline
         if step["delay"]:
             time.sleep(step["delay"])
             if budget is not None:
@@ -233,14 +232,14 @@ def try_native_hook_authority(
             nested=nested,
         )
         now = time.monotonic()
-        rendered = direct_response(direct)
         row = direct or {}
+        rendered = row.get("harness_response")
         return {
             "ok": True,
             "elapsed": now - started,
             "asked": None if asked is None else now - asked,
             "uncertain": direct_uncertain,
-            "rendered": rendered is not None,
+            "rendered": isinstance(rendered, dict),
             "outcome": row.get("outcome"),
             "reason": row.get("reason"),
             "route": row.get("worker_route"),
@@ -267,7 +266,7 @@ def try_native_hook_authority(
             )
             if not isinstance(decision, dict):
                 raise RuntimeError("native_hook_worker_unavailable")
-        if decision.get("render") is True and rendered is not None and direct is not None:
+        if decision.get("render") is True and isinstance(rendered, dict):
             return rendered
         if deadline is not None:
             deadline += decision.get("restore", 0.0)

@@ -155,15 +155,8 @@ def native_hook_direct(
     return None
 
 
-def direct_response(edge: dict[str, object] | None) -> dict[str, object] | None:
-    if edge is None or edge.get("outcome") == _DIRECT["defer"]:
-        return None
-    rendered = edge.get("harness_response")
-    return rendered if isinstance(rendered, dict) else None
-
-
 _DRIVER = {
-    "feature": "worker-delivery-v34",
+    "feature": "worker-delivery-v35",
     "command": ["worker-delivery", "--stdio"],
     "max_frame": 8 * 1024 * 1024,
     "reply_limit": 8 * 1024 * 1024,
@@ -216,8 +209,6 @@ def dispatch_native_review(
                 via_daemon=getattr(worker, "daemon_origin", False) is True,
                 post_tool_evidence=post_tool_evidence,
             )
-            if direct_response(edge) is None:
-                edge = None
         elif request["op"] == "edge" and isinstance(options := request.get("options"), dict):
             edge = worker._review_raw_hook_native(
                 nested=channel,
@@ -263,7 +254,6 @@ def dispatch_native_review(
 __all__ = [
     "HOOK_DIRECT_DEADLINE_AT_FEATURE",
     "HOOK_DIRECT_FEATURE",
-    "direct_response",
     "dispatch_native_review",
     "native_hook_direct",
 ]

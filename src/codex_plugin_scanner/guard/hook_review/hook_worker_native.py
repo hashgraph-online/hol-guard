@@ -158,6 +158,7 @@ class HookWorkerNativeMixin:
             "claim": claim_saved_approval,
             "writer": callable(getattr(self.activity_writer, writer_methods()["pre"], None)),
             "uncertain": post_tool_evidence is not None and post_tool_evidence.uncertain,
+            "submitted": post_tool_evidence is not None and post_tool_evidence.activity_submitted,
             "deferred": defer_accepted_recording,
             "workspace": workspace is not None,
             "state": 0 if policy_snapshot is None else 1 + int(policy_snapshot.get("mode") == "enforce"),
@@ -166,7 +167,7 @@ class HookWorkerNativeMixin:
         def dispatch(request: dict[str, Any], nested: NestedExchange | None) -> dict[str, object]:
             nonlocal accepted_edge, accepted_receipt, native_event, native_harness
             if deadline is not None and time.monotonic() >= deadline:
-                return {"ok": True, "answered": False, "uncertain": True}
+                return {"ok": True, "answered": False, "uncertain": True, "skipped": True}
             edge, direct_answer = dispatch_native_review(
                 self,
                 operation=request,
@@ -318,13 +319,20 @@ class HookWorkerNativeMixin:
             edge = accepted_edge
             return _edge_harness_response(edge, deadline), True
         if not accepted_edge:
-            if post_tool_evidence is not None and post_tool_evidence.claim_outage_activity(event_name, {}):
+            if outcome.get("unavailable") is True:
+                reason_code = outcome["reason_code"]
+                record = outcome["record"] is True
+            else:
+                # A lost driver reply leaves only the packaged outage plan.
+                reason_code = unavailable_event_code(event_name)
+                record = post_tool_evidence is not None and post_tool_evidence.claim_outage_activity(event_name, {})
+            if record and post_tool_evidence is not None:
+                post_tool_evidence.activity_submitted = True
                 self._record_post_tool_activity(
                     harness=harness,
                     payload=payload,
                     event=event_name,
                 )
-            reason_code = unavailable_event_code(event_name)
             return (
                 _record_unavailable_native(
                     self,

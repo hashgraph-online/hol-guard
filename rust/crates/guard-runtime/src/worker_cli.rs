@@ -55,10 +55,8 @@ impl<R: BufRead, W: Write> Session<R, W> {
 
     pub(super) fn cli(&mut self, input: &Value) -> Result<Value, String> {
         let plan = crate::hook_render_op::structured_outage::cli_plan()?;
-        let ordinary = crate::hook_direct::request_plan()["timeout_ms"]
-            .as_f64()
-            .ok_or(INVALID)?
-            / 1000.;
+        let direct = crate::hook_direct::request_plan();
+        let ordinary = direct["timeout_ms"].as_f64().ok_or(INVALID)? / 1000.;
         let share = input["answer"].as_f64().ok_or(INVALID)?;
         let wait = input["wait"].as_f64().ok_or(INVALID)?;
         let pause = plan["retry_seconds"]
@@ -84,7 +82,7 @@ impl<R: BufRead, W: Write> Session<R, W> {
                 delay = pause;
                 continue;
             }
-            if answer["rendered"] == true {
+            if answer["outcome"] != direct["defer"] && answer["rendered"] == true {
                 return Ok(json!({"render":true}));
             }
             // Only time consumed by the final direct ask beyond its normal

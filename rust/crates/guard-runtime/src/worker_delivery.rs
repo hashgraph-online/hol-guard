@@ -31,7 +31,7 @@ mod review_store;
 #[path = "worker_survivors.rs"]
 mod survivors;
 
-pub(crate) const FEATURE: &str = "worker-delivery-v34";
+pub(crate) const FEATURE: &str = "worker-delivery-v35";
 pub(crate) const COMMAND: &str = "worker-delivery";
 const INVALID: &str = "native_hook_edge_invalid_response";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -59,13 +59,14 @@ fn complete_response(answer: &mut Value, edge: &Value) -> Result<(), String> {
 impl<R: BufRead, W: Write> Session<R, W> {
     fn call(&mut self, request: Value) -> Result<Value, String> {
         let direct = request["op"] == "direct";
+        let answer_only = request["answer_only"] == true;
         let edge = request["op"] == "edge";
         let approval = request["op"] == "approval";
         emit(&mut self.output, json!({"request":request}), LIMIT)?;
         let mut reply = receive(&mut self.input, LIMIT)?;
         if direct {
             if let Some(inputs) = reply.get("direct") {
-                let decision = self.direct(inputs)?;
+                let decision = self.direct(inputs, answer_only)?;
                 emit(&mut self.output, json!({"selected":decision}), LIMIT)?;
                 reply = receive(&mut self.input, LIMIT)?;
             }
@@ -270,7 +271,7 @@ pub(crate) fn run(mut input: impl BufRead, output: impl Write) -> Result<(), Str
         None if facts.get("cli").is_some() => session.cli(&facts["cli"])?,
         None if facts.get("raw").is_some() => session.raw(&facts["raw"])?,
         None if facts.get("envelope").is_some() => envelope::build(&facts["envelope"])?,
-        None if facts.get("direct").is_some() => session.direct(&facts["direct"])?,
+        None if facts.get("direct").is_some() => session.direct(&facts["direct"], false)?,
         None if facts.get("inspect").is_some() => response::inspect(&facts["inspect"]),
         None if facts.get("event").is_some() => session.dispatch(&facts)?,
         None => session.settle(&facts)?,

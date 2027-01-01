@@ -38,11 +38,13 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] Rust routes direct live approvals from the ordered store payload using the worker’s event precedence. A direct approval reached the worker with the PreToolUse route and no workspace readiness assertion. It completed in 114 ms. The combined source run passed all 17 scenarios without a deadline change.
 - [x] The v28 worker selects lost process groups and sessions from raw process observations. Seven launcher scenarios passed on macOS, including a reused identifier, loss before the launcher named its child, a closed announcement pipe and recovery on the next launch. All 17 hook scenarios passed on the same build. Windows Job lifetime remains unverified.
 - [ ] Investigate the intermittent HTTP 409 on fresh policy revalidation. Both combined v19 runs passed 16 of 17 scenarios. The approved direct request failed during revalidation both times and passed in isolation between runs. All four Cursor scenarios also passed separately. The combined v21 and v22 source runs each passed all 17 scenarios. The v23 direct request returned 409 once, then passed alone and in the full 17-scenario rerun. On v27 the same direct request failed once in the combined run, passed alone in 251 ms of its 1.05-second worker budget and passed in the 17-scenario rerun. The cause remains unconfirmed.
-- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,215 lines in 39 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
+- [ ] Remove the remaining Python process, store and CLI callbacks. The source inventory still counts 9,212 lines in 39 hook-named Python files. Repeat the inventory including indirectly named modules, verify the installed wheel and complete the combined PR.
 - [ ] Replace the remaining contained-run callbacks and validate package, wrapper and Windows behavior.
 - [ ] Verify installed behavior and recount direct and indirect Python hook paths before publishing the combined branch.
 
 ### Source verification
+
+- [x] Worker delivery v35 keeps deferrals out of receipt handling and selects outage activity in Rust. On macOS arm64 the rebuilt worker passed the 18 bridge, launcher, outage and approval scenarios and the ten contained Git cases. Two fresh expired calls wrote two unpaired rows in the real store. Repeats, uncertain calls and previously submitted calls added none.
 
 - [x] Rust selects adapter fields and checks ordered reply keys. With the rebuilt source runtime, a 5 MiB tool response preserved the action envelope. An unsupported harness and oversized command failed closed, then a normal request succeeded. Command text, workspace labels, queue recovery, Pi CLI and direct and HTTP live decisions passed.
 
@@ -61,6 +63,10 @@ The combined branch started at `3a8a3413d3` with 9,917 lines across 40 matching 
 - [x] Raw client review passed lost queue reply and two-receipt checks. The CLI exceeded the request budget by one with two resident timeouts and passed on an isolated rerun with the same limit.
 
 ### Installed verification
+
+- [x] The macOS arm64 wheel from `097a32af55` matched all 1,283 tracked Guard Python files. The three retired modules were absent. The packaged runtime passed 45 installed checks and seven launcher scenarios. With 3.62.0 selected, temporary Git helper cleanup failed twice, passed in isolation, then passed in the full 41-check rerun. Windows process lifetime remains unverified.
+- [x] Both runtime selections preserved unrelated handlers and exact backups during removal in a temporary store. The CLI refused unconfirmed removal. A lost reply left the operation unconfirmed with recovery receipts. Interactive approval and receipt recovery remain open.
+- [ ] Verify contained execution across command catalog changes. Forced 3.62.0 reported `native_command_control_authority_not_current` during publication and blocked even valid Git runs. Switching to the bundled runtime in the same home restored all ten expected results. Keep the authority check intact.
 
 - [x] The source checkout and rebuilt macOS arm64 runtime refused a wrapped package run when the package script disappeared. Restoring the script and obtaining a fresh parent decision ran the Node command inside the expected sandbox directory.
 

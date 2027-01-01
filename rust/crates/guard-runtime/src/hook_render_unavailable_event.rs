@@ -453,6 +453,15 @@ pub(super) fn render(
 
 const POST_ACTIVITY: &[&str] = &["PostToolUse", "PostToolUseFailure"];
 
+/// Dispatch failed before an edge arrived. Share the outage renderer's
+/// ownership rule without attributing a skipped send to the resident.
+pub(crate) fn dispatch_outage(event: &str, uncertain: bool, submitted: bool) -> Value {
+    let attempt = json!({"$uncertain":uncertain,"$submitted":submitted});
+    let record =
+        offline::activity_route(POST_ACTIVITY.contains(&event), &attempt, &Value::Null) == "record";
+    json!({"unavailable":true, "reason_code":unavailable_code(event), "record":record})
+}
+
 fn unavailable_code(event: &str) -> &'static str {
     match event {
         "PreToolUse" => "native_pre_tool_unavailable",
