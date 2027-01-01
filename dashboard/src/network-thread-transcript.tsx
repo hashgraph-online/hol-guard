@@ -89,6 +89,7 @@ export function Transcript({
 }) {
   const summary = thread.participants.length === 1 ? "See request" : "See how they answered";
   const complete = !thread.next && thread.replies.length > 0;
+  const inbox = thread.inbox_names?.[thread.replies.length];
   const replies = thread.replies.map((reply, index) => {
     const folder = thread.folders?.[index];
     const last = complete && index === thread.replies.length - 1;
@@ -113,17 +114,17 @@ export function Transcript({
         {thread.next && thread.ended && (thread.brief_unavailable
           ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it."
           : "Conversation ended before " + name(thread.next) + " replied.")}
-        {thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next)}
-        {thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."}
+        {thread.next && !thread.ended && (inbox
+          ? <>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></>
+          : thread.requested ? name(thread.next) + " received the task." : "Waiting for " + name(thread.next))}
       </p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-          {thread.inbox_names?.[thread.replies.length] && thread.inbox_until ?
+          {inbox && thread.inbox_until ?
             <>
-              <p>{thread.relayed ? "Sent to " : "Sending to "}<bdi>{thread.inbox_names[thread.replies.length]}</bdi>.
-                {" "}Keep Guard running until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
+              <p>Keep Guard open until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
               {thread.relayed && <>
-                <p className="text-sm">Your agent can answer at its next inbox check.
+                <p className="text-sm">Sent. If your agent doesn’t check automatically, use “How to get replies” to ask it to check now.
                   {thread.project_brief && " Enable project notes for this check."}</p>
                 <InboxChecks key={thread.thread_id + thread.replies.length} network={network} />
               </>}

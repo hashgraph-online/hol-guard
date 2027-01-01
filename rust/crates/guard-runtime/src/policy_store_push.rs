@@ -118,6 +118,10 @@ impl PolicySnapshotStore {
         // File reads, JSON admission and collection construction must not hold
         // the mutex used by concurrent decisions on the previous snapshot.
         let admitted = Arc::new(admit(request.snapshot, &self.state_base)?);
+        #[cfg(feature = "agent_network_mls")]
+        let same_delivery = expected_snapshot
+            .as_ref()
+            .is_some_and(|previous| super::services::same_delivery_policy(previous, &admitted));
         let mut state = self
             .state
             .lock()
@@ -136,13 +140,14 @@ impl PolicySnapshotStore {
         {
             return Err("native_policy_snapshot_admission_obsolete".to_owned());
         }
+        let commit_time = now_ms()?;
         validate_v3(
             admitted.snapshot(),
             minimum_generation,
             &self.expected_runtime_identity,
             &self.expected_rule_digest,
             &self.verifier_key,
-            now_ms()?,
+            commit_time,
         )
         .map_err(snapshot_error)?;
         let mut observed = match self.authority_observed.lock() {
@@ -168,6 +173,14 @@ impl PolicySnapshotStore {
         )?;
         // A posture commit for the replaced snapshot may have put it back.
         let watch_retired = crate::codex_hook_fail_closed::retire_watch(&self.state_base);
+        #[cfg(feature = "agent_network_mls")]
+        if !same_delivery
+            || expected_snapshot
+                .as_ref()
+                .is_none_or(|s| s.expires_at_ms <= commit_time)
+        {
+            state.context_generation = admitted.generation;
+        }
         state.generation_floor = admitted.generation;
         state.policy_digest = Some(admitted.policy_digest.clone());
         state.snapshot = Some(Arc::clone(&admitted));
