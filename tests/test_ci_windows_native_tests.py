@@ -42,6 +42,14 @@ def test_every_original_windows_selection_still_runs() -> None:
     vault = "encrypted_secret_store::"
     assert selections == {
         "runtime": [
+            (
+                runtime,
+                (
+                    "--exact",
+                    "aibom_scanner_attribution::tests::mcp_config_precedence_relative_finding_and_missing_root",
+                    "aibom_scanner_attribution::tests::double_slash_root_uses_the_platform_path_grammar",
+                ),
+            ),
             (runtime, ("directory_trust::hook_workspace_windows_tests", "--nocapture")),
             (
                 runtime,

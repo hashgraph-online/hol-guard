@@ -48,6 +48,14 @@ fn possible_delivery_of_workspace_verification_is_never_replayed() {
     })).expect("test frame");
     assert!(!write_delivery_uncertain(&legacy_headless, &before));
     assert!(write_delivery_uncertain(&legacy_headless, &lost));
+    assert!(!write_delivery_uncertain(
+        &frame("record_consumer_artifact_persistence"),
+        &before
+    ));
+    assert!(write_delivery_uncertain(
+        &frame("record_consumer_artifact_persistence"),
+        &lost
+    ));
     // Unrelated existing receipt calls retain their published delivery contract.
     assert!(!write_delivery_uncertain(&frame("add_receipt"), &lost));
     // The explicit read-only preflight has no new write semantics.

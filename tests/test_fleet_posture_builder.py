@@ -122,6 +122,7 @@ def _config(**overrides: object) -> SimpleNamespace:
 
 
 def _set_inventory(store: GuardStore, monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, object]]) -> None:
+    monkeypatch.setattr(fp, "_native_inventory_owner", lambda _store: False)
     monkeypatch.setattr(store, "list_inventory", lambda harness=None: list(rows))
 
 
@@ -483,6 +484,7 @@ def test_unreadable_inventory_raises_instead_of_reporting_an_empty_one(
     def broken(harness: str | None = None) -> list[dict[str, object]]:
         raise RuntimeError("database is locked")
 
+    monkeypatch.setattr(fp, "_native_inventory_owner", lambda _store: False)
     monkeypatch.setattr(store, "list_inventory", broken)
     _set_receipts(monkeypatch, store, {})
     with pytest.raises(RuntimeError):

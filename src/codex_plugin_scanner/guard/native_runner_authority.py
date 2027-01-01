@@ -114,6 +114,7 @@ def native_runner_authority(
     timeout_seconds: float | None = None,
     *,
     deadline_monotonic: float | None = None,
+    extra_features: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Run one authority ``kind`` in the resident and return its bound payload.
 
@@ -211,6 +212,7 @@ def native_runner_authority(
         status=status,
         timeout_seconds=timeout_seconds,
         deadline_monotonic=deadline_monotonic,
+        extra_features=extra_features,
         cold_start=True,
     )
     return reply.payload()

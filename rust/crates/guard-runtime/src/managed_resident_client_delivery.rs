@@ -29,7 +29,8 @@ fn write_delivery_uncertain(
                     Some(
                         "prepare_codex_live_decision"
                         | "verify_workspace_fix_proposals"
-                        | "record_headless_receipt",
+                        | "record_headless_receipt"
+                        | "record_consumer_artifact_persistence",
                     ) => true,
                     Some("add_receipt") => {
                         envelope["request"]["args"]["receipt"]["approval_source"].as_str()
@@ -307,7 +308,7 @@ fn try_state(
         return Err(EVIDENCE_SUBMISSION_UNCERTAIN.to_owned());
     }
     match reply {
-        Ok(reply) if fallback::headless_peer_response_invalid(payload, &reply) => {
+        Ok(reply) if fallback::bound_store_peer_response_invalid(payload, &reply) => {
             // A peer-supplied marker or malformed frame is not evidence of
             // no write. End delivery without fallback or rediscovery.
             return Ok(StateOutcome::Answered(

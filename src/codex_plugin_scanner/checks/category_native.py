@@ -12,13 +12,14 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..guard.mdm.runtime_request import runtime_answer
 from ..models import CheckResult
 from .manifest_native import NativeManifestValidationError
 from .manifest_native import _check as decode_check
 
+_HYGIENE_CATEGORIES = frozenset({"best-practices", "operational-security", "codex-hygiene"})
 _REQUEST_SCHEMA = "guard-scanner-category-request.v1"
 _RESULT_SCHEMA = "guard-scanner-category-result.v1"
 _REQUEST_LIMIT = 512 * 1024
@@ -38,6 +39,8 @@ class CheckContract:
     finding_category: str | None = None
     applicable: bool | None = True
     incomplete_rules: frozenset[str] = frozenset()
+    expected_passed: bool | None = None
+    expected_lines: tuple[int | None, ...] | None = None
 
 
 class NativeCategoryValidationError(NativeManifestValidationError):
@@ -73,10 +76,19 @@ def _decode(value: object, category: str, slots: Sequence[str], contract: CheckC
     row = dict(value)
     row["message"] = _render(row.get("message"), slots)
     findings = []
-    for raw in row["findings"]:
+    lines = contract.expected_lines
+    if lines is not None and len(lines) != len(row["findings"]):
+        raise _invalid()
+    for index, raw in enumerate(row["findings"]):
         if not isinstance(raw, dict):
             raise _invalid()
         item = dict(raw)
+        if lines is not None:
+            line = item.get("line_number")
+            expected = lines[index]
+            if "line_number" not in item or type(line) is not type(expected) or line != expected:
+                raise _invalid()
+            item["line_number"] = None
         for field in ("title", "description", "remediation", "file_path"):
             item[field] = _render(item.get(field), slots, path=field == "file_path")
         findings.append(item)
@@ -85,6 +97,13 @@ def _decode(value: object, category: str, slots: Sequence[str], contract: CheckC
         check = decode_check(row)
     except NativeManifestValidationError as error:
         raise _invalid() from error
+    if lines is not None:
+        check = replace(
+            check,
+            findings=tuple(
+                replace(finding, line_number=line) for finding, line in zip(check.findings, lines, strict=True)
+            ),
+        )
     applicable = bool(check.findings) if contract.applicable is None else contract.applicable
     completed = (
         not any(item.rule_id in contract.incomplete_rules for item in check.findings)
@@ -97,7 +116,7 @@ def _decode(value: object, category: str, slots: Sequence[str], contract: CheckC
         or check.completed != completed
         or check.max_points != (contract.max_points if check.applicable else 0)
         or check.points != (check.max_points if check.passed else 0)
-        or check.passed == bool(check.findings)
+        or check.passed != (not check.findings if contract.expected_passed is None else contract.expected_passed)
         or (not check.applicable and (not check.passed or check.findings))
         or any(
             item.category != (contract.finding_category or category)
@@ -129,7 +148,7 @@ def run_native_category(
     process each get five seconds; time spent observing files does not spend
     either budget.
     """
-    if category not in _CATEGORIES:
+    if category not in _CATEGORIES and category not in _HYGIENE_CATEGORIES:
         raise ValueError("Unknown scanner category.")
     deadline = time.monotonic() + 5.0
     dispatched = False
@@ -175,6 +194,7 @@ def run_native_category(
         status_timeout_seconds=5.0 if require_dispatch_for_bounded_request else 10.0,
         on_dispatch=mark_dispatched,
         bounded_input=True,
+        reject_duplicate_reply_keys=True,
     )
     if response is None:
         if (

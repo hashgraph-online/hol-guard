@@ -12,8 +12,6 @@
 //! `delta`. Building never writes state: the caller commits `next_state`
 //! only after Guard Cloud accepted the request.
 
-use std::collections::BTreeMap;
-
 use serde_json::{json, Map, Value};
 
 use crate::guard_store_json::py_str;
@@ -29,6 +27,8 @@ mod extensions_list;
 pub(crate) use extensions_list::FEATURE as EXTENSIONS_LIST_FEATURE;
 #[path = "fleet_posture_plan.rs"]
 mod plan;
+#[path = "fleet_posture_preparation.rs"]
+mod preparation;
 #[path = "fleet_posture_sections.rs"]
 mod sections;
 #[path = "fleet_posture_selection.rs"]
@@ -36,7 +36,8 @@ mod selection;
 #[path = "fleet_posture_tools.rs"]
 mod tools;
 
-use plan::{items_patch, previous_items, stored_items, Plan, Request};
+use plan::{items_patch, previous_items, stored_items, Plan, PreparedPlan, Request};
+use preparation::InventoryFacts;
 use selection::{inventory_items, iso, item_digest, reportable};
 
 const SCHEMA_VERSION: &str = "fleet-posture/v1";
@@ -128,36 +129,33 @@ impl Sections<'_> {
 /// The reported tool rows, each with its artifact count and inventory digest.
 fn tool_rows(
     args: &Map<String, Value>,
-    items: &BTreeMap<String, Map<String, Value>>,
-    request: &Request<'_>,
+    facts: &InventoryFacts,
+    last: Option<&Map<String, Value>>,
+    now: i64,
+    detail: bool,
 ) -> Result<Vec<Value>, &'static str> {
     let tools = args
         .get("tools")
         .and_then(Value::as_array)
         .ok_or(ERR_INVALID)?;
-    Ok(
-        tools::reported_tools(tools, request.last, request.now, request.detail)?
-            .into_iter()
-            .take(MAX_TOOLS)
-            .map(|(harness, mut tool)| {
-                let owned: Vec<&Map<String, Value>> = items
-                    .values()
-                    .filter(|item| {
-                        item.get("harness").and_then(Value::as_str) == Some(harness.as_str())
-                    })
-                    .collect();
-                tool.insert(
-                    "artifactCount".to_owned(),
-                    Value::from(owned.len().min(MAX_ARTIFACT_COUNT)),
-                );
-                tool.insert(
-                    "inventoryDigest".to_owned(),
-                    Value::from(item_digest(owned.into_iter())),
-                );
-                Value::Object(tool)
-            })
-            .collect(),
-    )
+    Ok(tools::reported_tools(tools, last, now, detail)?
+        .into_iter()
+        .take(MAX_TOOLS)
+        .map(|(harness, mut tool)| {
+            let owned = facts.harnesses.get(&harness);
+            tool.insert(
+                "artifactCount".to_owned(),
+                Value::from(owned.map_or(0, |f| f.count)),
+            );
+            tool.insert(
+                "inventoryDigest".to_owned(),
+                Value::from(
+                    owned.map_or_else(|| item_digest(std::iter::empty()), |f| f.digest.clone()),
+                ),
+            );
+            Value::Object(tool)
+        })
+        .collect())
 }
 
 /// `build_fleet_posture_state` after collection: plan, assemble and fit.
@@ -169,12 +167,6 @@ fn build(args: &Map<String, Value>) -> KindResult {
         Some(_) => return Err(ERR_INVALID),
     };
     let now = args.get("now").and_then(parse_utc).ok_or(ERR_INVALID)?;
-    let now_text = iso(now).ok_or(ERR_INVALID)?;
-    let max_payload_bytes = args
-        .get("max_payload_bytes")
-        .and_then(Value::as_u64)
-        .and_then(|bytes| usize::try_from(bytes).ok())
-        .ok_or(ERR_INVALID)?;
     let stored = stored_items(last);
     let request = Request {
         current: &current,
@@ -184,23 +176,56 @@ fn build(args: &Map<String, Value>) -> KindResult {
         detail: flag(args, "detail")?,
         now,
     };
+    // The original and prepared paths share the same report assembly/fit.
+    let plan = request.prepare();
+    let facts = InventoryFacts::new(&current);
+    assemble_report(args, last, now, stored.as_ref(), &plan, &facts)
+}
+
+pub(crate) fn prepare_from_rows(args: &Map<String, Value>, rows: &[Value]) -> KindResult {
+    preparation::prepare(args, rows)
+}
+
+pub(crate) fn build_prepared(args: &Map<String, Value>, data: &Value) -> KindResult {
+    let last = preparation::last(args)?;
+    let stored = stored_items(last);
+    let now = args.get("now").and_then(parse_utc).ok_or(ERR_INVALID)?;
+    let (plan, facts) = preparation::decode(args, data)?;
+    assemble_report(args, last, now, stored.as_ref(), &plan, &facts)
+}
+
+fn assemble_report(
+    args: &Map<String, Value>,
+    last: Option<&Map<String, Value>>,
+    now: i64,
+    stored: Option<&Map<String, Value>>,
+    plan_source: &PreparedPlan,
+    facts: &InventoryFacts,
+) -> KindResult {
+    let now_text = iso(now).ok_or(ERR_INVALID)?;
+    let detail = flag(args, "detail")?;
+    let max_payload_bytes = args
+        .get("max_payload_bytes")
+        .and_then(Value::as_u64)
+        .and_then(|bytes| usize::try_from(bytes).ok())
+        .ok_or(ERR_INVALID)?;
     let sections = Sections {
         collected_at: now_text.clone(),
         client: tools::client_section(args.get("client").ok_or(ERR_INVALID)?)?,
         machine: args.get("machine").ok_or(ERR_INVALID)?,
         policy: args.get("policy").ok_or(ERR_INVALID)?,
-        tools: tool_rows(args, &current, &request)?,
+        tools: tool_rows(args, facts, last, now, detail)?,
     };
     // Runtime identities are detail: a minimal report leaves them out.
     let mut runtimes = match args.get("runtimes") {
         Some(Value::Null) | None => None,
-        Some(runtimes) if request.detail => Some(runtimes),
+        Some(runtimes) if detail => Some(runtimes),
         Some(_) => None,
     };
-    let digest = item_digest(current.values());
+    let digest = &facts.digest;
     let candidate = |limit: usize, runtimes: Option<&Value>| {
-        let plan = request.plan(limit);
-        let payload = sections.assemble(&digest, &plan, runtimes);
+        let plan = plan_source.plan(limit);
+        let payload = sections.assemble(digest, &plan, runtimes);
         (plan, payload)
     };
     let (mut plan, mut payload) = candidate(MAX_ITEMS_PER_SYNC, runtimes);
@@ -226,8 +251,8 @@ fn build(args: &Map<String, Value>) -> KindResult {
             }
         }
         (plan, payload) = best.unwrap_or_else(|| {
-            let plan = request.digest_only();
-            let payload = sections.assemble(&digest, &plan, None);
+            let plan = plan_source.digest_only();
+            let payload = sections.assemble(digest, &plan, None);
             (plan, payload)
         });
         payload_bytes = json_size(&payload);
@@ -270,11 +295,11 @@ fn build(args: &Map<String, Value>) -> KindResult {
             "collectedAt": now_text,
             "mode": plan.mode,
             "inventoryDigest": digest,
-            "inventoryItemsTracked": current.len(),
+            "inventoryItemsTracked": facts.count,
             "fullSentAt": full_sent_at,
             "fullStreaming": plan.streaming,
             "payloadBytes": payload_bytes,
-            "itemsPatch": items_patch(stored.as_ref(), &plan.next_items),
+            "itemsPatch": items_patch(stored, &plan.next_items),
             "tools": tool_states,
             "summary": summary,
         },

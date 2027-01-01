@@ -1,0 +1,236 @@
+{
+  "schema": "guard.operational-security-rubric.v1",
+  "checks": {
+    "actions": {
+      "none": [
+        "Third-party GitHub Actions pinned to SHAs",
+        0,
+        true,
+        false,
+        true,
+        "No GitHub Actions workflows found."
+      ],
+      "pass": [
+        "Third-party GitHub Actions pinned to SHAs",
+        5,
+        true,
+        true,
+        true,
+        "All third-party GitHub Actions and reusable workflows are pinned to immutable SHAs."
+      ],
+      "fail": [
+        "Third-party GitHub Actions pinned to SHAs",
+        5,
+        false,
+        true,
+        true,
+        "Unpinned GitHub Actions found: {issues}"
+      ]
+    },
+    "permissions": {
+      "none": [
+        "No write-all GitHub Actions permissions",
+        0,
+        true,
+        false,
+        true,
+        "No GitHub Actions workflows found."
+      ],
+      "pass": [
+        "No write-all GitHub Actions permissions",
+        4,
+        true,
+        true,
+        true,
+        "No GitHub Actions workflow requests write-all permissions."
+      ],
+      "fail": [
+        "No write-all GitHub Actions permissions",
+        4,
+        false,
+        true,
+        true,
+        "Broad workflow permissions found in: {issues}"
+      ]
+    },
+    "checkout": {
+      "none": [
+        "No privileged untrusted checkout patterns",
+        0,
+        true,
+        false,
+        true,
+        "No GitHub Actions workflows found."
+      ],
+      "pass": [
+        "No privileged untrusted checkout patterns",
+        5,
+        true,
+        true,
+        true,
+        "No privileged workflow checks out untrusted branch content."
+      ],
+      "fail": [
+        "No privileged untrusted checkout patterns",
+        5,
+        false,
+        true,
+        true,
+        "Privileged workflow checks out untrusted code in: {issues}"
+      ]
+    },
+    "dependabot": {
+      "none": [
+        "Dependabot configured for automation surfaces",
+        0,
+        true,
+        false,
+        true,
+        "No workflows or dependency manifests found."
+      ],
+      "missing": [
+        "Dependabot configured for automation surfaces",
+        3,
+        false,
+        true,
+        true,
+        "Dependabot is not configured for workflows or dependency manifests."
+      ],
+      "no-actions": [
+        "Dependabot configured for automation surfaces",
+        3,
+        false,
+        true,
+        true,
+        "Dependabot config is present but does not include GitHub Actions updates."
+      ],
+      "pass": [
+        "Dependabot configured for automation surfaces",
+        3,
+        true,
+        true,
+        true,
+        "Dependabot is configured for the detected automation surfaces."
+      ]
+    },
+    "lockfiles": {
+      "none": [
+        "Dependency manifests have lockfiles",
+        0,
+        true,
+        false,
+        true,
+        "No dependency manifests found."
+      ],
+      "pass": [
+        "Dependency manifests have lockfiles",
+        3,
+        true,
+        true,
+        true,
+        "Detected dependency manifests are paired with lockfiles or pinned requirements."
+      ],
+      "fail": [
+        "Dependency manifests have lockfiles",
+        3,
+        false,
+        true,
+        true,
+        "Dependency lockfiles or pinned requirements missing for: {issues}"
+      ]
+    },
+    "npm-install": {
+      "none": [
+        "npm install lifecycle declarations",
+        0,
+        true,
+        false,
+        true,
+        "No package.json found."
+      ],
+      "unreadable": [
+        "npm install lifecycle declarations",
+        0,
+        false,
+        true,
+        false,
+        "Could not inspect npm install lifecycle declarations."
+      ],
+      "observed": [
+        "npm install lifecycle declarations",
+        0,
+        true,
+        true,
+        true,
+        "{npm}"
+      ]
+    }
+  },
+  "issues": {
+    "unpinned": [
+      "GITHUB_ACTION_UNPINNED",
+      "medium",
+      "GitHub Action is not pinned to an immutable commit SHA",
+      "{path} references \"{reference}\" instead of a full 40-character commit SHA.",
+      "Pin third-party GitHub Actions and reusable workflows to a full commit SHA."
+    ],
+    "write-all": [
+      "GITHUB_ACTIONS_WRITE_ALL",
+      "medium",
+      "GitHub Actions workflow requests write-all permissions",
+      "{path} requests write-all permissions for the workflow token.",
+      "Replace write-all with the narrowest required permissions block."
+    ],
+    "checkout": [
+      "GITHUB_ACTIONS_UNTRUSTED_CHECKOUT",
+      "high",
+      "Privileged workflow checks out untrusted code",
+      "{path} combines a privileged trigger with a pull-request or workflow-run head ref checkout.",
+      "Avoid checking out untrusted refs from privileged workflow contexts."
+    ],
+    "dependabot-missing": [
+      "DEPENDABOT_MISSING",
+      "low",
+      "Dependabot configuration is missing",
+      "Automation or dependency surfaces exist, but .github/dependabot.yml is missing.",
+      "Add Dependabot updates for GitHub Actions and dependency manifests."
+    ],
+    "dependabot-actions": [
+      "DEPENDABOT_GITHUB_ACTIONS_MISSING",
+      "low",
+      "Dependabot is not configured for GitHub Actions",
+      "Workflow files exist, but Dependabot does not declare the github-actions ecosystem.",
+      "Add a github-actions update entry to .github/dependabot.yml."
+    ],
+    "lockfile": [
+      "DEPENDENCY_LOCKFILE_MISSING",
+      "medium",
+      "Dependency manifest is missing a lockfile",
+      "{path} is present without a corresponding lockfile or pinned dependency snapshot.",
+      "Commit a lockfile or use fully pinned requirements for reproducible dependency resolution."
+    ],
+    "lifecycle": [
+      "NPM_INSTALL_LIFECYCLE_SCRIPTS",
+      "info",
+      "npm install lifecycle scripts declared",
+      "{events}",
+      "Review each script and any code it calls before allowing it to run during installation."
+    ],
+    "gyp": [
+      "NPM_INSTALL_LIFECYCLE_SCRIPTS",
+      "info",
+      "npm can start a native build during installation",
+      "npm can use the root binding.gyp as its default install hook.",
+      "Review binding.gyp and the files it references before allowing the native build."
+    ]
+  },
+  "npm_events": [
+    "preinstall",
+    "install",
+    "postinstall",
+    "prepublish",
+    "preprepare",
+    "prepare",
+    "postprepare"
+  ]
+}

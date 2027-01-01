@@ -7,6 +7,8 @@ use std::{
     sync::OnceLock,
 };
 
+use super::slot;
+
 const INVALID: &str = "invalid Kimi category facts";
 const TABLE: &str = include_str!(
     "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/kimi-category.v1.json"
@@ -62,10 +64,6 @@ fn rubric() -> Result<&'static Rubric, &'static str> {
         })
         .as_ref()
         .map_err(|e| *e)
-}
-
-fn slot(n: usize) -> String {
-    format!("__hol_scanner_slot_{n}__")
 }
 
 fn contains_kind(check: &str, kind: &str) -> bool {

@@ -19,6 +19,7 @@ from .checks.agent_plugins import (
 from .checks.best_practices import check_skill_frontmatter, run_best_practice_checks
 from .checks.claude import run_claude_checks, run_shared_claude_checks
 from .checks.code_quality import run_code_quality_checks
+from .checks.codex_hygiene_batch import run_codex_hygiene_checks
 from .checks.cursor import run_cursor_checks
 from .checks.deepseek_harness import run_deepseek_harness_checks
 from .checks.gemini import run_gemini_checks
@@ -265,15 +266,20 @@ def _scan_single_plugin(
             checks=run_security_checks(plugin_dir, excluded_mcp_credential_paths=excluded_mcp_credential_paths)
             + run_mcp_security_checks(plugin_dir, options, mcp_security_context),
         ),
-        CategoryResult(name="Operational Security", checks=run_operational_security_checks(plugin_dir)),
-        CategoryResult(name="Best Practices", checks=run_best_practice_checks(plugin_dir)),
-        CategoryResult(name="Marketplace", checks=run_marketplace_checks(plugin_dir)),
-        CategoryResult(
-            name="Skill Security",
-            checks=run_skill_security_checks(plugin_dir, options, skill_security_context),
-        ),
-        CategoryResult(name="Code Quality", checks=run_code_quality_checks(plugin_dir)),
     ]
+    operational, best = run_codex_hygiene_checks(plugin_dir)
+    categories.extend(
+        [
+            CategoryResult(name="Operational Security", checks=operational),
+            CategoryResult(name="Best Practices", checks=best),
+            CategoryResult(name="Marketplace", checks=run_marketplace_checks(plugin_dir)),
+            CategoryResult(
+                name="Skill Security",
+                checks=run_skill_security_checks(plugin_dir, options, skill_security_context),
+            ),
+            CategoryResult(name="Code Quality", checks=run_code_quality_checks(plugin_dir)),
+        ]
+    )
 
     score = _score_categories(tuple(categories))
     findings = tuple(finding for category in categories for check in category.checks for finding in check.findings)

@@ -6,12 +6,7 @@ from pathlib import Path
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult
-from .category_native import (
-    CheckContract,
-    NativeCategoryValidationError,
-    run_native_category,
-)
-from .category_observed_binding import require_observed_checks
+from .category_observed_binding import project_observed_category
 from .code_quality import check_no_eval, check_no_shell_injection
 from .kimi_observations import (
     Observation,
@@ -48,8 +43,6 @@ def check_kimi_mcp_servers(package: NormalizedPackage) -> CheckResult:
 
 
 def _category_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
-    captured: list[tuple[Observation, ...]] = []
-
     def observe() -> tuple[Observation, ...]:
         return (
             observe_manifest(package),
@@ -58,29 +51,9 @@ def _category_checks(package: NormalizedPackage) -> tuple[CheckResult, ...]:
             observe_mcp_servers(package),
         )
 
-    def prepare() -> tuple[dict[str, object], tuple[str, ...]]:
-        if captured:
-            raise NativeCategoryValidationError("Repeated Kimi category observation.")
-        captured.append(observe())
-        return wire(captured[0])
-
-    def compatibility() -> tuple[CheckResult, ...]:
-        return tuple(materialize(row) for row in (captured[0] if captured else observe()))
-
-    def contracts() -> tuple[CheckContract, ...]:
-        return tuple(binding(row)[0] for row in captured[0])
-
-    result = run_native_category(
-        "kimi",
-        prepare,
-        compatibility,
-        contracts,
-        allow_captured_fallback=True,
-        require_dispatch_for_bounded_request=True,
+    return project_observed_category(
+        "kimi", observe, wire=wire, materialize=materialize, binding=binding, observation_name="Kimi"
     )
-    if captured:
-        require_observed_checks(result, tuple(binding(row)[1] for row in captured[0]))
-    return result
 
 
 def _bundle_files(package: NormalizedPackage) -> tuple[Path, ...]:

@@ -139,6 +139,13 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     windows_process = next(target for target in SUITES["command"] if target.name == "guard-runtime-windows-process")
     file_identity_run = ("--exact", "windows::bound_open::tests::missing_volume_or_file_id_is_not_an_alias_identity")
     assert windows_process.runs[-1:] == (file_identity_run,)
+    runtime_target = next(target for target in SUITES["runtime"] if target.name == "hol-guard-runtime")
+    attribution_run = (
+        "--exact",
+        "aibom_scanner_attribution::tests::mcp_config_precedence_relative_finding_and_missing_root",
+        "aibom_scanner_attribution::tests::double_slash_root_uses_the_platform_path_grammar",
+    )
+    assert runtime_target.runs[0] == attribution_run
     original_targets = [
         target
         for targets in SUITES.values()
@@ -150,7 +157,8 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
             1
             for target in original_targets
             for arguments in target.runs
-            if target is not windows_process or arguments != file_identity_run
+            if (target is not windows_process or arguments != file_identity_run)
+            and (target is not runtime_target or arguments != attribution_run)
         )
         == 33
     )

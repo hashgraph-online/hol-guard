@@ -19,19 +19,13 @@ from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_p
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
 from .ecosystems.types import Ecosystem, PackageCandidate
-from .marketplace_support import (
-    extract_marketplace_source,
-    load_marketplace_context,
-    marketplace_label,
-    validate_marketplace_path_requirements,
-)
 from .mcp_oauth_fields import https_metadata_url
 from .mcp_oauth_metadata import probe_remote_authorization_metadata
 from .mcp_registry_verification import verify_registry_manifest
 from .mcp_remote_verification import check_mcp_http
 from .mcp_skill_verification import verify_selected_skill
 from .mcp_stdio_verification import probe_mcp_stdio_server
-from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
+from .path_support import path_entry_exists, read_text_file_within_root
 from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
 from .skill_frontmatter import has_unsafe_skill_entries, parse_skill_metadata
@@ -40,281 +34,10 @@ from .verification_case import RuntimeTrace as RuntimeTrace
 from .verification_case import VerificationCase
 from .verification_case import VerificationResult as VerificationResult
 from .verification_payload import build_verification_payload as build_verification_payload
+from .verification_static_manifest import _read_json, project_static_verification
 
 MARKDOWN_LINK_START = re.compile(r"\[[^\[\]]+\]\(")
-INTERFACE_REQUIRED_FIELDS = (
-    "displayName",
-    "shortDescription",
-    "developerName",
-    "category",
-)
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-def _read_json(plugin_dir: Path, path: Path) -> dict[str, object] | list[object] | None:
-    try:
-        return json.loads(read_text_file_within_root(plugin_dir, path))
-    except (json.JSONDecodeError, OSError, UnicodeError, ValueError):
-        return None
-
-
-def _is_safe_relative_asset(plugin_dir: Path, value: str) -> bool:
-    return is_safe_relative_path(plugin_dir, value, require_prefix=True, require_exists=True)
-
-
-def _check_manifest(plugin_dir: Path) -> list[VerificationCase]:
-    manifest_path = plugin_dir / ".codex-plugin" / "plugin.json"
-    if not manifest_path.exists():
-        return [
-            VerificationCase(
-                "manifest",
-                "plugin.json exists",
-                False,
-                ".codex-plugin/plugin.json is missing",
-                "missing-manifest",
-            )
-        ]
-
-    payload = _read_json(plugin_dir, manifest_path)
-    if payload is None:
-        return [
-            VerificationCase(
-                "manifest",
-                "plugin.json parses",
-                False,
-                "Invalid .codex-plugin/plugin.json",
-                "invalid-json",
-            )
-        ]
-    if not isinstance(payload, dict):
-        return [
-            VerificationCase(
-                "manifest",
-                "plugin.json shape",
-                False,
-                ".codex-plugin/plugin.json must be an object",
-                "schema",
-            )
-        ]
-
-    cases = [
-        VerificationCase("manifest", "plugin.json parses", True, ".codex-plugin/plugin.json is valid JSON"),
-    ]
-    missing_required = [
-        field
-        for field in ("name", "version", "description")
-        if not isinstance(payload.get(field), str) or not payload.get(field)
-    ]
-    cases.append(
-        VerificationCase(
-            "manifest",
-            "required fields",
-            not missing_required,
-            "All required manifest fields are present"
-            if not missing_required
-            else f"Missing required manifest fields: {', '.join(missing_required)}",
-            "schema" if missing_required else "pass",
-        )
-    )
-
-    interface = payload.get("interface")
-    if interface is None:
-        cases.append(
-            VerificationCase(
-                "manifest",
-                "interface metadata",
-                True,
-                "interface metadata not declared",
-                "optional",
-            )
-        )
-        return cases
-
-    if not isinstance(interface, dict):
-        cases.append(
-            VerificationCase(
-                "manifest",
-                "interface metadata",
-                False,
-                "interface must be an object",
-                "schema",
-            )
-        )
-        return cases
-
-    missing_interface = [
-        field
-        for field in INTERFACE_REQUIRED_FIELDS
-        if not isinstance(interface.get(field), str) or not interface.get(field)
-    ]
-    cases.append(
-        VerificationCase(
-            "manifest",
-            "interface metadata",
-            not missing_interface,
-            "interface metadata is publishable"
-            if not missing_interface
-            else f"Missing interface fields: {', '.join(missing_interface)}",
-            "schema" if missing_interface else "pass",
-        )
-    )
-
-    capabilities = interface.get("capabilities")
-    capabilities_valid = (
-        isinstance(capabilities, list)
-        and bool(capabilities)
-        and all(isinstance(item, str) and item for item in capabilities)
-    )
-    cases.append(
-        VerificationCase(
-            "manifest",
-            "capability enumeration",
-            capabilities_valid,
-            "Capabilities are declared for discovery"
-            if capabilities_valid
-            else "interface.capabilities must be a non-empty string array",
-            "schema" if not capabilities_valid else "pass",
-        )
-    )
-
-    asset_refs: list[str] = []
-    for field in ("composerIcon", "logo"):
-        value = interface.get(field)
-        if isinstance(value, str) and value:
-            asset_refs.append(value)
-    screenshots = interface.get("screenshots")
-    if isinstance(screenshots, list):
-        asset_refs.extend(value for value in screenshots if isinstance(value, str) and value)
-    missing_assets = [value for value in asset_refs if not _is_safe_relative_asset(plugin_dir, value)]
-    cases.append(
-        VerificationCase(
-            "manifest",
-            "interface assets",
-            not missing_assets,
-            "Declared interface assets resolve inside the plugin"
-            if not missing_assets
-            else f"Missing or unsafe interface assets: {', '.join(missing_assets)}",
-            "asset-missing" if missing_assets else "pass",
-        )
-    )
-    return cases
-
-
-def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
-    try:
-        context = load_marketplace_context(plugin_dir)
-    except json.JSONDecodeError:
-        return [
-            VerificationCase(
-                "marketplace",
-                "marketplace manifest parses",
-                False,
-                "Invalid marketplace manifest",
-                "invalid-json",
-            )
-        ]
-    except ValueError:
-        return [
-            VerificationCase(
-                "marketplace",
-                "marketplace manifest shape",
-                False,
-                "Marketplace manifest must be a JSON object",
-                "schema",
-            )
-        ]
-
-    if context is None:
-        return [
-            VerificationCase(
-                "marketplace",
-                "marketplace optional",
-                True,
-                "No marketplace manifest present",
-                "optional",
-            )
-        ]
-
-    file_label = marketplace_label(context)
-    compatibility_message = " (legacy compatibility mode)" if context.legacy else ""
-    cases = [
-        VerificationCase(
-            "marketplace",
-            "marketplace manifest parses",
-            True,
-            f"{file_label} is valid JSON{compatibility_message}",
-            "compatibility" if context.legacy else "pass",
-        )
-    ]
-    has_name = isinstance(context.payload.get("name"), str) and bool(context.payload.get("name"))
-    cases.append(
-        VerificationCase(
-            "marketplace",
-            "marketplace name",
-            has_name,
-            "Marketplace name is declared" if has_name else f'{file_label} must declare a string "name"',
-            "schema" if not has_name else ("compatibility" if context.legacy else "pass"),
-        )
-    )
-
-    plugins = context.payload.get("plugins")
-    if not isinstance(plugins, list) or not plugins:
-        cases.append(
-            VerificationCase(
-                "marketplace",
-                "plugins listed",
-                False,
-                "plugins array missing/empty",
-                "schema",
-            )
-        )
-        return cases
-
-    cases.append(VerificationCase("marketplace", "plugins listed", True, "plugins found"))
-    discovery_issues: list[str] = []
-    policy_issues: list[str] = []
-    for index, plugin in enumerate(plugins):
-        if not isinstance(plugin, dict):
-            discovery_issues.append(f"plugin[{index}] must be an object")
-            continue
-        if context.legacy:
-            source_ref, _source_path = extract_marketplace_source(plugin)
-            if not source_ref:
-                discovery_issues.append(f"plugin[{index}] missing source")
-        else:
-            issue = validate_marketplace_path_requirements(context, plugin)
-            if issue is not None:
-                discovery_issues.append(f"plugin[{index}] {issue}")
-        policy = plugin.get("policy")
-        if not isinstance(policy, dict):
-            policy_issues.append(f"plugin[{index}] missing policy object")
-            continue
-        if not isinstance(policy.get("installation"), str) or not policy.get("installation"):
-            policy_issues.append(f"plugin[{index}] missing policy.installation")
-        if not isinstance(policy.get("authentication"), str) or not policy.get("authentication"):
-            policy_issues.append(f"plugin[{index}] missing policy.authentication")
-        if not isinstance(plugin.get("category"), str) or not plugin.get("category"):
-            policy_issues.append(f"plugin[{index}] missing category")
-
-    cases.append(
-        VerificationCase(
-            "marketplace",
-            "discovery simulation",
-            not discovery_issues,
-            "Marketplace entries are discoverable" if not discovery_issues else "; ".join(discovery_issues),
-            "schema" if discovery_issues else ("compatibility" if context.legacy else "pass"),
-        )
-    )
-    cases.append(
-        VerificationCase(
-            "marketplace",
-            "policy metadata",
-            not policy_issues,
-            "Marketplace policy metadata is complete" if not policy_issues else "; ".join(policy_issues),
-            "schema" if policy_issues else ("compatibility" if context.legacy else "pass"),
-        )
-    )
-    return cases
 
 
 def _is_public_address(value: str) -> bool:
@@ -646,8 +369,7 @@ def _verify_single_plugin(
         resolved, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
     )
     cases: list[VerificationCase] = [
-        *_check_manifest(resolved),
-        *_check_marketplace(resolved),
+        *project_static_verification(resolved, include_manifest=True),
         *mcp_cases,
         *_check_skills(resolved),
         *_check_apps(resolved),
@@ -786,7 +508,7 @@ def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...], source_
 
 def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
     discovery = discover_scan_targets(repo_root)
-    marketplace_cases = tuple(_check_marketplace(repo_root))
+    marketplace_cases = tuple(project_static_verification(repo_root, include_manifest=False))
     rate_limited_origins: set[tuple[str, int]] = set()
     plugin_results = tuple(
         replace(
