@@ -24,6 +24,7 @@
   "riskClasses": [
     "local-file-read",
     "local-file-write",
+    "local-command-execution",
     "package-or-source-installation"
   ],
   "tools": [
