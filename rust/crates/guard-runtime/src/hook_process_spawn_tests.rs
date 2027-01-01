@@ -62,6 +62,7 @@ fn the_hook_environment_keeps_exactly_the_documented_names_in_any_case() {
         "HOL_GUARD_HOOK_FAILURE_KIND",
         "HOL_GUARD_NATIVE",
         "HOL_GUARD_NATIVE_BINARY",
+        "HOL_GUARD_NATIVE_CONTAINED_SINK",
         "HOL_GUARD_NATIVE_SOURCE_COMPILER",
         "HOL_GUARD_NATIVE_TEST_SOURCE_COMPILER",
         "HOL_GUARD_TEST_MODE",

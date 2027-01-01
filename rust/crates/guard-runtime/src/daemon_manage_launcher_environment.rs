@@ -20,6 +20,8 @@ const INHERITED_KEYS: &[&str] = &[
     "COMSPEC",
     "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS",
     "HOME",
+    // The resident this daemon starts picks the contained launcher.
+    guard_command::contained_entry::RUNTIME_SINK_SWITCH,
     "LANG",
     "LC_ALL",
     "LC_CTYPE",

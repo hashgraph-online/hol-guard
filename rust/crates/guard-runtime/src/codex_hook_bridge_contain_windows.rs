@@ -32,6 +32,13 @@ pub(super) fn sink_command_line(argv: &[String]) -> Option<String> {
     either_shell_join(argv).or_else(|| powershell_join(argv))
 }
 
+/// Whether `sink` may replace `daemon` as the line Codex runs. A runtime path
+/// only PowerShell can start must not take the place of a line Git Bash reads
+/// too: the hook cannot tell which of the two shells Codex will use.
+pub(super) fn reads_no_worse(sink: &[String], daemon: &[String]) -> bool {
+    either_shell_join(sink).is_some() || either_shell_join(daemon).is_none()
+}
+
 /// `either_shell_join(argv)`: the program as a bare forward-slash path and
 /// each argument a single-quoted literal with no quote inside it. Neither
 /// shell expands anything in such a literal, and a bare path needs no call

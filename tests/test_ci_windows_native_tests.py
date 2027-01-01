@@ -121,7 +121,7 @@ def test_every_original_windows_selection_still_runs() -> None:
                 ),
             ),
             (runtime, ("windows_box", "--nocapture")),
-            (runtime, ("contained_workspace_sink", "--nocapture")),
+            (runtime, ("contained_workspace_sink", "codex_hook_bridge::contain", "--nocapture")),
             (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
             (runtime, ("codex_hook_fail_closed", "--nocapture")),

@@ -387,6 +387,8 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
             let _view = session_view(target.guard_home, "codex", session, &workspace, target.home);
             unprojected_sink_command(&answer, original, &workspace, target.home, target.native)
         });
+    #[cfg(windows)]
+    let native = native.filter(|sink| windows::reads_no_worse(sink, &command_prefix(prefix)));
     let request = write_snapshot(serialized.as_bytes())?;
     let Some(request_text) = request.to_str().map(str::to_owned) else {
         discard(&request);
