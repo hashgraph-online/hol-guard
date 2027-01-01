@@ -15,8 +15,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::approval_browser_surface::withheld;
 use crate::claude_hook_bridge_http::remaining;
+use crate::codex_approval_page::ApprovalPage;
 use crate::codex_hook_bridge_transport::{approval_request, ApprovalFailure};
 use crate::codex_hook_response::{codex_hook_response, PRE_TOOL_USE};
 use crate::hook_env_stamp::{dumps, json_string};
@@ -226,90 +226,6 @@ pub(crate) fn pending_pretool_approval(response: &PyVal, event_name: &str) -> Op
     })
 }
 
-fn now_micros() -> Option<i64> {
-    let micros = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_micros();
-    i64::try_from(micros).ok()
-}
-
-/// `Path(state_path).parent`.
-fn guard_home(state_path: &Path) -> &Path {
-    match state_path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    }
-}
-
-/// `_open_pending_approval(approval_url, state_path=...)`. A link this port
-/// cannot sign byte for byte is reported as unavailable, never opened. A user
-/// whose HOL Guard Desktop opens request links gets the request there, in a
-/// window that is already signed in, and the browser link when it does not.
-fn open_pending(approval_url: Option<&str>, state_path: &Path) {
-    let source = crate::managed_policy_load::ManagedPolicySource::native();
-    open_pending_with_source(
-        approval_url,
-        state_path,
-        crate::browser_open::open_browser_url,
-        &source,
-    );
-}
-
-fn open_pending_with_source(
-    approval_url: Option<&str>,
-    state_path: &Path,
-    opener: impl FnOnce(&str) -> bool,
-    source: &crate::managed_policy_load::ManagedPolicySource,
-) {
-    let Some(url) = approval_url else {
-        return;
-    };
-    let home = guard_home(state_path);
-    // A marker can outlive the scheme registration; when no app takes the
-    // Desktop link, the signed browser link below still opens.
-    if let Some(desktop_url) = crate::desktop_review_link::desktop_review_url(home, url) {
-        if crate::browser_open::open_app_url(&desktop_url) {
-            notify(
-                &mut std::io::stderr(),
-                &format!("HOL Guard is waiting for approval in HOL Guard Desktop: {desktop_url}"),
-            );
-            return;
-        }
-    }
-    if !crate::guard_config_load::approval_browser_allowed_under(home, source).unwrap_or(true) {
-        notify(
-            &mut std::io::stderr(),
-            "HOL Guard is waiting for approval; automatic browser opening is disabled. Open the request from Guard when ready.",
-        );
-        return;
-    }
-    // Signed first: a held page prints the signed link, never the bare one.
-    let browser_url = now_micros().and_then(|now| {
-        crate::native_review_link::approval_browser_url(
-            url,
-            || crate::native_review_link::agent_link_token(home).filter(|token| !token.is_empty()),
-            crate::native_review_link::APPROVAL_CENTER_SURFACE,
-            now,
-        )
-    });
-    if withheld(home, browser_url.as_deref(), &mut std::io::stderr()) {
-        return;
-    }
-    let Some(browser_url) = browser_url else {
-        notify(
-            &mut std::io::stderr(),
-            crate::native_review_link::SIGNED_LINK_UNAVAILABLE,
-        );
-        return;
-    };
-    notify(
-        &mut std::io::stderr(),
-        &format!("HOL Guard is waiting for approval in your browser: {browser_url}"),
-    );
-    opener(&browser_url);
-}
-
 /// `_resolution_action(payload)`.
 fn resolution_action(payload: &PyVal) -> Option<Action> {
     if !matches!(payload.get("status"), Some(PyVal::Str(status)) if status == "resolved") {
@@ -352,7 +268,15 @@ fn pause(deadline: Instant) {
 /// is committed rather than on the next poll. A read the daemon held open has
 /// already waited, and the next one is sent at once; a daemon that ignores
 /// `wait_ms` answers immediately and is polled as before.
-fn poll_resolution(state_path: &Path, request_id: &str, deadline: Instant) -> Option<Action> {
+///
+/// `still_waiting` runs after each read that found no answer, while there is
+/// time left to wait for one.
+fn poll_resolution(
+    state_path: &Path,
+    request_id: &str,
+    deadline: Instant,
+    mut still_waiting: impl FnMut(),
+) -> Option<Action> {
     let path = format!(
         "/v1/requests/{request_id}?wait_ms={}",
         RESOLUTION_WAIT.as_millis()
@@ -368,6 +292,10 @@ fn poll_resolution(state_path: &Path, request_id: &str, deadline: Instant) -> Op
                 return Some(action);
             }
         }
+        if remaining(deadline) < POLL_INTERVAL {
+            return None;
+        }
+        still_waiting();
         if asked.elapsed() < POLL_INTERVAL {
             pause(deadline);
         }
@@ -439,7 +367,7 @@ fn rejected_allow_notice(code: &str) -> String {
 /// Writes one notice line for the person and ignores a failed write. The
 /// bridge must still answer with the original deny when stderr is closed or
 /// broken, and `eprintln!` would panic before it could.
-fn notify(out: &mut impl std::io::Write, text: &str) {
+pub(crate) fn notify(out: &mut impl std::io::Write, text: &str) {
     let _ = writeln!(out, "{text}");
 }
 
@@ -451,8 +379,11 @@ pub(crate) fn approved(
     hook_input: &str,
     deadline: Instant,
 ) -> bool {
-    open_pending(pending.approval_url.as_deref(), state_path);
-    let Some(action) = poll_resolution(state_path, &pending.request_id, deadline) else {
+    let mut page = ApprovalPage::open(pending.approval_url.as_deref(), state_path);
+    let action = poll_resolution(state_path, &pending.request_id, deadline, || {
+        page.open_when_free();
+    });
+    let Some(action) = action else {
         return false;
     };
     match complete_resolution(

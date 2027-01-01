@@ -81,6 +81,124 @@ fn a_search_that_prints_a_linked_key_is_held() {
 }
 
 #[test]
+fn a_wildcard_that_names_a_folder_reads_only_what_it_names() {
+    let (_root, home) = homes();
+    let project = home.join("work/kept");
+    std::fs::create_dir_all(project.join("tests/unit-a")).expect("tests");
+    std::fs::write(project.join("tests/unit-a/case.txt"), "a case\n").expect("case");
+    std::fs::create_dir_all(project.join("tests/{unit,none}-b")).expect("braces");
+    // The linked note is elsewhere in the project, out of the wildcard's reach.
+    for command in [
+        "rg -n case tests/unit-*",
+        "rg -n . tests/unit-?",
+        "grep -rn . tests/unit-*",
+    ] {
+        assert_eq!(action(command, &home, &project), "allow", "{command}");
+    }
+    // These may leave the search without a folder, or name the linked one.
+    for command in [
+        "rg -n . tests/none-*",
+        "grep -rn . tests/none-*",
+        "rg -n . tests/{unit,none}-b*",
+        "rg -n . sr*",
+        "grep -rn . sr*",
+        "rg -n . tests/unit-* src",
+        "rg -n . tests/unit-* sr*",
+        // Without its pattern the search loses the folder.
+        "rg -n k?y tests/unit-*",
+        "grep -rn k?y tests/unit-*",
+        "grep -rn [a-z] tests/unit-*",
+    ] {
+        assert_ne!(action(command, &home, &project), "allow", "{command}");
+    }
+    // A name that reads as an option leaves no folder either.
+    std::fs::write(project.join("-n"), "").expect("option name");
+    for command in ["rg -n . -*", "rg -n . ?n"] {
+        assert_ne!(action(command, &home, &project), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_folder_named_like_the_wildcard_does_not_hide_the_others() {
+    let (_root, home) = homes();
+    for (name, linked) in [("kept", true), ("plain", false)] {
+        let project = home.join("work").join(name);
+        for folder in ["tests/unit-*", "tests/unit-a"] {
+            std::fs::create_dir_all(project.join(folder)).expect("tests");
+            std::fs::write(project.join(folder).join("case.txt"), "a case\n").expect("case");
+        }
+        if linked {
+            std::fs::hard_link(
+                home.join(".ssh/id_ed25519"),
+                project.join("tests/unit-a/note.txt"),
+            )
+            .expect("second name");
+        }
+        for command in ["rg -n . tests/unit-*", "grep -rn . tests/unit-*"] {
+            let allowed = action(command, &home, &project) == "allow";
+            assert_eq!(allowed, !linked, "{command} in {name}");
+        }
+    }
+}
+
+#[test]
+fn a_step_up_behind_a_wildcard_is_followed() {
+    let (_root, home) = homes();
+    let project = home.join("work/kept");
+    std::fs::create_dir_all(project.join("tests/unit-a")).expect("tests");
+    for command in [
+        "rg -n . tests/unit-*/../../src",
+        "grep -rn . tests/unit-*/../../src",
+    ] {
+        assert_ne!(action(command, &home, &project), "allow", "{command}");
+    }
+}
+
+#[test]
+fn a_wildcard_is_sure_only_while_no_other_step_changes_its_match() {
+    let (_root, home) = homes();
+    let project = home.join("work/kept");
+    std::fs::create_dir_all(project.join("tests/unit-a")).expect("tests");
+    std::fs::write(project.join("tests/unit-a/case.txt"), "a case\n").expect("case");
+    let context = crate::pretool::PathContext {
+        home_dir: home.to_str(),
+        cwd: project.to_str(),
+        ..Default::default()
+    };
+    let prints = |command: &str| {
+        let model = crate::parse_command(&crate::CommandModelRequestV1 {
+            command: command.to_owned(),
+            dialect: "posix".to_owned(),
+            transport: "shell_string".to_owned(),
+            extraction_provenance: "guard-shell".to_owned(),
+        })
+        .expect("model");
+        // A command that is not read into steps has no search to clear.
+        model
+            .segments
+            .iter()
+            .find(|step| step.executable.as_deref() == Some("rg"))
+            .is_none_or(|search| super::prints_linked_credential(&model, search, context))
+    };
+    for command in [
+        "rg -n . tests/unit-*",
+        "pwd; rg -n . tests/unit-*",
+        "rg -n . tests/unit-* | head -5",
+    ] {
+        assert!(!prints(command), "{command}");
+    }
+    for command in [
+        "rm -rf tests/unit-a; rg -n . tests/unit-*",
+        "mv tests/unit-a old && rg -n . tests/unit-*",
+        "shopt -s nullglob; rg -n . tests/unit-*",
+        "echo $(rm -rf tests/unit-a); rg -n . tests/unit-*",
+        "python3 clean.py; rg -n . tests/unit-*",
+    ] {
+        assert!(prints(command), "{command}");
+    }
+}
+
+#[test]
 fn a_search_that_cannot_print_the_linked_key_is_allowed() {
     let (_root, home) = homes();
     for command in [

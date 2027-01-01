@@ -2,6 +2,44 @@
 use super::core::{invite_public_key, load};
 use super::*;
 
+// Later invites advance the epoch while earlier recipients can still join.
+// Removing a member clears its receipt response in remove_member.
+// The Welcome and key material stay in the encrypted receipt.
+#[cfg(feature = "agent_network_mls")]
+fn attach_confirmations(state: &State, network: &Network, epoch: u64, item: &mut Value) {
+    let Some(recipients) = item["context_recipients"].as_array_mut() else {
+        return;
+    };
+    let now = chrono::Utc::now();
+    for receipt in &state.mls_invite_receipts {
+        if receipt.network_id != network.network_id
+            || !chrono::DateTime::parse_from_rfc3339(&receipt.expires_at).is_ok_and(|end| end > now)
+        {
+            continue;
+        }
+        let Some(reply) = receipt.response.as_ref() else {
+            continue;
+        };
+        if reply["invite_queued"] != true
+            || !matches!(reply["mls_epoch"].as_u64(), Some(start) if start > 0 && start <= epoch)
+        {
+            continue;
+        }
+        if let Some(peer) = recipients.iter_mut().find(|r| {
+            r["local_label"].is_string()
+                && r["key_id"]
+                    .as_str()
+                    .is_some_and(|id| id.as_bytes() == receipt.recipient_key_id)
+        }) {
+            peer["confirmation"] = json!({
+                "network_id": network.network_id,
+                "owner_fingerprint_sha256": reply["invite"]["owner_fingerprint_sha256"],
+                "expires_at": receipt.expires_at,
+            });
+        }
+    }
+}
+
 // Local inventory only. These hints never select an executable or confer access.
 #[cfg(any(target_os = "macos", all(test, unix)))]
 fn desktop_apps(root: &Path) -> Vec<&'static str> {
@@ -118,6 +156,11 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
                         group.require_active().is_ok() && group.has_peer()
                     }));
                 item["messaging_setup"] = json!(has_peer);
+                if has_peer && item["can_invite"] == true {
+                    if let Some(epoch) = current_epoch {
+                        attach_confirmations(&state, network, epoch, &mut item);
+                    }
+                }
                 if let Some(reference) = device_reference(&state, &network.network_id) {
                     item["device_enrollment_ref"] = json!(reference);
                     #[cfg(target_os = "macos")]

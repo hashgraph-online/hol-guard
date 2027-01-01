@@ -226,5 +226,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
     };
     let code = drive(launch, &mut session, &stop, &events);
     drop(mounted);
+    // The VM stops with the session, so nothing could finish this later.
+    crate::contained_background::remove_copies(Path::new(STATE));
     code
 }

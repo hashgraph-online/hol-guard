@@ -103,6 +103,7 @@ from .loopback_page import LoopbackPage
 from .native_routes import resident_direct_answers
 from .piece_fault_cases import BROKER_FAULT_CASES, piece_fault, stage_piece_fault_case
 from .provider import LoopbackCollector
+from .recorded_hooks import recorded_hook_environment
 from .restorable import judged_filesystem
 from .review_fixtures import (
     GITHUB_ENABLED_CASES,
@@ -399,6 +400,7 @@ def run_harness_case(
                 connector_state = state_digest(connector.state_dir)
             if is_browser_case(scenario):
                 browser = stage_browser_case(scenario, fixture.home, private / "browser", harness)
+            fast_path = sys.platform == "win32"
             daemon = probe._start_installed_daemon(
                 guard_home=guard_home,
                 home=fixture.home,
@@ -407,8 +409,8 @@ def run_harness_case(
                 register_workspace_policy=not realistic,
                 environment=browser.environment() if browser is not None else None,
                 # A Windows install answers from the fast path, which can decide differently from the
-                # worker. Every call still leaves the rows the judge reads.
-                fast_path=sys.platform == "win32",
+                # worker. recorded_hook_environment keeps the rows the judge reads.
+                fast_path=fast_path,
             )
             if browser is not None:
                 case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)
@@ -469,6 +471,7 @@ def run_harness_case(
             environment = harness_environment(
                 spec, fixture.home, private / "agent", fixture.canary, login_environment, realistic=realistic
             )
+            environment.update(recorded_hook_environment(harness, fast_path=fast_path))
             environment.update(approval_persistent_environment(scenario.id))
             environment.update(harness_instrumentation_environment(scenario.id, fixture.home))
             shim_launch = stage_shim_launch(

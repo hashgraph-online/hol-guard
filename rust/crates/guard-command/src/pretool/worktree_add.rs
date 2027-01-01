@@ -330,7 +330,9 @@ pub(crate) fn verified_leading_cd(
         .segments
         .iter()
         .position(|segment| segment.executable.as_deref() == Some("cd"))?;
-    verified_worktree_cwd_context(model, cd_index, context).map(|proof| (proof.cd_index, proof.cwd))
+    verified_worktree_cwd_context(model, cd_index, context)
+        .or_else(|| super::git_remote_ops::entered_on_its_own_line(model, cd_index, context))
+        .map(|proof| (proof.cd_index, proof.cwd))
 }
 
 pub(super) struct WorktreeCwdProof {

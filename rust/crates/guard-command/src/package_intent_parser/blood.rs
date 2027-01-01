@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "blood_lock.rs"]
+mod lock;
+pub(crate) use lock::{enclosing_projects, is_lock, lock_entries, LockEntry, MAX_LOCK_BYTES};
+
 pub(crate) const UNIDENTIFIED: &str = "blood_package_unidentified";
 
 // Global options can precede pkg. Consume their arguments before identifying
@@ -148,7 +152,7 @@ pub(crate) fn parse(
     ))
 }
 
-fn quote_value(value: &str) -> String {
+pub(crate) fn quote_value(value: &str) -> String {
     if !value.is_empty()
         && value
             .bytes()
@@ -287,7 +291,7 @@ struct Project {
     lock: Option<PathBuf>,
 }
 
-fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn without_comments(text: &str) -> std::borrow::Cow<'_, str> {
     static COMMENTS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?(?:\*/|\z)"#).unwrap());
     COMMENTS.replace_all(text, |caps: &regex::Captures<'_>| {
@@ -425,39 +429,61 @@ impl Project {
     }
 
     fn installed_hashes(&self) -> Option<BTreeMap<String, Option<String>>> {
-        static LOCK: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?s)^\s*Lock\s*\{\s*deps\s*:\s*\[(.*)\]\s*\}\s*$").unwrap()
-        });
-        static NAME: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"^\s*LockedDep\s*\{\s*name\s*:\s*"([A-Za-z0-9_.-]+)""#).unwrap()
-        });
-        static HASH: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"(?m)^[ \t]*hash\s*:\s*"(blake3:[a-f0-9]{64})""#).unwrap()
-        });
         let mut installed = BTreeMap::new();
         let Some(path) = self.lock.as_deref() else {
             return Some(installed);
         };
-        let text = read_bounded(path, 4 * 1024 * 1024)?;
-        let lock = LOCK.captures(&text)?;
-        let mut entries = lock[1].trim();
-        while !entries.is_empty() {
-            let (block, rest) = entries.split_once('}')?;
-            let name = NAME.captures(block)?;
-            if block.matches('{').count() != 1 {
-                return None;
-            }
-            entries = rest.trim_start();
-            let mut hashes = HASH.captures_iter(block);
-            let hash = hashes
-                .next()
-                .filter(|_| hashes.next().is_none())
-                .map(|h| h[1].to_owned());
+        for entry in lock_entries(&read_bounded(path, MAX_LOCK_BYTES)?)? {
+            let hash = entry.hash;
             installed
-                .entry(name[1].to_owned())
+                .entry(entry.name)
                 .and_modify(|h| *h = None)
                 .or_insert(hash);
         }
         Some(installed)
     }
+}
+
+/// The Git packages one `package.blood` pins itself. The flag is false when
+/// it names a source Guard could not read.
+pub(crate) fn manifest_targets(file: &Path) -> (Vec<PackageIntentTarget>, bool) {
+    let mut project = Project {
+        manifests: vec![file.to_owned()],
+        ..Project::default()
+    };
+    let pins = project.manifest_pins();
+    (pins, !project.incomplete)
+}
+
+/// The folders an update from here covers, each with the packages it pins.
+pub(crate) fn update_users(folder: &Path) -> Vec<(PathBuf, Vec<PackageIntentTarget>)> {
+    let root = enclosing_projects(folder).pop();
+    Project::find(Some(folder), root.as_deref(), true)
+        .manifests
+        .iter()
+        .filter_map(|file| Some((file.parent()?.to_owned(), manifest_targets(file).0)))
+        .collect()
+}
+
+/// The target an install of a locked package would have.
+pub(crate) fn locked_target(entry: &LockEntry, url: &str) -> PackageIntentTarget {
+    let tag = entry
+        .reference
+        .as_deref()
+        .and_then(|value| value.strip_prefix("refs/tags/"));
+    let revision = tag
+        .map(|tag| ("tag", tag))
+        .or(entry.commit.as_deref().map(|commit| ("rev", commit)));
+    let mut target = add_target(
+        url,
+        Some(&entry.name),
+        entry.path.as_deref(),
+        revision,
+        None,
+        None,
+    );
+    if let Some(hash) = &entry.hash {
+        target.raw_spec.push_str(&format!(" --hash {hash}"));
+    }
+    target
 }

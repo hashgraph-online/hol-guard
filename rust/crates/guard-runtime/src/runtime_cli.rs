@@ -157,6 +157,10 @@ pub(super) fn run() -> Result<(), String> {
         {
             std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
         }
+        #[cfg(unix)]
+        [command, guard_home] if command == contained_background::COMMAND => {
+            std::process::exit(contained_background::run(guard_home.as_ref()))
+        }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
         }

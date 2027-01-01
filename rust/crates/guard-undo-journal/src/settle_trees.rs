@@ -27,6 +27,8 @@ use crate::trees;
 pub(crate) struct Dropped {
     /// Trees no kept file is in, each removed whole.
     pub(crate) trees: Vec<PathBuf>,
+    /// How many entries those trees hold, at most.
+    pub(crate) tree_entries: usize,
     /// Single copies, and unneeded files of a tree that stays.
     pub(crate) blobs: Vec<String>,
 }
@@ -37,6 +39,8 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
     let mut blobs = Vec::new();
     let mut unneeded: HashMap<String, Vec<String>> = HashMap::new();
     let mut needed: HashMap<String, Vec<String>> = HashMap::new();
+    // Directories and links no tree is named for; any may be in one.
+    let mut others = 0;
     writer.retain(|kept| {
         let path = decode(&kept.path).unwrap_or_default();
         let keep = !unchanged.contains(&path);
@@ -48,17 +52,20 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
                 (false, None) => blobs.push(blob.clone()),
                 (true, None) => {}
             }
+        } else {
+            others += 1;
         }
         keep
     });
     let mut dropped = Vec::new();
+    let mut tree_entries = others;
     for (tree, files) in unneeded {
-        let whole = match needed.get(&tree) {
-            None => true,
-            Some(kept) => kept.len() < files.len() && move_kept(writer, &tree, kept),
-        };
+        let kept = needed.get(&tree).map_or(&[][..], Vec::as_slice);
+        let whole = kept.is_empty() || (kept.len() < files.len() && move_kept(writer, &tree, kept));
         if whole {
             dropped.push(writer.blob_path(&tree));
+            // A kept file is linked, not moved, so the old tree has it too.
+            tree_entries += files.len() + kept.len();
         } else {
             // A tree that stays holds its unneeded files too: they go, so
             // the journal keeps no more than the record counts.
@@ -71,6 +78,7 @@ pub(crate) fn trim(writer: &mut CallWriter, unchanged: &HashSet<Vec<u8>>) -> Dro
     }
     Dropped {
         trees: dropped,
+        tree_entries,
         blobs,
     }
 }

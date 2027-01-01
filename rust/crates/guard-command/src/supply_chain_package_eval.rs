@@ -342,6 +342,8 @@ mod cache_reuse;
 #[path = "supply_chain_package_eval/orchestration.rs"]
 mod orchestration;
 use orchestration::evaluate_package_request_artifact_uncached;
+#[path = "supply_chain_package_eval/blood_findings.rs"]
+mod blood_findings;
 #[path = "supply_chain_package_eval/source_review.rs"]
 mod source_review;
 use source_review::evaluate_non_registry_sources;

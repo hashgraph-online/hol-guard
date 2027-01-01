@@ -6,6 +6,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use super::{CallWriter, Journal, BLOBS};
+use crate::dropped;
 use crate::record::{is_call_id, is_digest, Prior};
 use crate::trees;
 
@@ -46,10 +47,10 @@ impl CallWriter {
     }
 
     /// Removes a directory of this call. A call that kept whole trees can
-    /// hold many files, so it is moved to a staging name and removed in the
-    /// background (see [`trees::discard_dir`]).
+    /// hold many files, so it is moved aside and removed in the background
+    /// (see [`crate::dropped`]).
     pub(crate) fn discard_dir(&self, dir: &Path) {
-        trees::discard_dir(dir, &self.session_dir());
+        dropped::set_aside(dir, &self.session_dir());
     }
 
     /// Points every kept file named in `moved` at its new blob name.

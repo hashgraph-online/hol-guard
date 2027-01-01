@@ -10,7 +10,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { sameProject } from "./network-note-draft";
 import { recipientLabels } from "./network-choice-labels";
-import { NetworkContextComposer } from "./network-context-composer";
+import { NetworkContextComposer, type BeginReply } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
 
@@ -48,8 +48,10 @@ function isReviewable(proposal?: AgentNetworkContextProposal): boolean {
 export type { ContextWorkspaceScope };
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
-export function NetworkContextPanel({ answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
+export function NetworkContextPanel({ ask, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }: {
   answer?: string;
+  unavailableStatus?: boolean;
+  ask?: AgentNetworkContextRecipient;
   request?: string;
   suggestion?: ApprovedSuggestion;
   setup: () => void;
@@ -87,7 +89,7 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
   const projectPicker = useRef<HTMLSelectElement>(null);
   const draft = useRef<"busy" | "draft" | "empty">(null);
   const [discard, setDiscard] = useState(false);
-  const reply = useRef<((target: AgentNetworkContextRecipient) => boolean) | null>(null);
+  const reply = useRef<BeginReply | null>(null);
   const restorePicker = useRef(false);
   const hasRecipients = recipients.length > 0;
   const recipientName = recipientLabels(recipients);
@@ -293,7 +295,7 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
       {projectStatus === "loading" ? "Checking project access…" : selected
         ? (suggestion ? "Opened from " : "Reviewing notes for ") + projectLabel(initialProject) : "Project access changed. Choose an available project in Agents."}
     </p>}
-    <NetworkContextComposer request={request} answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
+    <NetworkContextComposer ask={ask} unavailableStatus={unavailableStatus} projectsLoading={projectStatus !== "ready"} request={request} answer={answer} draftRef={draft} replyRef={reply} epoch={epoch} rekeyRequired={rekeyRequired} networkId={networkId} recipients={recipients} pendingSends={pendingSends} onOutboxChange={onOutboxChange} proposals={visible}
       workspaces={workspaces.filter((scope) => scope.app === "dashboard")} gate={gate}
       fromApp={initialProject && suggestion ? { scope: initialProject, suggestion } : undefined}
       setupProject={choose => projectStatus === "unavailable"
@@ -369,8 +371,13 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
       if (proposal.state === "admitted") tone = "success";
       if (proposal.state === "quarantined") tone = "warning";
       const replyId = digest && kind === "Reply" ? "cluster-reply-" + digest : undefined;
+      let status: string = reviewLabels[proposal.state];
+      if (proposal.state === "quarantined") {
+        if (expired) status = "Expired";
+        else if (replyId && proposal.contains_local_evidence) status = "Replied";
+      }
       return <div key={digest ?? id} id={replyId} tabIndex={replyId ? -1 : undefined}
-        className="rounded-xl border border-slate-200 p-4 focus-visible:outline focus-visible:outline-2">
+        className="rounded-lg border border-brand-dark/10 p-4 focus-visible:outline focus-visible:outline-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="font-medium text-brand-dark">{isWork ? "Work request" : kind}</p>
@@ -387,9 +394,7 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
             {!sender && <p className="mt-1 text-sm text-slate-600">Locally staged · Sender unverified</p>}
             {restoredScope && proposal.state === "quarantined" && <p className="mt-1 text-sm text-slate-600">Bound project · {projectLabel(restoredScope)}</p>}
           </div>
-          <Badge tone={tone}>
-            {expired && proposal.state === "quarantined" ? "Expired" : reviewLabels[proposal.state]}
-          </Badge>
+          <Badge tone={tone}>{status}</Badge>
         </div>
         {digest && sender && !expired && proposal.state === "quarantined" && !proposal.contains_local_evidence &&
           <p className="mt-2 text-sm">No preview is available on this device. Ask the sender for a new copy.</p>}
@@ -428,6 +433,17 @@ export function NetworkContextPanel({ answer, request, initialProject, suggestio
           {promptsOnly && !proposal.cigar_scope_id && <p role="status" className="mb-2 text-sm">To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later.</p>}
           <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
+          {destinationDevice && kind === "Reply" && !rekeyRequired && !suggestion &&
+            recipients.filter(peer => peer.owner_questions && peer.key_id !== sender).map(peer =>
+              <ActionButton key={peer.key_id} disabled={busy !== null || !!confirm} onClick={() => {
+                if (!reviewed(proposal)) return setPreview(null);
+                const started = reply.current?.(peer, {
+                  digest: preview.digest, sender: preview.sender, epoch, expires: proposal.package.expires_at, selected: [],
+                  text: preview.documents.map(doc => doc.text).join("\n\n"),
+                });
+                setError(started ? null : "Finish your draft or close delivery details before asking another agent.");
+                if (started) setPreview(null);
+              }}>Ask <bdi>{recipientName(peer.key_id, peer.uaid)}</bdi> about this reply</ActionButton>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
             <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {
               if (!isReviewable(proposal)) return setPreview(null);

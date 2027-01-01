@@ -24,6 +24,7 @@ use crate::runtime_known_vulnerable_source as source;
 
 #[path = "blood_project_notice.rs"]
 mod blood_project;
+pub(crate) use blood_project::{announce_list, checks_blood, granted, uses_blood};
 
 pub(crate) const RISK_KEY: &str = "runtime_known_vulnerable";
 const FINDING: &str = "native_runtime_known_vulnerable";
@@ -138,7 +139,7 @@ pub(crate) fn apply_to_envelope(
         Some(finding) => raise(result, &finding, &action, observe),
         None => result,
     };
-    if command.contains("blood") {
+    if crate::blood_package::may_name(&command, &["blood"]) {
         blood_project::check(envelope, &command, result, &action, observe)
     } else {
         result

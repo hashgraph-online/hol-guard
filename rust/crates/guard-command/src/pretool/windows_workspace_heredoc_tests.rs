@@ -226,6 +226,7 @@ fn a_program_whose_folder_or_neighbours_are_uncertain_is_not_read() {
         format!("cd src && PATH=. {CHECK}"),
         // It would see `-c` where the shell shows it `-`.
         "cd src && python3 - <<'PY'\nimport sys\nprint(sys.argv[0])\nPY".to_owned(),
+        "cd src && python3 - <<'PY'\nprint(__file__)\nPY".to_owned(),
         format!("cd src && PYTHONPATH=../lib {CHECK}"),
         // Too many steps.
         format!("cd src; echo 1; echo 2; echo 3; echo 4; {CHECK}\necho 5; echo 6; echo 7"),

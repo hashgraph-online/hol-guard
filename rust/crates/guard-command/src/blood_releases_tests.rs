@@ -1,4 +1,6 @@
+use super::policy::{preferences, DEVICE, PROJECT};
 use super::*;
+use crate::supply_chain_bundle::SupplyChainBundlePolicyRule as Rule;
 fn tagged() -> Target {
     json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":"github:Example/Repo --tag V2 --path Lib","source_revision_kind":"tag","requested_specifier":"V2"}).as_object().unwrap().clone()
 }
@@ -23,18 +25,18 @@ fn offline_reporting_requires_complete_device_policy() {
         package_selector: Some("report".into()),
         ..Default::default()
     }];
-    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    assert!(device_only(&preferences(&rules, 1, &[]), &rules, 1));
     rules[0].harness_selector = Some("specific".into());
-    assert!(!preferences(&rules, 1).report);
+    assert!(!preferences(&rules, 1, &[]).report);
     rules[0].harness_selector = None;
     rules[0].version_range_selector = Some("V2".into());
-    assert!(!preferences(&rules, 1).report);
+    assert!(!preferences(&rules, 1, &[]).report);
     rules[0].version_range_selector = None;
     rules[0].severity_threshold = Some("high".into());
-    assert!(!preferences(&rules, 1).report);
+    assert!(!preferences(&rules, 1, &[]).report);
     rules[0].severity_threshold = None;
     rules[0].action = "block".into();
-    assert!(!preferences(&rules, 1).report);
+    assert!(!preferences(&rules, 1, &[]).report);
     rules[0].action = "ask".into();
     assert!(explicit_add(&json!(["blood pkg add"])));
     assert!(!explicit_add(&json!(["blood pkg update"])));
@@ -44,12 +46,12 @@ fn offline_reporting_requires_complete_device_policy() {
         action: "block".into(),
         ..Default::default()
     });
-    assert!(!device_only(&preferences(&rules, 1), &rules, 1));
+    assert!(!device_only(&preferences(&rules, 1, &[]), &rules, 1));
     rules[1].enabled = Some(false);
-    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    assert!(device_only(&preferences(&rules, 1, &[]), &rules, 1));
     rules[1].enabled = Some(true);
     rules[1].expires_at = Some("1970-01-01T00:00:01Z".into());
-    assert!(device_only(&preferences(&rules, 1), &rules, 1));
+    assert!(device_only(&preferences(&rules, 1, &[]), &rules, 1));
 }
 
 #[test]
@@ -134,8 +136,8 @@ fn local_rules_match_only_the_selected_release() {
             .collect::<Vec<_>>(),
         ["blood_unknown", "blood_unchecked"]
     );
-    let missing = install_policy("ws", None, |_| None, 100001);
-    let rejected = install_policy("ws", Some(json!({})), |_| None, 100001);
+    let missing = install_policy("ws", None, |_| None, 100001, &[]);
+    let rejected = install_policy("ws", Some(json!({})), |_| None, 100001, &[]);
     assert!(release_warning(None, &tagged(), 100001, &Policy::default()).is_none());
     assert_eq!(
         release_warning(None, &tagged(), 100001, &missing)
@@ -191,7 +193,7 @@ fn local_rules_match_only_the_selected_release() {
         evaluate(json!([100000, true, false]), &policy, 103600),
         Some("blood_unchecked")
     );
-    assert!(!preferences(&[], 100001).report);
+    assert!(!preferences(&[], 100001, &[]).report);
 }
 
 #[test]
@@ -218,6 +220,7 @@ fn workspace_policy_loss_holds_relevant_blood_releases_until_authenticated() {
                 _ => None,
             },
             now,
+            &[],
         )
     };
     let codes = |policy: &Policy| {
@@ -263,6 +266,7 @@ fn workspace_policy_loss_holds_relevant_blood_releases_until_authenticated() {
                 _ => None,
             },
             now,
+            &[],
         )
     };
     let current = checked(version, now);
@@ -340,4 +344,140 @@ fn blocked_refresh_copy_is_scoped_and_never_promotes_an_arbitrary_prefix() {
             refresh("guard-local", POLICY_REFRESH_MESSAGE)
         ]
     ));
+}
+
+#[test]
+fn a_package_rule_and_a_project_exception_match_one_exact_version() {
+    let rule = |id: &str, action: &str, ecosystem: &str, version: &str| Rule {
+        rule_id: id.into(),
+        enabled: Some(true),
+        action: action.into(),
+        ecosystem_selector: Some(ecosystem.into()),
+        package_selector: Some("example/repo/Lib".into()),
+        version_range_selector: Some(version.into()),
+        ..Default::default()
+    };
+    let target = tagged();
+    let code = |rules: &[Rule], project: Option<&str>| {
+        let projects: Vec<String> = project.map(str::to_owned).into_iter().collect();
+        release_warning(None, &target, 1, &preferences(rules, 1, &projects)).map(|w| w.0)
+    };
+    let block = rule("manual", "block", "blood", "=V2");
+    let ask = rule("manual", "ask", "blood", "V2");
+    assert_eq!(
+        code(std::slice::from_ref(&block), None),
+        Some("blood_rule_stop")
+    );
+    assert_eq!(code(&[ask], None), Some("blood_rule_ask"));
+    assert_eq!(code(&[rule("manual", "block", "blood", "V3")], None), None);
+
+    let mut allowed = rule("exception:1", "allow", PROJECT, "=V2");
+    allowed.harness_selector = Some("shop".into());
+    allowed.expires_at = Some("2100-01-01T00:00:00Z".into());
+    let rules = [block, allowed];
+    assert_eq!(code(&rules, Some("shop")), None);
+    assert_eq!(code(&rules, Some("other")), Some("blood_rule_stop"));
+}
+
+#[test]
+fn a_rule_for_every_version_covers_an_install_without_a_pin() {
+    let rule = Rule {
+        rule_id: "manual".into(),
+        enabled: Some(true),
+        action: "block".into(),
+        ecosystem_selector: Some("blood".into()),
+        package_selector: Some("example/repo".into()),
+        ..Default::default()
+    };
+    let target = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":"github:Example/Repo"});
+    let code = |rule: &Rule| {
+        let policy = preferences(std::slice::from_ref(rule), 1, &[]);
+        release_warning(None, target.as_object().unwrap(), 1, &policy).map(|w| w.0)
+    };
+    assert_eq!(code(&rule), Some("blood_rule_stop"));
+    let one = Rule {
+        version_range_selector: Some("=V2".into()),
+        ..rule.clone()
+    };
+    assert_eq!(code(&one), None);
+    // Two folders of one repository can differ only by letter case.
+    for (package, folder, expected) in [
+        ("example/repo/Lib", "Lib", Some("blood_rule_stop")),
+        ("example/repo/Lib", "lib", None),
+        ("example/repo", "Lib", None),
+        ("example/rep", "", None),
+    ] {
+        let raw = format!("github:Example/Repo --path '{folder}'");
+        let target = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":raw});
+        let rule = Rule {
+            package_selector: Some(package.into()),
+            ..rule.clone()
+        };
+        let policy = preferences(&[rule], 1, &[]);
+        assert_eq!(
+            release_warning(None, target.as_object().unwrap(), 1, &policy).map(|w| w.0),
+            expected,
+            "{package} {folder}"
+        );
+    }
+}
+
+#[test]
+fn an_exception_can_name_a_commit() {
+    let commit = "a".repeat(40);
+    let rule = |id: &str, action: &str| Rule {
+        rule_id: id.into(),
+        enabled: Some(true),
+        action: action.into(),
+        ecosystem_selector: Some("blood".into()),
+        package_selector: Some("example/repo".into()),
+        version_range_selector: Some(format!("={commit}")),
+        expires_at: Some("2100-01-01T00:00:00Z".into()),
+        ..Default::default()
+    };
+    let target = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":format!("github:Example/Repo --rev {commit}"),"source_revision_kind":"rev","requested_specifier":commit});
+    let find = |target: &serde_json::Value, rules: &[Rule]| {
+        let policy = preferences(rules, 1, &[]);
+        release_warning(None, target.as_object().unwrap(), 1, &policy).map(|w| w.0)
+    };
+    let block = rule("manual", "block");
+    assert_eq!(
+        find(&target, std::slice::from_ref(&block)),
+        Some("blood_rule_stop")
+    );
+    let mut rules = [block, rule("exception:1", "allow")];
+    assert_eq!(find(&target, &rules), None);
+    // The same text as a tag is another version, and so is a tag as a commit.
+    for (kind, pin) in [("tag", commit.as_str()), ("rev", "abc1234")] {
+        for rule in &mut rules {
+            rule.version_range_selector = Some(format!("={pin}"));
+        }
+        let other = json!({"ecosystem":"blood","source_url":"github:Example/Repo","raw_spec":format!("github:Example/Repo --{kind} {pin}"),"source_revision_kind":kind,"requested_specifier":pin});
+        assert_eq!(find(&other, &rules), Some("blood_rule_stop"), "{kind}");
+    }
+}
+
+#[test]
+fn a_current_public_list_answers_for_an_expired_index() {
+    let raw = json!({
+        "reasons": [["code", "stop", "Reads the keys of the user."]],
+        "problems": {"example/repo": {"Lib": [["a".repeat(40), "V2", 7, 0]]}},
+        "compilerNotices": [],
+    });
+    let list = crate::blood_free_list::ProblemList::for_tests(&raw);
+    let index = VerifiedIndex {
+        packages: &[],
+        issued_at: 100000,
+        expires_at: 103600,
+        releases: None,
+    };
+    let codes = |now| {
+        let policy = Policy::default();
+        install_findings(true, Some(&index), Some(&list), &tagged(), now, &policy)
+            .iter()
+            .map(|w| w.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(100001), ["blood_unknown"]);
+    assert_eq!(codes(103600), ["blood_stop"]);
 }

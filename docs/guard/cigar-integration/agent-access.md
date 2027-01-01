@@ -27,13 +27,13 @@ To stop the app from starting Guard in future projects, check setup again and ch
 
 If you allowed suggestions, expand **Try a note** and paste **Copy note request** into the same conversation. This asks the app to read matching project context and propose a greeting. Choose **Review suggestions** under the connection. Open the suggestion to check the text before accepting or rejecting it. If it hasn’t arrived, choose **Refresh proposals**.
 
-Approval saves the note locally. After approving a new suggestion here, choose **Draft a Cluster message** to bring just that note into Shared context. Guard checks that the approved version is still available. Choose a verified recipient and a sending project, review the text and approve the send separately. The message comes from your device or the work name you select. No app gets permission to send.
+Approval saves the note locally. After approving a new suggestion here, choose **Draft a Cluster message** to bring just that note into the Cluster’s **Context** tab. Guard checks that the approved version is still available. Choose a verified recipient and a sending project, review the text and approve the send separately. The message comes from your device or the work name you select. No app gets permission to send.
 
 If there’s no verified recipient, the draft stays on this screen only. Set up messaging before starting a new exchange.
 
 ### If you joined manually and can’t send notes
 
-Open the same Cluster on both devices and choose **Set up messaging** under **Shared context**. If prompted, connect this device with Guard Cloud. Review any registration cost before agreeing. Choose **Continue to contact cards** after connecting.
+Open the same Cluster on both devices and choose **Set up messaging** under **Context**. If prompted, connect this device with Guard Cloud. Review any registration cost before agreeing. Choose **Continue to contact cards** after connecting.
 
 Exchange the two private contact cards within ten minutes. Each card contains a messaging address. Use **Check cards** on both devices, then compare every group of characters in person or on a trusted call. Stop if they differ.
 
@@ -61,7 +61,7 @@ Each connection can explain only snapshots it prepared. A replacement connection
 
 In the alpha, enable Clusters under Settings → Experimental. In the Cluster, open **Manage** for the app, open its project access, and choose **Review suggestions**. Open the suggestion to inspect it. Approving it adds it to that app’s project. Each app has its own notes even when two apps use the same folder.
 
-Choose **Draft a Cluster message** to open the approved note in Guard’s message editor. You can edit the message before sending to a verified recipient. Without a recipient, Guard shows the unsent note and lets you discard it. On the receiving device, open **Shared context** to preview the note and start a reply.
+Choose **Draft a Cluster message** to open the approved note in Guard’s message editor. You can edit the message before sending to a verified recipient. Without a recipient, Guard shows the unsent note and lets you discard it. On the receiving device, open **Context** to preview the note and start a reply.
 
 ## Limits and recovery
 

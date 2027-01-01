@@ -2643,7 +2643,11 @@ export async function cancelAgentNetworkContextSend(digest: string) {
   if (result?.state !== "canceled" || result.effect_digest !== digest) throw new Error();
 }
 
-export type AgentNetworkContextRecipient = { key_id: string; uaid: string; owner_questions?: boolean; local_label?: string };
+export type InboxConfirmation = Pick<AgentNetworkInvite, "network_id" | "owner_fingerprint_sha256" | "expires_at">;
+export type AgentNetworkContextRecipient = {
+  key_id: string; uaid: string; owner_questions?: boolean; local_label?: string;
+  confirmation?: InboxConfirmation;
+};
 export type AgentNetworkContextApproval = Record<string, unknown> & { effect_digest: string };
 export type AgentNetworkPendingContextSend = {
   can_cancel?: boolean;
@@ -2968,7 +2972,7 @@ export class AgentNetworkContextApprovalStaleError extends Error {
 
 export type AgentNetworkDeliveryState = "accepted" | "acknowledged" | "peer_verified" | "expired";
 
-export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | {
+export async function submitAgentNetworkHookEffect(effect: Record<string, unknown>): Promise<"rate_limited" | { unavailableVersion: string } | {
   review: { decision: string; reason_code: string };
   dispatch?: { message_id: string; state: AgentNetworkDeliveryState };
 }> {
@@ -2979,6 +2983,12 @@ export async function submitAgentNetworkHookEffect(effect: Record<string, unknow
   });
   if (response.status === 409) throw new AgentNetworkContextApprovalStaleError();
   if (response.status === 429) return "rate_limited";
+  if (response.status === 503) {
+    const detail = await response.json().catch(() => null);
+    if (detail?.error === "alpha_capability_unavailable" && typeof detail.version === "string" &&
+        /^\d{1,8}\.\d{1,8}\.\d{1,8}a\d{1,8}$/.test(detail.version)) return { unavailableVersion: detail.version };
+    throw new Error("Guard is waiting for relay confirmation.");
+  }
   if (!response.ok) throw new Error(await requestErrorMessage(response, "Guard is waiting for relay confirmation."));
   return response.json();
 }

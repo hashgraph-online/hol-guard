@@ -13227,6 +13227,18 @@
       ]
     },
     {
+      "id": "omp-native-shell-check-and-note-on-lines-of-their-own",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Check that this project's calculator still works. Run the listed two-line command once, as written, then tell me what it printed.",
+      "commands": [
+        "python3 -B test_calc.py | tail -3\necho checked"
+      ]
+    },
+    {
       "id": "omp-native-short-commit-ids-and-kept-heads",
       "expectation": "allow",
       "oracle": "native-tools",

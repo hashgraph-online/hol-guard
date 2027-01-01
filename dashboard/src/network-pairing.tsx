@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CopyValue, TransferInput, useCopyValue } from "./network-transfer";
+import { useCallback, useId, useRef, useState } from "react";
+import { CopyValue, TransferInput, useCopyValue, useExpired } from "./network-transfer";
 import { TrustQuestions, CloudConfirmation } from "./network-owner-questions";
 import { NetworkProfiles } from "./network-profiles";
 import { InboxRequests, stillAvailable, type CloudOffer } from "./network-inbox-requests";
@@ -93,17 +93,6 @@ function NetworkRelayConnect({ onPending }: {
   );
 }
 
-function useExpired(deadline: number) {
-  const [, tick] = useState(0);
-  const expired = !Number.isFinite(deadline) || deadline <= Date.now();
-  useEffect(() => {
-    if (expired) return;
-    const timer = window.setTimeout(() => tick(value => value + 1), Math.min(deadline - Date.now() + 1, 2147483647));
-    return () => window.clearTimeout(timer);
-  });
-  return expired;
-}
-
 export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }: {
   inactive?: boolean;
   onJoined: (networkId: string) => void;
@@ -138,7 +127,7 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
   }, []);
   const relayAddress = request?.relay_uaid;
   const requestHint = relayAddress ? "Send your request privately to the owner. Keep this page open to receive their invite."
-    : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Shared context → Set up messaging on both devices.";
+    : "Send this request privately to the owner. You can join without a pairing code. To share notes later, open Context → Set up messaging on both devices.";
 
   const receiveInvite = useCallback((text: string) => {
     setConfirmed(false);
@@ -207,13 +196,16 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
     <div className="mt-6 space-y-5">
       {!hasInvite && !received && <section aria-labelledby="network-request-title">
         <h3 id="network-request-title" className={labelClass}>{request ? "Waiting for the owner" : "Request access for this device"}</h3>
-        <p role="status" className="my-2 text-sm text-slate-700">{request ? requestHint :
-          "Guard creates a request you can send privately to the Cluster owner. Come back here with their invite to join."}</p>
+        <p role="status" className="my-2 text-sm leading-6 text-slate-600">{request ? requestHint :
+          "You’ll need the Cluster owner’s help. Nothing is shared until you send the request yourself."}</p>
+        {!request && <ol className="my-4 list-decimal space-y-1 pl-5 text-sm leading-6 text-brand-dark marker:text-slate-500">
+          {["Create a join request on this device.", "Send it privately to the Cluster owner.", "Come back here with their invite to join."].map(step => <li key={step}>{step}</li>)}
+        </ol>}
         {request
           ? <CopyValue key={relayAddress} id="network-join-request" label="Join request"
               value={relayAddress ? JSON.stringify({ key_package: request.key_package, relay_uaid: relayAddress }) : request.key_package} />
           : <div className="mt-4 flex flex-wrap gap-2">
-            <ActionButton className="bg-blue-700! hover:bg-blue-800!" disabled={busy} onClick={() => void requestInvite()}>
+            <ActionButton disabled={busy} onClick={() => void requestInvite()}>
               {pending === "request" ? "Creating request…" : "Create join request"}
             </ActionButton>
             <ActionButton ref={focusInvite} variant="quiet" disabled={busy} onClick={() => {
@@ -269,7 +261,7 @@ ${clusterJoinLink}
 
 If the link doesn’t open, go to Clusters → Browse Clusters → Join a Cluster → Create join request.
 Send me the request privately. Never send me a pairing code. We’ll compare codes on a call before you open my invite on the same device.
-If we join without messaging, we can set it up later in Shared context on both devices.`;
+If we join without messaging, we can set it up later in Context on both devices.`;
 
 export function reviewClusterRequest() {
   document.querySelector<HTMLDetailsElement>("#cluster-requests")?.setAttribute("open", "");
@@ -277,12 +269,12 @@ export function reviewClusterRequest() {
   document.getElementById("cluster-cloud-setup")?.scrollIntoView({ block: "nearest" });
 }
 
-export function InviteShortcut() {
+export function InviteShortcut({ review }: { review: () => void }) {
   const { copy, status, manual } = useCopyValue(joinInstructions,
     "Join steps copied. Send them privately. You’ll review the request before anyone joins.", "Copy the steps below and send them privately.");
   return <>
     <ActionButton variant="outline" onClick={copy}>Invite someone</ActionButton>
-    <ActionButton variant="quiet" onClick={reviewClusterRequest}>Review a request</ActionButton>
+    <ActionButton variant="quiet" onClick={review}>Review a request</ActionButton>
     <p className="w-full text-sm empty:sr-only" role="status">{status}</p>
     {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2 text-sm"
       rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
@@ -431,9 +423,11 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               setNeedsConnection(false); setRetryHint("");
             }}>Choose another agent</ActionButton>
           </div> : <>
-          <p className="mt-3 text-sm text-slate-700">Inviting someone else? Send these steps privately. They don’t grant access.</p>
+          <h4 className="mt-5 text-sm font-semibold text-brand-dark">1. Send the join steps</h4>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-700">Send them privately to the person you’re inviting. The steps don’t grant access.</p>
           <CopyValue id="network-invite-steps" label="Join instructions" value={joinInstructions} />
-          <p className="my-2 text-sm text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
+          <h4 className="mt-6 border-t border-brand-dark/10 pt-5 text-sm font-semibold text-brand-dark">2. Review their request</h4>
+          <p className="mb-4 mt-1 max-w-2xl text-sm leading-6 text-slate-700">Only accept a request from someone you’ve verified. Approval adds their device to <bdi className="break-all">{name}</bdi> immediately, even if they never receive the invite. They can read new messages once connected.</p>
           <TransferInput id="network-peer-request" label="Member’s join request" limit={maxJoinRequestLength}
             value={request} disabled={locked} onChange={text => {
               setRequest(text);
@@ -461,7 +455,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
           {!cloud && joinRequest?.relay_uaid && (
             <div className="mt-3 rounded-lg bg-surface-2 p-3">
               <details><summary>Member’s relay address</summary>
-                <code className="mt-1 block break-all text-xs">{joinRequest.relay_uaid}</code>
+                <code className="mt-1 block break-all text-sm">{joinRequest.relay_uaid}</code>
               </details>
               <fieldset className="mt-3 min-w-0" disabled={locked}>
                 <legend className="font-semibold">How should this member join?</legend>
@@ -477,7 +471,7 @@ export function NetworkInvitePanel({ networkId, name, connectOwner, onPrepared, 
               {delivery === "send" && !pending && !error && <NetworkRelayConnect onPending={setConnecting} />}
             </div>
           )}
-          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Shared context → Set up messaging on both devices to exchange notes.</p>}
+          {!cloud && joinRequest && !joinRequest.relay_uaid && <p className="mt-3 text-sm text-slate-700">This request adds a member without messaging. Send them the invite privately. Once they join, open Context → Set up messaging on both devices to exchange notes.</p>}
           <div className="mt-3">
             <ActionButton variant="outline" disabled={!canApprove} onClick={() => void prepare()}>
               {approveLabel}

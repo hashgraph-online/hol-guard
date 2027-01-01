@@ -33,8 +33,8 @@ def _baseline(p50: int | None = 100, p95: int | None = 200) -> dict[str, Any]:
 def test_the_shipped_baseline_loads_and_keeps_the_target() -> None:
     baseline = bo.load_baseline()
     assert baseline["target_p95_ms"] == 30
-    assert set(baseline["platforms"]) == {"linux", "darwin"}
-    # Both platforms are held to a recorded number, not only told about the target.
+    assert set(baseline["platforms"]) == {"linux", "darwin", "windows"}
+    # Every platform is held to a recorded number, not only told about the target.
     for recorded in baseline["platforms"].values():
         assert type(recorded["p50_ms"]) is int
         assert type(recorded["p95_ms"]) is int
@@ -214,9 +214,14 @@ def test_stages_are_ranked_by_cost() -> None:
     assert ranking[-1]["p50_ms"] is None
 
 
-def test_windows_reports_no_box_and_passes(tmp_path: Path) -> None:
-    out = tmp_path / "report.json"
-    assert bo.main(["--platform", "windows", "--report", str(out)]) == 0
-    report = json.loads(out.read_text(encoding="utf-8"))
-    assert report["box"] == "none" and report["failures"] == []
-    assert "No box" in bo.render(report)
+def test_windows_is_measured_and_held_to_its_baseline(tmp_path: Path) -> None:
+    recorded = bo.load_baseline()["platforms"]["windows"]
+    slow = bo.limit(recorded["p95_ms"], bo.load_baseline()["margin"]) + 1
+    for overhead, code in ((recorded["p50_ms"], 0), (slow, 1)):
+        summary = tmp_path / f"summary-{code}.json"
+        summary.write_text(json.dumps(_summary("windows", [overhead] * bo.MIN_COMMANDS)), encoding="utf-8")
+        out = tmp_path / f"report-{code}.json"
+        assert bo.main(["--platform", "windows", "--report", str(out), str(summary)]) == code
+        report = json.loads(out.read_text(encoding="utf-8"))
+        assert report["commands"] == bo.MIN_COMMANDS
+        assert bool(report["failures"]) is bool(code)

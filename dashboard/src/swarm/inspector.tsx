@@ -83,9 +83,8 @@ export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefre
   if (busy) sendLabel = "Sending…";
   else if (pendingMessage) sendLabel = "Check instruction";
   return <aside ref={panel} className="swarm-inspector" aria-label="Agent details">
-    <div className="swarm-inspector-heading"><span>AGENT DETAILS</span><button className="swarm-icon-button" type="button" onClick={onClose} aria-label="Close agent details"><HiMiniXMark /></button></div>
-    <div className="swarm-inspector-identity"><span className="swarm-agent-icon"><HiMiniCommandLine aria-hidden="true" /></span><div><h2>{agent.label}</h2><span className={`swarm-status swarm-status--${agent.state}`}><i aria-hidden="true" />{stateLabel[agent.state]}</span></div></div>
-    <p className="swarm-inspector-task">{agent.task ?? (agent.origin === "observed" ? "This agent was started outside Swarm." : "Previous managed session")}</p>
+    <div className="swarm-inspector-heading"><span className="swarm-agent-icon"><HiMiniCommandLine aria-hidden="true" /></span><div><h2>{agent.label}</h2><span className={`swarm-status swarm-status--${agent.state}`}><i aria-hidden="true" />{stateLabel[agent.state]}</span></div><button className="swarm-icon-button" type="button" onClick={onClose} aria-label="Close agent details"><HiMiniXMark /></button></div>
+    <p className="swarm-inspector-task">{agent.task ?? (agent.origin === "observed" ? "This agent was started in its own app." : "Previous managed session")}</p>
     <p className="swarm-muted">{agent.detail}</p>
     <div className="swarm-detail-tabs" role="tablist" aria-label="Agent information" onKeyDown={(e) => {
       const names = ["Activity", "Context", "Details"];
@@ -99,13 +98,13 @@ export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefre
     }}>{["Activity", "Context", "Details"].map((name) => <button key={name} id={`swarm-tab-${name}`} aria-controls={`swarm-panel-${name}`} type="button" role="tab" aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}>{name}{name === "Context" && agent.context_calls > 0 ? <span>{agent.context_calls}</span> : null}</button>)}</div>
     <div role="tabpanel" id="swarm-panel-Details" aria-labelledby="swarm-tab-Details" hidden={tab !== "Details"}>
     <dl className="swarm-facts"><div><dt>Project</dt><dd>{agent.workspace ?? "Not reported"}</dd></div>
-      <div><dt>Control</dt><dd>{agent.origin === "managed" ? "Managed by Swarm" : "In its own app"}</dd></div>
+      <div><dt>Control</dt><dd>{agent.origin === "managed" ? "Started here" : "In its own app"}</dd></div>
       {agent.model ? <div><dt>Model</dt><dd>{agent.model}</dd></div> : null}
       {agent.origin === "managed" ? <div><dt>File tools can’t open</dt><dd>{agent.blocked?.length ? agent.blocked.join(", ") : "No limits beyond the CLI’s own settings"}</dd></div> : null}
       {agent.pid ? <div><dt>Process</dt><dd>{agent.pid}</dd></div> : null}</dl>
     </div>
     <div role="tabpanel" id="swarm-panel-Activity" aria-labelledby="swarm-tab-Activity" hidden={tab !== "Activity"}>
-    {reviews.length ? <section className="swarm-reviews"><h3>{reviews.length} project {reviews.length === 1 ? "review" : "reviews"}</h3><p>Pending Guard actions for this project and app. They may belong to another agent.</p>{reviews.slice(0, 3).map((review) => <button type="button" key={review.request_id} onClick={() => onOpenRequest(review.request_id)}>{review.artifact_name || "Review action"} <span aria-hidden="true">↗</span></button>)}</section> : null}
+    {reviews.length ? <section className="swarm-reviews"><h3>{reviews.length} project {reviews.length === 1 ? "review" : "reviews"}</h3><p>Pending Guard actions for this project and app. They may belong to another agent.</p>{reviews.slice(0, 3).map((review) => <button type="button" key={review.request_id} onClick={() => onOpenRequest(review.request_id)}>{review.artifact_name || "Review action"}</button>)}</section> : null}
     <Activity key={agent.id} agent={agent} stale={stale} />
     </div>
     <div role="tabpanel" id="swarm-panel-Context" aria-labelledby="swarm-tab-Context" hidden={tab !== "Context"}>
@@ -113,7 +112,7 @@ export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefre
       {agent.context_calls > 0 ? <p className="swarm-context-count">{agent.context_calls} completed context {agent.context_calls === 1 ? "call" : "calls"} reported by this CLI.</p> : <p>Context use has not been reported for this agent. Hook-injected context is not counted here.</p>}
       <button className="swarm-button swarm-button--primary" type="button" onClick={() => {
         setSwarmContextTarget(agent); onNavigate("/cigar?section=access");
-      }}>{cigar.available ? "Manage CIGAR context" : "Add to CIGAR"} <span aria-hidden="true">↗</span></button></section>
+      }}>{cigar.available ? "Manage CIGAR context" : "Add to CIGAR"}</button></section>
     {agent.input_tokens + agent.output_tokens > 0 ? <><dl className="swarm-token-facts"><div><dt>Input tokens</dt><dd>{agent.input_tokens.toLocaleString()}</dd></div><div><dt>Output tokens</dt><dd>{agent.output_tokens.toLocaleString()}</dd></div></dl><p className="swarm-muted">Reported by the CLI for completed turns. These are model tokens, not CIGAR savings.</p></> : null}
     </div>
     {agent.controls.message ? <form className="swarm-direct" onSubmit={(e) => { e.preventDefault(); void act("message"); }}>
@@ -121,7 +120,7 @@ export function AgentInspector({ onEnroll, agent, epoch, stale, onClose, onRefre
       <textarea id="swarm-direction" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={16384} rows={3} placeholder="What should it focus on?" disabled={stale || busy || pendingMessage !== null} />
       <p className="swarm-field-help">{agent.state === "running" || agent.state === "starting" ? "Queued after the current turn. Interrupt first to change focus now." : "Continues this agent’s conversation in the same project."}{agent.queued ? ` ${agent.queued} queued.` : ""}</p>
       <button className="swarm-button swarm-button--primary" disabled={!draft.trim() || stale || busy || pendingMessage !== null} type="submit"><HiMiniArrowUp aria-hidden="true" />{sendLabel}</button>
-    </form> : agent.origin === "observed" ? <p className="swarm-handoff">Continue in your {agent.label} window to send instructions. Swarm has observation access to this process.</p> : null}
+    </form> : agent.origin === "observed" ? <p className="swarm-handoff">Continue in your {agent.label} window to send instructions. Guard can only observe it from here.</p> : null}
     {error ? <p className="swarm-error" role="alert">{error}</p> : null}
     {notice ? <p className="swarm-muted" role="status">{notice}</p> : null}
     <div className="swarm-inspector-actions">

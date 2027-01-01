@@ -81,6 +81,12 @@ fn ordinary_file_work_enters_only_with_the_switch_on() {
         "mv src/one.ts docs/",
         "mv src docs/",
         "python3 tools/report.py --kind short; echo \"rc=$?\"",
+        "python3 -B tools/report.py",
+        "cd tools\npython3 report.py\necho done",
+        "python3 tools/report.py |\n  tail -3\ncat docs/guide.md",
+        "python3 -B - <<'EOF'\nprint(1)\nEOF",
+        "python3 - <<'EOF' 2>&1 | grep -v Warning\nprint(1)\nEOF",
+        "cd src && python3 - <<'EOF' | tail -5\nprint(1)\nEOF\necho done",
     ] {
         // The screens have a short clock, which a busy machine can use up; the
         // review then stands, so it is asked again.
@@ -145,6 +151,18 @@ fn a_harmful_twin_keeps_the_decision_it_has_with_the_switch_off() {
         // An inline program that reaches out of the root or a secret.
         "python3 - <<'EOF' | head -5\nprint(open('.env').read())\nEOF",
         "python3 - <<'EOF' | head -5\nimport shutil\nshutil.rmtree('/')\nEOF",
+        "python3 -B - <<'EOF' 2>&1 | tail -5\nprint(open('.env').read())\nEOF",
+        "cd src && python3 - <<'EOF' | tail -5\nprint(open('../.env').read())\nEOF",
+        "python3 -B - <<'EOF'\nimport shutil\nshutil.rmtree('/')\nEOF",
+        "python3 - <<'EOF' | sh\nprint('id')\nEOF",
+        "python3 - <<'EOF' | tee .git/hooks/pre-commit\nprint('id')\nEOF",
+        "python3 - <<'EOF' | tail -5 > .claude/settings.json\nprint('{}')\nEOF",
+        // The same on lines of their own.
+        "python3 tools/report.py\ncat .env",
+        "python3 tools/report.py\nrm -rf /",
+        "python3 tools/report.py\npython3 -c 'print(open(\".env\").read())'",
+        "python3 tools/report.py\necho x > .git/hooks/pre-commit",
+        "cd ..\nrm -rf other-project",
     ] {
         let [off, on] = bench.both(command);
         assert!(!boxed(&on), "{command}: {on:?}");

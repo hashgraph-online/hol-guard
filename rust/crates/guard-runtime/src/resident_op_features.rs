@@ -209,6 +209,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::WORKSPACE_INVENTORY_FEATURE,
     "workspace-inventory-audit-chunk-v2",
     "workspace-audit-batch-metadata-v1",
+    "workspace-blood-project-v1",
     guard_contracts::SUPPLY_CHAIN_EVAL_FEATURE,
     guard_contracts::SHIM_ADMIN_FEATURE,
     "shim-admin-reconcile-v1",

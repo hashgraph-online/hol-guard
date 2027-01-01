@@ -352,6 +352,7 @@ export function App() {
   const [receiptOrder] = useState(createAnswerOrder);
   /** Goes up when a refresh after a change failed, so the lists are read again without a click. */
   const [listRetry, setListRetry] = useState(0);
+  const [accessRetry, setAccessRetry] = useState(0);
   const [cigarStopFailed, setCigarStopFailed] = useState(false);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
@@ -625,7 +626,7 @@ export function App() {
       cancelled = true;
       if (checkScope) window.removeEventListener("focus", refreshSettings);
     };
-  }, [view, updateNetworkAccess]);
+  }, [view, guardReturns, accessRetry, updateNetworkAccess]);
 
   useEffect(() => {
     const needsReceipts =
@@ -1288,9 +1289,11 @@ export function App() {
             onCheckApp={handleTestHarness}
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />
-        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate} />
+        </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate}
+          connection={runtime.kind} onRetry={() => setAccessRetry(retry => retry + 1)} />
       }
       networkAvailable={networkAvailable}
+      networkUnknown={networkAccess === null}
       vaultContent={
         <Suspense fallback={<LazyFallback />}>
           <VaultWorkspace onNavigate={navigate} />

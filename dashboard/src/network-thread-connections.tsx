@@ -8,6 +8,7 @@ import {
 import { connectorStatus, type ChatSnapshot } from "./network-cloud-connector";
 import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { fetchSettings } from "./guard-api";
 
 export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
@@ -111,6 +112,7 @@ export function useWaitingBots(
 }
 
 export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: boolean, canStartOmp = false) {
+  const [disabled, setDisabled] = useState(false);
   const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
@@ -138,6 +140,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
           nativeSetup ? fetchSettings() : undefined,
         ]);
         if (signal.aborted || current !== request) return;
+        setDisabled(false);
         setLoaded(true);
         setApproval(settings?.settings.approval_gate ?? null);
         setFailed(false);
@@ -163,9 +166,16 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
               (ids.get(p.scope_id) || (nativeSetup && cloud(p))),
           ),
         );
-      } catch {
+      } catch (error) {
         if (!signal.aborted && current === request) {
-          setFailed(true);
+          const off = error instanceof ContextAssistanceApiError && error.code === "native_context_assistance_disabled";
+          setDisabled(off);
+          if (off) {
+            setLoaded(false);
+            setAllProjects([]);
+            setProjects([]);
+          }
+          setFailed(!off);
           setApproval(undefined);
           timer = window.setTimeout(refresh, 5000);
         }
@@ -182,6 +192,7 @@ export function useProjects(nativeSetup: boolean, canStart: boolean, enabled: bo
 
   return {
     projects,
+    disabled,
     loaded: enabled && loaded && !failed,
     failed,
     retry: () => reload((v) => v + 1),

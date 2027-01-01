@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSection } from "./network-enrollment-fixtures";
 import { openEnabledNetworks } from "./network-settings-fixture";
 
 test("diagnostics copy only previewed categories and discard stale status on failure", async ({ page }) => {
@@ -19,6 +20,7 @@ test("diagnostics copy only previewed categories and discard stale status on fai
   } }));
   await page.getByText("Browse Clusters", { exact: true }).click();
   await page.getByRole("button", { name: "Team", exact: true }).click();
+  await openSection(page, "Access");
   await page.getByText("Technical details", { exact: true }).click();
   const preview = page.locator("pre").filter({ hasText: "guard.network.diagnostics.v1" });
   const text = await preview.innerText();

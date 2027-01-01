@@ -111,37 +111,14 @@ pub(in super::super) fn session_environment(
 }
 
 /// Start a background refill of the spare caches when one is missing or old.
-/// The run never waits for it: it has its own process group and no streams,
-/// runs at low priority, and ends itself after its time limit.
+/// The run never waits for it, and it ends itself after its time limit.
 #[cfg(unix)]
 fn refill_spares(guard_home: &Path, home: &Path) {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    if !guard_command::contained_cache_spare::needs_refill(guard_home, home) {
-        return;
+    use guard_command::contained_cache_spare::{needs_refill, COMMAND};
+    if needs_refill(guard_home, home) {
+        // One that cannot start only leaves the next session without a spare.
+        crate::contained_background::start(COMMAND, &[guard_home, home]);
     }
-    let Ok(runtime) = std::env::current_exe() else {
-        return;
-    };
-    // Only the runtime knows the command; a test binary does not.
-    let named = runtime.file_name().and_then(|name| name.to_str());
-    if !named.is_some_and(|name| name.starts_with("hol-guard-runtime")) {
-        return;
-    }
-    // A refill that cannot start only leaves the next session without a spare.
-    let _ = Command::new("/usr/bin/nice")
-        .args(["-n", "19"])
-        .arg(runtime)
-        .arg(guard_command::contained_cache_spare::COMMAND)
-        .args([guard_home, home])
-        .env_clear()
-        .current_dir("/")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn();
 }
 
 #[cfg(test)]

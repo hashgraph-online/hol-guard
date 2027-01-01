@@ -213,7 +213,8 @@ impl<'a> Capture<'a> {
         };
         match at::kind(&stat) {
             Kind::File => {
-                let prior = self.keep_file(dir, path, at::mode(&stat))?;
+                let place = self.writer.new_blob();
+                let prior = self.keep_file(dir, path, at::mode(&stat), place)?;
                 self.writer.keep(path, prior.unwrap_or(Prior::Absent));
             }
             Kind::Link => {
@@ -265,7 +266,7 @@ impl<'a> Capture<'a> {
         Ok(())
     }
 
-    /// Copies a regular file into a blob. Clones where the volume allows;
+    /// Copies a regular file into the blob given, by name and path. Clones where the volume allows;
     /// a clone costs no bytes against the budget. `None` when the file is no
     /// longer there.
     pub(crate) fn keep_file(
@@ -273,11 +274,11 @@ impl<'a> Capture<'a> {
         dir: BorrowedFd<'_>,
         path: &[u8],
         mode: u32,
+        (blob, target): (String, PathBuf),
     ) -> Result<Option<Prior>> {
         let Some((mut source, len)) = open_source(dir, leaf_of(path))? else {
             return Ok(None);
         };
-        let (blob, target) = self.writer.new_blob();
         let cloned = self.clones && clone_open_file(&source, &target);
         if !cloned {
             self.bytes = self.bytes.saturating_add(len);

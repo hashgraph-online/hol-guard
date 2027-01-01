@@ -10,7 +10,7 @@ use guard_command::package_intent_common::{
     existing_relative_paths, resolve_path_within_workspace,
 };
 
-pub(crate) const MANIFEST_CANDIDATES: [&str; 12] = [
+pub(crate) const MANIFEST_CANDIDATES: [&str; 14] = [
     "package.json",
     "requirements.txt",
     "constraints.txt",
@@ -23,8 +23,10 @@ pub(crate) const MANIFEST_CANDIDATES: [&str; 12] = [
     "build.gradle.kts",
     "composer.json",
     "Gemfile",
+    "package.blood",
+    "workspace.blood",
 ];
-pub(crate) const LOCKFILE_CANDIDATES: [&str; 13] = [
+pub(crate) const LOCKFILE_CANDIDATES: [&str; 14] = [
     "package-lock.json",
     "pnpm-lock.yaml",
     "yarn.lock",
@@ -38,6 +40,8 @@ pub(crate) const LOCKFILE_CANDIDATES: [&str; 13] = [
     "gradle.lockfile",
     "composer.lock",
     "Gemfile.lock",
+    // Blood. Other tools use the name too, see `only_related`.
+    "package.lock",
 ];
 const SKIP_DIRS: [&str; 15] = [
     ".git",
@@ -180,15 +184,23 @@ pub(crate) fn workspace_files(workspace_dir: &str) -> (Vec<String>, Vec<String>)
     let mut manifests = Vec::new();
     let mut lockfiles = Vec::new();
     walk(&root, "", 0, &mut manifests, &mut lockfiles);
+    only_related(&root, &mut manifests, &mut lockfiles);
     if !manifests.is_empty() || !lockfiles.is_empty() {
         return (manifests, lockfiles);
     }
     let manifest_candidates: Vec<String> = MANIFEST_CANDIDATES.map(String::from).to_vec();
     let lockfile_candidates: Vec<String> = LOCKFILE_CANDIDATES.map(String::from).to_vec();
-    (
-        existing_relative_paths(Some(&root), &manifest_candidates),
-        existing_relative_paths(Some(&root), &lockfile_candidates),
-    )
+    let mut manifests = existing_relative_paths(Some(&root), &manifest_candidates);
+    let mut lockfiles = existing_relative_paths(Some(&root), &lockfile_candidates);
+    only_related(&root, &mut manifests, &mut lockfiles);
+    (manifests, lockfiles)
+}
+
+/// Leave out a `package.lock` of another tool and Blood's package copies.
+fn only_related(root: &Path, manifests: &mut Vec<String>, lockfiles: &mut Vec<String>) {
+    for paths in [manifests, lockfiles] {
+        paths.retain(|path| !guard_command::blood_project::is_unrelated(root, path));
+    }
 }
 
 /// `_resolve_sbom_paths`: existing SBOM files, relative to the workspace when

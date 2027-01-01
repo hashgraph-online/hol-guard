@@ -271,7 +271,7 @@ export function CloudConnector({
       {!inline && <h4 className="font-semibold">{name} · Memory on this Mac</h4>}
       {!open && (
         <>
-          {open === false && <p>Guard can’t reach {name} yet. Opening the app won’t connect it. Your draft stays here.</p>}
+          {open === false && <p>{name} has no live chat connected for this project. You can still use a linked inbox to ask one agent at a time.</p>}
           {skip && open === false && snapshot?.status.state === "closed" && (
             <ActionButton variant="quiet" disabled={disabled || busy || !!proof} onClick={skip.run}>
               {skip.label}

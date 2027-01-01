@@ -44,7 +44,7 @@ test("an app project alone cannot send, and choosing a sending project keeps the
   await expect(page.getByLabel("Let it read shared notes you approved")).toHaveCount(0);
   expect(grants).toEqual([]);
   await page.getByRole("button", { name: "Use folder for sending" }).press("Enter");
-  await expect(page.getByRole("combobox", { name: "CIGAR project" })).toHaveValue("send");
+  await expect(page.getByRole("combobox", { name: "Send from" })).toHaveValue("send");
   await expect(note).toHaveValue("Private draft");
   expect(grants).toEqual([{ action: "grant", workspace, app: "dashboard", sources: [] }]);
   expect(sends).toEqual([]);
@@ -104,7 +104,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Context" }).click();
   await page.getByRole("combobox", { name: "Recipient" }).selectOption("peer-a");
-  await page.getByRole("combobox", { name: "CIGAR project" }).selectOption("scope");
+  await page.getByRole("combobox", { name: "Send from" }).selectOption("scope");
   const refresh = async (next: number) => {
     epoch = next;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -119,7 +119,7 @@ test("work requests send only bounded terms through the approved context hook", 
   await expect(page.getByRole("button", { name: "Approve and send" })).toBeDisabled();
   await recipient.selectOption("peer-a");
   await expect(note).toHaveValue("Keep this private draft");
-  await page.getByRole("combobox", { name: "Send" }).selectOption("plan");
+  await page.getByRole("combobox", { name: "Send", exact: true }).selectOption("plan");
   await page.getByLabel("Capability pack", { exact: true }).setInputFiles({
     name: "oversized.md", mimeType: "text/markdown", buffer: Buffer.alloc(256 * 1024 + 1, "a"),
   });
@@ -141,7 +141,7 @@ test("work requests send only bounded terms through the approved context hook", 
   expect(actions).toEqual(["encrypt"]);
   stale = false;
   // Keep the same folder and scope ID while changing the policy during encryption.
-  const project = page.getByRole("combobox", { name: "CIGAR project" });
+  const project = page.getByRole("combobox", { name: "Send from" });
   await page.route("**/v1/agent-network/encrypt", async route => {
     revision = "b".repeat(64);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -362,7 +362,7 @@ test("returning to Work clears a failed read after a successful reload", async (
   await openTab("Work");
   const failure = page.getByText(/Guard could not load work/);
   await expect(failure).toBeVisible();
-  await openTab("Activity");
+  await openTab("Your Clusters");
   await openTab("Work");
   await expect(page.getByText("No delegated work has been requested.")).toBeVisible();
   await expect(failure).toHaveCount(0);
@@ -503,7 +503,7 @@ test("work cancellation reloads after a conflict and blocks duplicate changes", 
   await expect(page.getByText(/Guard could not confirm the change/)).toBeVisible();
   await cancel.click();
   await expect(cancel).toBeDisabled();
-  await openTab("Activity");
+  await openTab("Your Clusters");
   await openTab("Work");
   await expect(cancel).toBeDisabled();
   releaseRetry();

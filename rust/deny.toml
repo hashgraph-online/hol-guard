@@ -119,11 +119,11 @@ skip = [
     { crate = "toml@0.8.23", reason = "transitive, pending a dependent upgrade" },
     { crate = "toml_datetime@0.6.11", reason = "transitive through the toml 0.8 line" },
     { crate = "windows-link@0.1.3", reason = "transitive through the older windows-sys line" },
-    { crate = "windows-link@0.101.0", reason = "windows-sys 0.101 from zbus 6.11 requires the matching windows-link version" },
+    { crate = "windows-link@0.101.0", reason = "windows-sys 0.101 from zbus 6.12 requires the matching windows-link version" },
     { crate = "windows-sys@0.52.0", reason = "transitive, dependents still on the 0.52 API" },
-    { crate = "windows-sys@0.101.0", reason = "zbus 6.11 requires 0.101 while the runtime's other clients use 0.61" },
+    { crate = "windows-sys@0.101.0", reason = "zbus 6.12 requires 0.101 while the runtime's other clients use 0.61" },
     { crate = "winnow@0.7.15", reason = "transitive through the toml 0.8 line" },
-    { crate = "zruntime@0.2.5", reason = "secret-service 6.0 requires 0.2 while zbus 6.11 uses 0.3" },
+    { crate = "zruntime@0.2.5", reason = "secret-service 6.0 requires 0.2 while zbus 6.12 uses 0.3" },
 ]
 
 [sources]

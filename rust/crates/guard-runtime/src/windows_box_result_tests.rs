@@ -373,3 +373,48 @@ fn a_script_imports_from_the_folder_in_front_of_it() {
     assert_eq!((stdout.trim_end(), status), ("6", 0), "{stderr}");
     assert_eq!(bench.has("docs/made.txt").as_deref(), Some("5"));
 }
+
+/// Commands on lines of their own, and a fed program with a filter behind it,
+/// start in the copy and answer as the shell's own run does.
+#[test]
+fn lines_and_a_filtered_heredoc_run_in_the_copy() {
+    if !on_path("python.exe") {
+        eprintln!("skipped: no Python on PATH");
+        return;
+    }
+    let bench = Bench::new(true);
+    bench.put("src/one.txt", "one\ntwo\nthree\n");
+    bench.put("src/calc.py", "print('calc')\n");
+    let fed =
+        "import sys\nprint(open('one.txt').read().strip())\nprint('Warning', file=sys.stderr)";
+    for (text, printed) in [
+        (
+            "cd src\npython3 -B calc.py\n\necho done".to_owned(),
+            "calc\ndone\n",
+        ),
+        (
+            "cd src &&\n  python3 calc.py |\n  tail -1\ncat one.txt".to_owned(),
+            "calc\none\ntwo\nthree\n",
+        ),
+        (
+            format!("cd src && python3 -B - <<'EOF' 2>&1 | grep -v Warning\n{fed}\nEOF"),
+            "one\ntwo\nthree\n",
+        ),
+        (
+            format!("cd src && python3 - <<'EOF' 2>/dev/null | tail -1\n{fed}\nEOF\necho done"),
+            "three\ndone\n",
+        ),
+        (
+            "cd src\ncat gone.txt\npython3 calc.py\necho \"after\"".to_owned(),
+            "calc\nafter\n",
+        ),
+    ] {
+        let (stdout, _, status) = run_wide(&bench, &text);
+        assert_eq!(
+            (stdout.replace("\r\n", "\n").as_str(), status),
+            (printed, 0),
+            "{text}"
+        );
+    }
+    assert_eq!(bench.has("src/calc.py").as_deref(), Some("print('calc')\n"));
+}

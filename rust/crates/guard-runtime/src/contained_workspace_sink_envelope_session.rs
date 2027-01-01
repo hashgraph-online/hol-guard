@@ -286,6 +286,7 @@ pub(super) fn run(options: &Options) -> Outcome<i32> {
     {
         write_denials.push(wire_path(&inside));
     }
+    let _cleanup = crate::contained_background::AfterRun::new(&guard_home);
     let keeper = journal::Keeper::open(&guard_home, &session.id)?;
     let check = options.check.then(|| {
         let bound: Vec<&Path> = std::iter::once(workspace.as_path())

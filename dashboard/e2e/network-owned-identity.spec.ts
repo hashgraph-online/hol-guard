@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { makeAgent } from "./swarm-fixture";
-import { openNetwork, intent_id, selection, runtimeId, uaid, storageKey } from "./network-enrollment-fixtures";
+import { openNetwork, openSection, intent_id, selection, runtimeId, uaid, storageKey } from "./network-enrollment-fixtures";
 
 for (const devicePicker of [true, false]) test(`Swarm opens the agent picker without registering (device picker: ${devicePicker})`, async ({ page }) => {
   const { calls } = await openNetwork(page);
@@ -146,6 +146,11 @@ test("creating a Cluster leads straight to one scoped choice without registering
   await page.getByRole("button", { name: "Create Cluster", exact: true }).press("Enter");
   await expect(page.getByRole("button", { name: "Overview · Design" })).toBeFocused();
   await expect(page.getByRole("heading", { name: "No agents yet" })).toBeVisible();
+  const empty = page.getByRole("region", { name: "No agents yet" });
+  // toBeVisible passes for screen-reader-only text, so check the guidance takes up real space.
+  expect((await empty.boundingBox())?.height).toBeGreaterThan(80);
+  await expect(empty).toContainText("Work with an agent on this device");
+  await expect(empty).toContainText("Bring in a teammate or another computer");
   const add = page.getByRole("button", { name: "Add an agent", exact: true });
   for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: width < 640 ? 667 : 812 });
@@ -183,6 +188,7 @@ test("Context explains how to connect a recipient without confusing local apps w
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   };
   await refresh(false);
+  await openSection(page, "Context");
   await expect(page.getByText(/Ask the owner to check/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(0);
   const recipient = page.getByRole("combobox", { name: "Recipient" });
@@ -210,6 +216,7 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await expect(page.locator("body")).not.toHaveAttribute("data-copied");
+  await openSection(page, "Overview");
   await page.getByRole("button", { name: "Invite someone", exact: true }).click();
   const steps = await page.locator("#network-invite-steps").inputValue();
   expect(steps.split("\n").filter(line => line.includes("://"))).toEqual(["hol-guard-desktop://networks/join"]);
@@ -217,6 +224,7 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   expect(steps).not.toMatch(/Labs|alpha|uaid|key_package/i);
   if (denied) await expect(page.getByLabel("Steps to share")).toHaveValue(steps);
   else await expect(page.locator("body")).toHaveAttribute("data-copied", steps);
+  await openSection(page, "Access");
   await page.getByText("Security and devices", { exact: true }).click();
   const toggle = page.getByText("Open the join screen on another device", { exact: true });
   await toggle.scrollIntoViewIfNeeded();
@@ -227,6 +235,7 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
     return [top + 2, bottom - 2].every(y => box.contains(document.elementFromPoint(left + width / 2, y)));
   })).toBe(true);
   await expect(toggle).toBeFocused();
+  await openSection(page, "Overview");
   await page.getByRole("button", { name: "Review a request" }).click();
   await expect(page.getByRole("heading", { name: "Invite a member" })).toBeFocused();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
@@ -236,6 +245,8 @@ for (const denied of [false, true]) test(`an owner can share steps from the rost
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("button", { name: /Invite someone/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve and create invite" })).toHaveCount(0);
+  await openSection(page, "Overview");
+  await expect(page.getByRole("button", { name: /Invite someone|Review a request/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add an agent" })).toBeVisible();
   expect(calls).toEqual([]);
 });

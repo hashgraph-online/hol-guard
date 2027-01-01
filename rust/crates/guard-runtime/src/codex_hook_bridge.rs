@@ -462,7 +462,7 @@ fn run_bridge(argv: &[String], input: io::Result<Vec<u8>>) -> i32 {
 }
 
 #[path = "codex_hook_bridge_approval.rs"]
-mod approval;
+pub(crate) mod approval;
 #[path = "codex_hook_bridge_client.rs"]
 mod client;
 #[path = "codex_hook_bridge_contain.rs"]

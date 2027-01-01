@@ -181,7 +181,7 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
   const ready = (team: string[]) => projects?.some(project => team.every(app =>
     attached.has(app) && projects.some(scope => scope.workspace === project.workspace &&
       scope.app === app && !scope.revoked && scope.network_context_admission && scope.sharing?.notes.propose)));
-  return <section aria-label="Local agent projects" className="mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark">
+  return <section aria-label="Local agent projects" className="space-y-3 rounded-xl bg-surface-1 p-4 text-sm sm:p-5 text-brand-dark">
     <div className="flex flex-wrap items-center justify-between gap-x-3">
       <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">Choose your agents</h3>
       {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
@@ -189,9 +189,9 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
     </div>
     {openConversation && projects?.some(canAsk) &&
       <ActionButton onClick={() => openConversation()}>Back to conversation</ActionButton>}
-    {nativeSetup && (savingTeam || (projects && !ready(starterApps))) && <div className="rounded-xl bg-white p-4 space-y-2">
+    {nativeSetup && (savingTeam || (projects && !ready(starterApps))) && <div className="space-y-2 rounded-lg bg-white p-4">
       <h4 className="font-semibold">{starterNames}</h4>
-      <p>Choose a project once. Each agent gets its own memory on this Mac. {localOnly
+      <p>Choose a project once. Each agent gets its own memory on this device. {localOnly
         ? "Guard will start both apps when you send."
         : "Cloud agents need a connector before they can receive a request."}</p>
       {savingTeam || starterApps.every(app=>attached.has(app)) ?
@@ -238,15 +238,15 @@ export function LocalAgentProjects({ startable, choose, setup, refresh, apps, ro
       const name = localName(app, harnessDisplayName(app));
       if (!attached.has(app)) return <button key={app} type="button" aria-label={"Add " + name}
         disabled={!roster || !!pending || confirming.has(app)} onClick={() => void add([app])}
-        className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60">
-        <span>{name}<small className="block font-normal text-slate-600">{app === "grok-bot" || app === "muse-cloud" ? "Cloud · via this Mac" : "On this Mac"}</small></span>
+        className="flex min-h-12 items-center justify-between gap-2 rounded-lg border border-brand-dark/20 bg-white px-4 py-2 text-left font-semibold hover:border-brand-blue focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60">
+        <span>{name}<small className="block font-normal text-slate-600">{app === "grok-bot" || app === "muse-cloud" ? "Cloud · via this device" : "On this device"}</small></span>
         <span className="font-medium text-blue-700">{pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add"}</span>
       </button>;
       const folders = projects?.filter(p => (normalizeHarnessSlug(p.app) ?? p.app) === app);
       const available = [...foldersInUse].filter(path => !folders?.some(s => s.workspace === path));
       const selected = projects?.find(s => s.scope_id === connecting)?.workspace;
       const previousFolder = ended?.app === app && !folders?.some(s => s.workspace === ended.folder) ? ended.folder : undefined;
-      return <div key={app} role="group" aria-label={name} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">
+      return <div key={app} role="group" aria-label={name} className="col-span-full min-w-0 rounded-lg border border-brand-dark/10 bg-white px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-semibold" data-local-app={app} tabIndex={-1} ref={node => {
             if (node && added.current === app) {

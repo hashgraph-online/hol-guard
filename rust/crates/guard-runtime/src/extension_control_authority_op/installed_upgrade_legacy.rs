@@ -65,6 +65,7 @@ pub(super) fn validate_predecessor(
     opened: &Value,
     catalog: &str,
     directory: &Path,
+    successor: Option<&Value>,
 ) -> Res<()> {
     validate_predecessor_with_limits(
         snapshot,
@@ -72,6 +73,7 @@ pub(super) fn validate_predecessor(
         opened,
         catalog,
         directory,
+        successor,
         PackAdmissionBudget::resident(),
     )
 }
@@ -82,6 +84,7 @@ fn validate_predecessor_with_limits(
     opened: &Value,
     catalog: &str,
     directory: &Path,
+    successor: Option<&Value>,
     mut limits: PackAdmissionBudget,
 ) -> Res<()> {
     // A present null, malformed binding or explicit mismatch is never legacy.
@@ -133,18 +136,25 @@ fn validate_predecessor_with_limits(
     }
     let publication = metadata.json(&previous["distribution"])?;
     let root = &publication["policy"]["root"];
+    // The upgrade prepares its packs before this check. When both releases carry
+    // the same packs they share the set file, which then names the successor.
+    // Everything below is read from the authenticated publication, not the set.
+    let named = match successor {
+        Some(successor) if metadata.json(&set["release"])? == *successor => successor,
+        _ => root,
+    };
     let root_bytes = metadata.blob(&set["release"])?;
     if set["release"]["sha256"].as_str()
         != Some(
             hex::encode(Sha256::digest(
-                guard_policy_snapshot::canonical_json_bytes(root)
+                guard_policy_snapshot::canonical_json_bytes(named)
                     .map_err(|_| refused("legacy predecessor release malformed"))?,
             ))
             .as_str(),
         )
         || crate::strict_json_value(&root_bytes)
             .map_err(|_| refused("legacy predecessor release malformed"))?
-            != *root
+            != *named
         || root["schema"] != "guard.command-pack-release.v1"
         || root["engine"] != previous["engine"]
     {

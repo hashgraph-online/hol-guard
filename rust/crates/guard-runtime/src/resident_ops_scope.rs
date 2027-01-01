@@ -149,6 +149,7 @@ pub(super) fn operation_store_path(operation: &ResidentOperationV1) -> Option<&s
             guard_contracts::PackageAuditQueryV1::Receipt(query) => query.store_path.as_deref(),
             guard_contracts::PackageAuditQueryV1::Aliases(query) => Some(&query.store_path),
             guard_contracts::PackageAuditQueryV1::CloudPayload(query) => Some(&query.store_path),
+            guard_contracts::PackageAuditQueryV1::BloodProject(query) => Some(&query.store_path),
             _ => None,
         },
         ResidentOperationV1::PolicyDecisionLookup(request) => Some(&request.store_path),

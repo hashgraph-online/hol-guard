@@ -336,7 +336,7 @@ fn result(minimum_action: &str) -> PreToolResultV1 {
     }
 }
 
-fn rule(action: &str) -> Rule {
+fn rule(action: &str) -> Rule<'_> {
     Rule {
         action: action.into(),
         code: STAGE_ALL,

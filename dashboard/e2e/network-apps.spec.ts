@@ -11,7 +11,7 @@ test("device history shows recent decisions first and reveals full references on
     action: "context_send", outcome: i ? "cancelled" : "approved",
   }));
   await page.route("**/agent-network/audit", route => route.fulfill({ json: { items, recovery_required: false } }));
-  await openTab("Audit");
+  await openTab("History");
   await expect(page.getByText("Cancelled before sending")).toHaveCount(25);
   await expect(page.getByText("Approved for sending")).toHaveCount(0);
   await page.getByRole("button", { name: "Show older decisions" }).press("Enter");
@@ -41,7 +41,7 @@ test("device selection and removal stay scoped when session discovery is unavail
   await page.reload();
   await openTab("Agents");
   await page.getByLabel("Cluster for registration").selectOption("room1");
-  await expect(page.getByText("This device · Research", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Add an agent to a Cluster" }).getByText("This device · Research", { exact: true })).toBeVisible();
   for (const n of networks) await expect(page.getByRole("button", {
     name: "Remove from Cluster · Codex · " + n.display_name, exact: true,
   })).toBeVisible();
@@ -83,7 +83,9 @@ for (const gated of [false, true]) test("a closed app can open a private project
   let revoked = false;
   let removals = 0;
   await page.route("**/v1/context-assistance/workspace-access", route => {
-    expect(route.request().postDataJSON().input).toEqual({ action: "revoke", scope_id: scope.scope_id });
+    const input = route.request().postDataJSON().input;
+    if (input.action === "cluster_draft") return route.fulfill(result({ revision: "0".repeat(64), message: "", unconfirmed: false }));
+    expect(input).toEqual({ action: "revoke", scope_id: scope.scope_id });
     expect(revoked).toBe(true);
     removals++;
     revoked = false;
@@ -135,7 +137,6 @@ for (const gated of [false, true]) test("a closed app can open a private project
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   await expect(add).toHaveCount(0);
   await page.reload();
-  await page.getByText("Manage apps and project access", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Manage Codex", exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeFocused();
   const setup = page.getByRole("button", { name: "Set up a project for Codex" });
@@ -267,6 +268,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText(/Set up a device profile/i)).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up or manage profiles" })).toBeVisible();
+  await openTab("Your Clusters");
   await page.getByRole("button", { name: "Labs", exact: true }).click();
   await openTab("Agents");
   const profiles = page.getByRole("region", { name: "Device profiles" });
@@ -282,7 +284,7 @@ for (const save of [true, false]) test(`device ${save ? "setup" : "draft"} befor
       account: { account_suffix: "11223344", workspace_suffix: "55667788" } } });
   });
   const setup = profiles.getByRole("button", { name: "Set up or manage profiles" });
-  for (let i = 0; i < 6 && !await setup.evaluate(el => el === document.activeElement); i++)
+  for (let i = 0; i < 12 && !await setup.evaluate(el => el === document.activeElement); i++)
     await page.keyboard.press("Tab");
   await expect(setup).toBeFocused();
   await page.keyboard.press("Enter");
@@ -489,6 +491,7 @@ test("desktop apps do not inherit terminal access or become managed sessions", a
     await expect(desktop).not.toContainText(/unexpected-label|Protected|managed session/);
     await expect(page.getByLabel("Managed agent").locator("option")).toHaveCount(2);
     await expect(page.getByLabel("Managed agent")).not.toContainText(/Muse|Grok Bot/);
+    await openTab("Your Clusters");
     await page.getByRole("button", { name: "Labs", exact: true }).click();
     await openTab("Agents");
     await expect(desktop).toContainText("Nothing is sent to these apps");

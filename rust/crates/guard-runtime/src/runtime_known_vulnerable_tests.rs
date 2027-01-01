@@ -470,3 +470,27 @@ fn a_verification_is_not_reused_past_its_expiry() {
     assert!(source::reusable(&until(Value::Null), at));
     assert!(!source::reusable(&until(json!(now - 1.0)), at));
 }
+
+#[test]
+fn a_grant_keeps_what_guard_says_about_blood() {
+    let home = tempfile::tempdir().unwrap();
+    let first = "Guard downloads a list of known Blood problems from hol.org and checks it on this machine. It does not send what you install.";
+    let old = "Blood 0.0.20 has published compiler notices. Update the compiler before using this project.";
+    let question = "This command needs review.";
+    let grant = |reason: String| {
+        let result = serde_json::json!({
+            "decision": "deny", "minimum_action": "review", "policy_action": "review",
+            "reason_code": "native_command_review_required", "reason": reason,
+        });
+        blood_project::granted(home.path(), result.as_object().unwrap())
+    };
+    let both = grant(format!("{old} {first} {question}"));
+    assert_eq!(both["decision"], "allow");
+    assert_eq!(both["minimum_action"], "warn");
+    assert_eq!(both["reason"], format!("{old} {first}"));
+    // The word about the download is said once, and the hint every time.
+    assert_eq!(grant(format!("{old} {first} {question}"))["reason"], old);
+    let plain = grant(format!("{first} {question}"));
+    assert_eq!(plain["minimum_action"], "allow");
+    assert_eq!(plain["reason_code"], "native_command_review_required");
+}

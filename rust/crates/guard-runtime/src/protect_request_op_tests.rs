@@ -69,7 +69,7 @@ fn run(request: &ProtectRequestRequestV1) -> ProtectRequestResultV1 {
 }
 
 #[test]
-fn blood_without_a_store_reports_unavailable_index() {
+fn blood_without_a_list_keeps_the_source_review_and_adds_no_notice() {
     let workspace = Workspace::new("blood-no-store");
     let result = run(&request(
         &workspace,
@@ -77,11 +77,12 @@ fn blood_without_a_store_reports_unavailable_index() {
         &["blood", "pkg", "add", "github:example/demo@v1.0.0"],
     ));
     let verdict = result.verdict.unwrap();
-    assert!(verdict.reason.contains("No verified Blood index"));
-    assert!(verdict
+    assert_eq!(verdict.action, "review");
+    assert!(!verdict.reason.contains("Blood index"));
+    assert!(!verdict
         .risk_signals
         .iter()
-        .any(|signal| signal.contains("No verified Blood index")));
+        .any(|signal| signal.contains("Blood index")));
 }
 
 #[test]

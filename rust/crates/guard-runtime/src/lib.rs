@@ -107,6 +107,7 @@ mod binding_capture_record;
 #[cfg(all(test, unix))]
 mod binding_capture_vectors_tests;
 mod blocked_request_mode;
+mod blood_package;
 mod boot_observation;
 mod bounded_hook_bridge;
 mod bounded_hook_bridge_grok;
@@ -313,6 +314,7 @@ mod cloud_review_event;
 mod cloud_sync_privacy;
 mod codex_app_server_socket;
 mod codex_app_server_target_op;
+mod codex_approval_page;
 mod codex_config_rpc;
 mod codex_config_switch;
 #[path = "adapters/detection/codex_detect.rs"]
@@ -425,6 +427,8 @@ mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
 mod contained_authorization_plan;
+#[cfg(unix)]
+mod contained_background;
 mod contained_box_facts;
 mod contained_denial_collector;
 #[cfg(target_os = "macos")]

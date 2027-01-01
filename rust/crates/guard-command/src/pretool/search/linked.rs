@@ -13,12 +13,55 @@ use super::{options, tree, ReadContext};
 use crate::pretool::executable_basename;
 use crate::pretool::search_pattern_clearance::PatternClearance;
 use crate::shell_secret_read_links::LinkedCredentials;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 /// The most entries one search reads below its roots. Past it the search
 /// keeps its review: a credential here is known to have another name.
 const MAX_ENTRIES: usize = 100_000;
+
+/// Whether the files a wildcard names stay as they are until the search runs.
+///
+/// Another step may delete the match (`rm -rf tests/unit-a; rg . tests/unit-*`)
+/// or change how the shell expands (`shopt -s nullglob`), so every other step
+/// must be a plain reader, and nothing may run inside a word.
+fn files_stay(model: &crate::CanonicalCommandV1, segment: &crate::CommandSegmentV1) -> bool {
+    let text = &model.normalized_text;
+    !["$(", "`", "<(", ">("]
+        .iter()
+        .any(|open| text.contains(open))
+        && model
+            .segments
+            .iter()
+            .filter(|other| other.span != segment.span)
+            .all(super::grep::creates_nothing)
+}
+
+/// Whether the wildcards of a search always leave it a folder to read.
+///
+/// `operands` all hold one. A wildcard anywhere else, such as in the pattern,
+/// may vanish and move a folder into its place, and one that names an option
+/// may take the next word as its value. Quoting is not known here, so a quoted
+/// one counts too. Braces are split into words before any of them is matched,
+/// so a wildcard with one is never taken as sure.
+fn wildcards_leave_a_folder(
+    segment: &crate::CommandSegmentV1,
+    operands: &[&str],
+    context: ReadContext<'_>,
+) -> bool {
+    let wild = segment
+        .arguments
+        .iter()
+        .filter(|argument| argument.contains(WILD))
+        .count();
+    wild == operands.len()
+        && operands.iter().all(|operand| {
+            !operand.contains('{') && !tree::glob_may_name_an_option(operand, context)
+        })
+        && operands
+            .iter()
+            .any(|operand| tree::glob_surely_matches(operand, context))
+}
 
 /// Options that take a value in a cluster of short ones, as `rg` and `grep`
 /// spell them.
@@ -155,18 +198,24 @@ impl<'a> Reading<'a> {
 /// Whether a `grep` or `rg` step that prints lines reaches a credential under
 /// another name, or could not be read far enough to tell. One submission reads
 /// a step several times, so the proof is remembered as the walks beside it are.
-pub(super) fn prints_linked_credential(
+pub(in crate::pretool) fn prints_linked_credential(
+    model: &crate::CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
     context: ReadContext<'_>,
 ) -> bool {
+    let stay = files_stay(model, segment);
     let key = format!(
-        "linked-proof\0{:?}\0{:?}\0{}\0{context:?}",
+        "linked-proof\0{stay}\0{:?}\0{:?}\0{}\0{context:?}",
         segment.executable, segment.arguments, segment.pipeline_index
     );
-    !super::walk_memo::memoized_proof(key, || !reads_linked_credential(segment, context))
+    !super::walk_memo::memoized_proof(key, || !reads_linked_credential(segment, stay, context))
 }
 
-fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadContext<'_>) -> bool {
+fn reads_linked_credential(
+    segment: &crate::CommandSegmentV1,
+    stay: bool,
+    context: ReadContext<'_>,
+) -> bool {
     let rg = segment.executable.as_deref().map(executable_basename) == Some("rg");
     let read = Reading::of(&segment.arguments, rg);
     if read.names_only {
@@ -194,8 +243,12 @@ fn reads_linked_credential(segment: &crate::CommandSegmentV1, context: ReadConte
     let home = context.home_dir.map(Path::new);
     let cwd = context.cwd.and_then(|cwd| std::fs::canonicalize(cwd).ok());
     // A shell may drop a wildcard that matches nothing, and a recursive search
-    // left without a folder reads the current one.
-    if read.recursive && operands.iter().all(|operand| operand.contains(WILD)) {
+    // left without a folder reads the current one. One that names an entry
+    // under every shell's options stays a folder to read.
+    if read.recursive
+        && operands.iter().all(|operand| operand.contains(WILD))
+        && !(stay && wildcards_leave_a_folder(segment, &operands, context))
+    {
         operands.push(".");
     }
     // A wildcard is read as everything below its folder: shells differ in what
@@ -243,20 +296,21 @@ fn unless_none(key: String, read: impl Fn() -> LinkedCredentials) -> LinkedCrede
 }
 
 /// The file or folder an operand starts from, resolved. A wildcard starts
-/// from the folder above its first wildcard part.
+/// from the folder above its first wildcard part, also when an entry has that
+/// very name: the shell names the other matches beside it.
 fn root(operand: &str, context: ReadContext<'_>) -> Option<PathBuf> {
     let path = tree::expanded_operand(operand, context)?;
-    if let Ok(resolved) = std::fs::canonicalize(&path) {
-        return Some(resolved);
+    if !operand.contains(WILD) {
+        return std::fs::canonicalize(&path).ok();
     }
-    let wild = |part: &std::ffi::OsStr| part.to_string_lossy().contains(WILD);
-    let fixed: PathBuf = path
-        .components()
-        .take_while(|part| !wild(part.as_os_str()))
-        .collect();
-    (fixed != path)
-        .then(|| std::fs::canonicalize(fixed).ok())
-        .flatten()
+    let wild = |part: &Component<'_>| matches!(part, Component::Normal(name) if name.to_string_lossy().contains(WILD));
+    let mut parts = path.components();
+    let mut fixed: PathBuf = parts.by_ref().take_while(|part| !wild(part)).collect();
+    // A step up behind the wildcard may leave the folder above it.
+    for _ in parts.filter(|part| matches!(part, Component::ParentDir)) {
+        fixed.push("..");
+    }
+    std::fs::canonicalize(fixed).ok()
 }
 
 fn reaches(root: &Path, linked: &LinkedCredentials, clearance: Option<&PatternClearance>) -> bool {

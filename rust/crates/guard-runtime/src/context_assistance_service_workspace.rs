@@ -169,6 +169,18 @@ impl Service {
         } else {
             None
         };
+        #[cfg(feature = "agent_network_mls")]
+        let request = {
+            let mut request = request;
+            if let WorkspaceRequest::StartClusterThread {
+                inboxes: Some(plan),
+                ..
+            } = &mut request
+            {
+                plan.generation = Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+            }
+            request
+        };
         let result = actor.call(move |runtime, engine| match request {
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::PrepareNetworkWork {

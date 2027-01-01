@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 
 const DETECTOR: &str = "supply_chain_local_v1";
 const MAX_LIST_ITEMS: usize = 8;
+/// One Blood version can have more published problems than a package.
+const MAX_BLOOD_ADVISORIES: usize = 32;
 const MAX_TEXT_CHARS: usize = 256;
 const MAX_RULE_ID_CHARS: usize = 128;
 const SEVERITY_ORDER: [&str; 6] = ["critical", "high", "medium", "low", "info", "unknown"];
@@ -100,6 +102,11 @@ fn project(worktree_key: &str, packages: &[&Object]) -> Vec<Value> {
             .collect();
         advisories.extend(strings(package.get("relatedAdvisoryIds")));
         advisories.extend(strings(package.get("advisoryAliases")));
+        let max_advisories = if ecosystem == "blood" {
+            MAX_BLOOD_ADVISORIES
+        } else {
+            MAX_LIST_ITEMS
+        };
         let finding_id = finding_id(worktree_key, &ecosystem, &name, version.as_deref());
         let mut severity = max_severity(&reasons);
         let mut fix_version = text(package.get("recommendedFixVersion"));
@@ -123,7 +130,7 @@ fn project(worktree_key: &str, packages: &[&Object]) -> Vec<Value> {
                 version,
                 fix_version,
                 rule_ids: rule_ids.into_iter().take(MAX_LIST_ITEMS).collect(),
-                advisory_ids: advisories.into_iter().take(MAX_LIST_ITEMS).collect(),
+                advisory_ids: advisories.into_iter().take(max_advisories).collect(),
             },
         );
     }

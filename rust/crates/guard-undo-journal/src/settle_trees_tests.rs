@@ -3,6 +3,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 
 use super::trim;
+use crate::dropped::REMOVED_AT_ONCE;
 use crate::record::{Origin, Prior};
 use crate::store::{CallWriter, Journal};
 use crate::trees;
@@ -67,6 +68,24 @@ fn a_few_kept_files_leave_the_old_tree_to_be_dropped_whole() {
     std::io::Read::read_to_string(&mut kept, &mut text).unwrap();
     assert_eq!(text, "a/b/one before");
     assert_eq!(kept.metadata().unwrap().nlink(), 1);
+}
+
+/// The files the record keeps stay in the old tree as well, so they count
+/// towards whether the run may remove that tree itself.
+#[test]
+fn a_dropped_tree_counts_the_files_it_still_shares() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let names: Vec<String> = (0..REMOVED_AT_ONCE + 1).map(|n| format!("f{n}")).collect();
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut writer = call_with_tree(&journal, root.path(), &files);
+    let dropped = trim(&mut writer, &unchanged(&files[100..]));
+
+    assert_eq!(dropped.trees, [writer.blob_path("t0")]);
+    let held = fs::read_dir(&dropped.trees[0]).unwrap().count();
+    assert_eq!(held, REMOVED_AT_ONCE + 1);
+    assert_eq!(dropped.tree_entries, held);
 }
 
 #[test]

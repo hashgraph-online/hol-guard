@@ -7,7 +7,14 @@ use base64ct::{Base64, Encoding};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[path = "blood_install_warning.rs"]
+mod install_warning;
+pub use install_warning::{command_warning, protect_warning};
+
 pub const CACHE_KEY: &str = "blood_package_index_v1";
+/// A digest of what the index says is wrong. It changes only when that does,
+/// not with the hourly facts, and lets added projects be checked again.
+pub const DIGEST_KEY: &str = "blood_package_index_digest_v1";
 pub const INDEX_URL: &str = "https://hol.org/api/v1/blood/packages/index.json?signed=1";
 
 pub struct VerifiedIndex<'a> {
@@ -26,12 +33,63 @@ pub fn verify<'a>(
     now: u64,
     offline: bool,
 ) -> Option<VerifiedIndex<'a>> {
+    if workspace.is_empty() || keyring["workspace_id"] != workspace {
+        return None;
+    }
+    let (issued_at, expires_at) =
+        verify_envelope(raw, keyring, "blood-package-index.v1", now, offline)?;
+    let index = &raw["payload"]["index"];
+    Some(VerifiedIndex {
+        issued_at,
+        expires_at,
+        packages: index["packages"].as_array()?,
+        releases: index.get("releases"),
+    })
+}
+
+/// The parts of an index that change the answer about an added project. The
+/// dates and the signature of the download are left out.
+pub fn findings_digest(index: &Value) -> String {
+    let versions: Vec<_> = index["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|package| {
+            let versions = package["versions"].as_array().into_iter().flatten();
+            versions.map(|v| {
+                (
+                    &package["repository"],
+                    &package["folder"],
+                    &v["tag"],
+                    &v["commit"],
+                    &v["state"],
+                    &v["checksum"],
+                )
+            })
+        })
+        .collect();
+    let parts = serde_json::json!([
+        versions,
+        index["releases"]["facts"],
+        index["releases"]["problems"],
+        index["compilerNotices"]
+    ]);
+    hex::encode(Sha256::digest(parts.to_string().as_bytes()))
+}
+
+/// Check the signature, key, dates and format of a downloaded Blood file.
+/// Returns when it was issued and when it expires.
+pub(crate) fn verify_envelope(
+    raw: &Value,
+    keyring: &Value,
+    index_schema: &str,
+    now: u64,
+    offline: bool,
+) -> Option<(u64, u64)> {
     let payload = &raw["payload"];
-    if workspace.is_empty()
-        || keyring["workspace_id"] != workspace
-        || raw["signatureAlgorithm"] != "rsa-pss-sha256"
+    if raw["signatureAlgorithm"] != "rsa-pss-sha256"
         || payload["schema"] != "hol.blood-signed-index.v1"
-        || payload["index"]["schema"] != "blood-package-index.v1"
+        || payload["index"]["schema"] != index_schema
     {
         return None;
     }
@@ -70,110 +128,7 @@ pub fn verify<'a>(
     let der = load_rsa_public_key_der(&signer.public_key_pem).ok()?;
     let signature = Base64::decode_vec(raw["signature"].as_str()?).ok()?;
     RingRsaPssVerify.verify(&der, &bytes, &signature).ok()?;
-    Some(VerifiedIndex {
-        issued_at,
-        expires_at: expires,
-        packages: payload["index"]["packages"].as_array()?,
-        releases: payload["index"].get("releases"),
-    })
-}
-
-/// The standalone protect route already reviews direct sources and updates.
-/// Include the local catalog reason without replacing that decision.
-pub fn protect_warning(
-    read: impl Fn(&str) -> Option<Value>,
-    bundle: impl Fn(&str) -> Option<Value>,
-    resolves_dependencies: bool,
-    targets: impl Iterator<Item = Value>,
-) -> Option<(bool, String)> {
-    let raw = read(CACHE_KEY);
-    let now = crate::supply_chain_bundle::now_seconds() as u64;
-    let index = raw.as_ref().and_then(|raw| {
-        let scope = read("oauth_local_credentials")?;
-        let workspace = scope["workspace_id"].as_str()?;
-        let keys = read("supply_chain_bundle_keyring")?;
-        verify(raw, &keys, workspace, now, true)
-    });
-    let policy = read("oauth_local_credentials")
-        .and_then(|scope| {
-            let id = scope["workspace_id"]
-                .as_str()
-                .filter(|id| !id.trim().is_empty())?;
-            Some(crate::blood_releases::install_policy(
-                id,
-                bundle(id),
-                &read,
-                now,
-            ))
-        })
-        .unwrap_or_default();
-    let mut warnings = Vec::new();
-    let mut mismatch = None;
-    let mut block = false;
-    for mut value in targets {
-        if value["ecosystem"] != "blood"
-            || value["artifact_type"] == "package_request" && value["package_name"].is_null()
-            || value["source_url"]
-                .as_str()
-                .is_some_and(|s| s.starts_with("file:"))
-        {
-            continue;
-        }
-        value["requested_specifier"] = value["version"].clone();
-        let tokens = crate::shell_tokens(value["raw_spec"].as_str().unwrap_or_default(), false)
-            .unwrap_or_default();
-        let words: Vec<_> = tokens.iter().map(String::as_str).collect();
-        if let Some(flag) = ["--tag", "--branch", "--rev"]
-            .into_iter()
-            .find(|key| option(&words, key).is_some())
-        {
-            value["source_revision_kind"] = flag.trim_start_matches('-').into();
-        }
-        let target = value.as_object()?;
-        for (code, reason) in crate::blood_releases::findings(index.as_ref(), target, now, &policy)
-        {
-            let stop = matches!(
-                code,
-                "blood_unchecked" | "blood_stop" | "blood_policy_unavailable"
-            );
-            if code == "blood_hash_mismatch" && mismatch.is_none() {
-                mismatch = Some(format!(
-                    "{}: {reason}",
-                    value["package_name"].as_str().unwrap_or("Blood")
-                ));
-            }
-            if stop && !block {
-                warnings.clear();
-            }
-            block |= stop;
-            if warnings.len() >= 4 || block != stop {
-                continue;
-            }
-            warnings.push(format!(
-                "{}: {reason}",
-                value["package_name"].as_str().unwrap_or("Blood")
-            ));
-        }
-    }
-    if resolves_dependencies && policy.requires_refresh() && !block {
-        warnings.clear();
-        warnings.push(crate::blood_releases::POLICY_REFRESH_MESSAGE.to_owned());
-        block = true;
-    }
-    combine_warnings(block, warnings, mismatch)
-}
-
-fn combine_warnings(
-    block: bool,
-    mut warnings: Vec<String>,
-    mismatch: Option<String>,
-) -> Option<(bool, String)> {
-    // A policy stop takes priority but cannot erase independent checksum evidence.
-    if let (true, Some(message)) = (block, mismatch) {
-        warnings.truncate(3);
-        warnings.push(message);
-    }
-    (!warnings.is_empty()).then(|| (block, warnings.join(" ")))
+    Some((issued_at, expires))
 }
 
 pub(crate) fn github_repository(url: &str) -> Option<&str> {
@@ -316,12 +271,18 @@ pub(crate) fn finding(
                     "The new Blood version asks for additional access.",
                 );
             }
-        } else {
+        } else if version["state"] != "review" {
             return warn(
                 "blood_unknown_installed",
                 "The installed Blood checksum is unknown.",
             );
         }
+    }
+    if version["state"] == "review" {
+        return warn(
+            "blood_catalog_review",
+            "Review this Blood version before installation.",
+        );
     }
     if option("--hash").is_none() {
         return warn(
@@ -329,7 +290,7 @@ pub(crate) fn finding(
             "This command does not pin the Blood checksum.",
         );
     }
-    if now >= index.expires_at || !version["command"].is_string() || version["state"] != "clear" {
+    if now >= index.expires_at || !version["command"].is_string() {
         return warn(
             "blood_review",
             "Review this Blood version before installation.",
@@ -370,42 +331,24 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn policy_refresh_keeps_checksum_warning() {
-        let refresh = crate::blood_releases::POLICY_REFRESH_MESSAGE;
-        let (block, message) = combine_warnings(
-            true,
-            vec![refresh.into()],
-            Some("widgets: checksum differs".into()),
-        )
-        .unwrap();
-        assert!(block);
-        assert!(message.contains(refresh) && message.contains("checksum differs"));
-    }
-
-    #[test]
-    fn missing_workspace_policy_holds_only_relevant_blood_targets() {
-        let read = |key: &str| {
-            (key == "oauth_local_credentials").then(|| json!({"workspace_id": "synthetic"}))
+    fn a_changed_checksum_or_fact_changes_the_digest_and_a_date_does_not() {
+        let index = json!({
+            "generatedAt": 1,
+            "packages": [{"repository": "example-org/widgets", "folder": "", "versions": [
+                {"tag": "v1", "commit": "c", "state": "clear", "checksum": "a"}
+            ]}],
+            "releases": {"facts": ["AAAA"], "problems": {}},
+            "compilerNotices": []
+        });
+        let changed = |pointer: &str, value: Value| {
+            let mut next = index.clone();
+            *next.pointer_mut(pointer).unwrap() = value;
+            findings_digest(&next) != findings_digest(&index)
         };
-        let blood = json!({
-            "ecosystem": "blood",
-            "package_name": "widgets",
-            "source_url": "github:example-org/widgets",
-            "raw_spec": "github:example-org/widgets --tag v2",
-            "version": "v2",
-        });
-        let unrelated = json!({"ecosystem":"npm","package_name":"widgets"});
-        let local = json!({
-            "ecosystem":"blood","package_name":"widgets","source_url":"file:local"
-        });
-        let held = protect_warning(read, |_| None, false, [blood.clone()].into_iter()).unwrap();
-        assert!(held.0);
-        assert!(held
-            .1
-            .contains("Refresh the authenticated workspace policy"));
-        let unconfigured = protect_warning(|_| None, |_| None, false, [blood].into_iter()).unwrap();
-        assert!(!unconfigured.0);
-        assert!(protect_warning(read, |_| None, false, [unrelated, local].into_iter()).is_none());
+        assert!(!changed("/generatedAt", json!(2)));
+        assert!(changed("/packages/0/versions/0/checksum", json!("b")));
+        assert!(changed("/packages/0/versions/0/state", json!("moved")));
+        assert!(changed("/releases/facts/0", json!("AAAB")));
     }
 
     #[test]
@@ -460,6 +403,15 @@ mod tests {
         assert_eq!(
             outcome(&packages, "--path lib --installed a --update"),
             Some("blood_access_increase")
+        );
+        assert_eq!(
+            outcome(&packages, "--path lib --installed other --update"),
+            Some("blood_unknown_installed")
+        );
+        packages[0]["versions"][0]["state"] = json!("review");
+        assert_eq!(
+            outcome(&packages, "--path lib --installed other --update"),
+            Some("blood_catalog_review")
         );
         packages[0]["versions"][0]["state"] = json!("blocked");
         assert_eq!(

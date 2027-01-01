@@ -23,14 +23,32 @@ pub(super) fn initialize(path: &Path) -> Result<()> {
     directory(&path.join("objects"))?;
     directory(&path.join("sets"))
 }
-fn publish(path: &Path, bytes: &[u8], reuse: bool) -> Result<()> {
+/// What a file already stored under the same name means for a publication.
+#[derive(Clone, Copy, PartialEq)]
+enum Existing {
+    /// An object is named by its content, so other bytes are an error.
+    Identical,
+    /// Any stored file answers for this name.
+    Keep,
+    /// A stored file with other bytes is out of date.
+    Replace,
+}
+
+/// Whether the stored file at `path` already answers for `bytes`.
+fn stored(path: &Path, bytes: &[u8], existing: Existing) -> Result<bool> {
+    let found = guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
+    match existing {
+        _ if found.bytes == bytes => Ok(true),
+        Existing::Keep => Ok(true),
+        Existing::Replace => Ok(false),
+        Existing::Identical => Err("immutable pack object differs".into()),
+    }
+}
+
+fn publish(path: &Path, bytes: &[u8], existing: Existing) -> Result<()> {
     let parent = path.parent().ok_or_else(invalid)?;
     directory(parent)?;
-    if path.try_exists().map_err(|_| invalid())? {
-        let existing = guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
-        if !reuse && existing.bytes != bytes {
-            return Err("immutable pack object differs".into());
-        }
+    if path.try_exists().map_err(|_| invalid())? && stored(path, bytes, existing)? {
         return Ok(());
     }
     let temporary = parent.join(format!(
@@ -52,9 +70,9 @@ fn publish(path: &Path, bytes: &[u8], reuse: bool) -> Result<()> {
         match fs::hard_link(&temporary, path) {
             Ok(()) => (),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let existing = guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
-                if !reuse && existing.bytes != bytes {
-                    return Err("immutable pack object differs".into());
+                if !stored(path, bytes, existing)? {
+                    // Readers see the old file or the new one, never a part.
+                    fs::rename(&temporary, path).map_err(|_| invalid())?;
                 }
             }
             Err(_) => return Err(invalid()),
@@ -67,7 +85,11 @@ fn publish(path: &Path, bytes: &[u8], reuse: bool) -> Result<()> {
         }
         Ok(())
     })();
-    let removed = fs::remove_file(&temporary).map_err(|_| invalid());
+    // A rename has already moved the temporary file into place.
+    let removed = match fs::remove_file(&temporary) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(invalid()),
+        _ => Ok(()),
+    };
     result.and(removed)
 }
 fn put(directory: &Path, value: &Value) -> Result<Value> {
@@ -79,7 +101,7 @@ fn put(directory: &Path, value: &Value) -> Result<Value> {
     publish(
         &directory.join("objects").join(format!("{sha}.json")),
         &bytes,
-        false,
+        Existing::Identical,
     )?;
     Ok(json!({"sha256":sha,"length":bytes.len(),"expanded_length":bytes.len(),"kind":"data"}))
 }
@@ -112,13 +134,22 @@ pub(super) fn finish(
         )?;
     }
     let value = json!({"schema":"guard.command-pack-cache.v1","release":release,"selection":next,"selected_count":ordered.len()});
+    // A release that leaves these packs alone keeps their program digest, so
+    // the file is already there and names the release before it. The upgrade
+    // check admits only a file that names the installed release. A publication
+    // found online keeps the file as it is.
+    let existing = if preparation.input["profile"] == "installed" {
+        Existing::Replace
+    } else {
+        Existing::Keep
+    };
     publish(
         &preparation
             .directory
             .join("sets")
             .join(format!("{program}.json")),
         &encoded(&value)?,
-        true,
+        existing,
     )?;
     let admitted = guard_command::native_command_program::NativeCommandProgram::from_pack_cache(
         preparation.directory,
@@ -140,3 +171,7 @@ pub(super) fn finish(
         "catalog_refs":selected.values().map(|(m,_)| m["catalog"].clone()).collect::<Vec<_>>(),"registry_refs":preparation.details.values().map(|(r,_)| r["catalog_metadata"].clone()).collect::<Vec<_>>(),"selection_ref":next}),
     )
 }
+
+#[cfg(test)]
+#[path = "cache_tests.rs"]
+mod tests;

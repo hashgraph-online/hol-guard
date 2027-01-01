@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use crate::at::{self, Kind};
 use crate::capture::{Capture, Deadline};
 use crate::catalog::Catalog;
+use crate::dropped::{set_aside, REMOVED_AT_ONCE};
 use crate::git_seal::GitSeal;
 use crate::listing::{self, Seen};
 use crate::record::{encode, Prior};
@@ -332,7 +333,11 @@ impl Snapshot {
                 std::fs::File::open(dir)?.sync_all()
             }) {
                 for tree in dropped.trees {
-                    trees::discard_dir(&tree, &session);
+                    if dropped.tree_entries > REMOVED_AT_ONCE {
+                        set_aside(&tree, &session);
+                    } else {
+                        let _ = std::fs::remove_dir_all(&tree);
+                    }
                 }
             }
         }
