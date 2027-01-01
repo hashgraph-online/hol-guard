@@ -1,0 +1,185 @@
+#![cfg(unix)]
+//! A local Git write that brings in another revision, then a read of a file
+//! that revision turns into a link. The read opens what the link names, so it
+//! is not the plain read its words describe; without such a link it is.
+
+use crate::pretool_git_session_ops::{git, session, Session};
+use std::os::unix::fs::symlink;
+
+/// `main` with the branches `plain`, which changes a file, and `linked`,
+/// which turns `tracked.txt` into a link to a private key. Both remote names
+/// point at the same commits. `inside` links to the project's own secrets and
+/// `folder` links a directory.
+fn branches(label: &str) -> Session {
+    let session = session(label);
+    let (home, primary) = (&session.home, &session.primary);
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_rsa"), "synthetic\n").unwrap();
+    let branch = |name: &str, change: &dyn Fn()| {
+        git(home, primary, &["switch", "--quiet", "-c", name, "main"]);
+        change();
+        git(home, primary, &["add", "-A"]);
+        git(home, primary, &["commit", "--quiet", "-m", name]);
+        let remote = format!("refs/remotes/origin/{name}");
+        git(home, primary, &["update-ref", &remote, "HEAD"]);
+        git(home, primary, &["switch", "--quiet", "main"]);
+    };
+    let link = |target: &str| {
+        std::fs::remove_file(primary.join("tracked.txt")).unwrap();
+        symlink(target, primary.join("tracked.txt")).unwrap();
+    };
+    branch("plain", &|| {
+        std::fs::write(primary.join("other.txt"), "plain\n").unwrap()
+    });
+    let key = home.join(".ssh/id_rsa");
+    branch("linked", &|| link(key.to_str().unwrap()));
+    branch("inside", &|| link(".env"));
+    branch("folder", &|| {
+        symlink(home.join(".ssh"), primary.join("notes")).unwrap()
+    });
+    session
+}
+
+/// Each write, with `{}` standing for the branch it brings in.
+const WRITES: &[&str] = &[
+    "git switch {}",
+    "git checkout {}",
+    "git switch --detach {}",
+    "git switch -c fresh {}",
+    "git checkout -b fresh origin/{}",
+    "git merge --ff-only origin/{}",
+    "git merge --no-edit {}",
+    "git rebase origin/{}",
+    "git cherry-pick {}",
+    "git switch -c fresh && git merge --no-edit {}",
+    "git switch plain && git merge --no-edit {}",
+    "git switch plain && git rebase {}",
+    "git switch plain && git cherry-pick {}",
+    "git switch {} && git switch -c fresh",
+    "git switch {} && git rebase plain",
+];
+
+const READS: &[&str] = &[
+    "cat tracked.txt",
+    "grep -n fix tracked.txt",
+    "head -5 tracked.txt",
+];
+
+#[test]
+fn a_read_through_a_link_the_write_brings_in_keeps_its_review() {
+    let session = branches("write-then-linked");
+    let primary = session.primary.display();
+    let mut wrong = Vec::new();
+    let mut proven = 0;
+    for write in WRITES {
+        for read in READS {
+            let ask = |branch: &str| {
+                let write = write.replace("{}", branch);
+                session.evaluate(&format!("cd {primary} && {write} && {read}"))
+            };
+            for branch in ["linked", "inside", "folder"] {
+                let result = ask(branch);
+                if result.minimum_action == "allow" {
+                    wrong.push(format!("{write} [{branch}] && {read}: allowed"));
+                }
+            }
+            // The same chain over an ordinary change stays quiet.
+            let result = ask("plain");
+            println!("SEEN {write} && {read}: {}", result.reason_code);
+            match result.minimum_action.as_str() {
+                "allow" => proven += 1,
+                "sandbox-required" => {}
+                action => wrong.push(format!(
+                    "{write} [plain] && {read}: {action} {}",
+                    result.reason_code
+                )),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(proven > 0, "no chain reached the write proof");
+}
+
+#[test]
+fn a_git_read_after_a_linked_branch_stays_quiet() {
+    let session = branches("write-then-git-read");
+    let primary = session.primary.display();
+    for read in [
+        "git status --short",
+        "git log --oneline -3",
+        "git diff HEAD~1",
+    ] {
+        session.assert_quiet(
+            &format!("cd {primary} && git switch linked && {read}"),
+            "native_exact_safe_git_local_write",
+        );
+    }
+    // A filter that only shortens what the pipe carries opens no file; the
+    // same filter given one does.
+    session.assert_quiet(
+        &format!("cd {primary} && git switch linked 2>&1 | tail -4"),
+        "native_exact_safe_git_local_write",
+    );
+    session.assert_quiet(
+        &format!("cd {primary} && git switch linked && echo switched"),
+        "native_exact_safe_git_local_write",
+    );
+    for filter in ["tail -4 tracked.txt", "tr a b < tracked.txt"] {
+        session.assert_not_allow(&format!(
+            "cd {primary} && git switch linked 2>&1 | {filter}"
+        ));
+    }
+}
+
+#[test]
+fn a_stash_that_brings_back_a_link_keeps_the_read_under_review() {
+    let session = session("stash-then-linked");
+    let (home, primary) = (&session.home, &session.primary);
+    let tracked = primary.join("tracked.txt");
+    let shown = primary.display();
+    let pop = format!("cd {shown} && git stash pop && cat tracked.txt");
+    let push = format!("cd {shown} && git stash && cat tracked.txt");
+
+    std::fs::write(&tracked, "edited\n").unwrap();
+    session.assert_quiet(&push, "native_exact_safe_git_local_write");
+    git(home, primary, &["stash", "--quiet"]);
+    session.assert_quiet(&pop, "native_exact_safe_git_local_write");
+    git(home, primary, &["stash", "drop", "--quiet"]);
+
+    // The entry holds the link and the working tree a plain file.
+    std::fs::remove_file(&tracked).unwrap();
+    symlink(".env", &tracked).unwrap();
+    git(home, primary, &["stash", "--quiet"]);
+    session.assert_not_allow(&pop);
+    git(home, primary, &["stash", "drop", "--quiet"]);
+
+    // An untracked link lives in the entry's third parent.
+    symlink(".env", primary.join("loose.txt")).unwrap();
+    git(home, primary, &["stash", "--quiet", "--include-untracked"]);
+    session.assert_not_allow(&format!("cd {shown} && git stash pop && cat loose.txt"));
+    git(home, primary, &["stash", "drop", "--quiet"]);
+
+    // `HEAD` holds the link and the working tree a plain file.
+    std::fs::remove_file(&tracked).unwrap();
+    symlink(".env", &tracked).unwrap();
+    git(home, primary, &["commit", "--quiet", "-am", "linked"]);
+    std::fs::remove_file(&tracked).unwrap();
+    std::fs::write(&tracked, "plain\n").unwrap();
+    session.assert_not_allow(&push);
+}
+
+#[test]
+fn a_read_in_a_new_worktree_of_a_linked_branch_keeps_its_review() {
+    let session = branches("worktree-then-linked");
+    let primary = session.primary.display();
+    let lane = session.home.join("app-portal-lane");
+    let lane = lane.display();
+    for read in [
+        format!("cat {lane}/tracked.txt"),
+        format!("cd {lane} && cat tracked.txt"),
+    ] {
+        session.assert_not_allow(&format!(
+            "cd {primary} && git worktree add {lane} linked && {read}"
+        ));
+    }
+}

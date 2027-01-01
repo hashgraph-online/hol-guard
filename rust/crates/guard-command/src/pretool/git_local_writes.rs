@@ -1,6 +1,5 @@
 //! Local Git writes that keep changes reachable, plus helper-free Git reads.
-//! Merge and cherry-pick live in `git_local_writes_merge`, rebase in
-//! `git_local_writes_rebase`.
+//! Merge and rebase live in `git_local_writes_merge` and `_rebase`.
 //! On a host with a workspace sandbox the sandbox runs them contained, in a
 //! main checkout or in a linked worktree whose shared Git directory it grants,
 //! before this proof is asked. Some hosts have no sandbox, and a command the
@@ -413,6 +412,7 @@ fn proven(
         || !starts
             .iter()
             .all(|point| start::replaces_nothing(&probe, point))
+        || !hooks::links::unopened(&probe, model, &writes)
     {
         return None;
     }
