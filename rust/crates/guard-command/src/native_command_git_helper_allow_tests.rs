@@ -368,14 +368,17 @@ fn a_configuration_that_never_answers_holds_a_read_nobody_allowed() {
 #[test]
 fn an_allowed_read_does_not_carry_one_nobody_allowed() {
     let fixture = Fixture::new();
-    for command in [
-        "git log --oneline -5 && git status --short",
-        "git status --short && git log --oneline -5",
+    for (command, owner) in [
+        ("git log --oneline -5 && git status --short", "log"),
+        ("git status --short && git log --oneline -5", "log"),
+        ("git status --short && git merge-base HEAD main", "status"),
+        (
+            "git merge-base HEAD main | xargs git log --oneline -5",
+            "log",
+        ),
     ] {
-        let result = fixture.evaluate(
-            &with_enabled_permissions(&["command.git.permission.log"]),
-            command,
-        );
+        let permission = format!("command.git.permission.{owner}");
+        let result = fixture.evaluate(&with_enabled_permissions(&[&permission]), command);
         assert_ne!(
             result.minimum_action, "allow",
             "{command}: {}",
@@ -385,7 +388,8 @@ fn an_allowed_read_does_not_carry_one_nobody_allowed() {
 }
 
 /// The user's own permission for the read still answers the open question,
-/// also beside a plumbing read that has no permission of its own.
+/// also beside independently proven plumbing or separately authorized
+/// plumbing whose effective configuration is still unanswered.
 #[test]
 fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
     let fixture = Fixture::new();
@@ -397,7 +401,10 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
         ),
         (
             "git status --short && git merge-base HEAD main",
-            &["command.git.permission.status"][..],
+            &[
+                "command.git.permission.status",
+                "command.git.permission.ls-files",
+            ][..],
         ),
         (
             "git status --short && git ls-files",
@@ -405,7 +412,10 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
         ),
         (
             "git merge-base HEAD main | xargs git log --oneline -5",
-            &["command.git.permission.log"][..],
+            &[
+                "command.git.permission.log",
+                "command.git.permission.ls-files",
+            ][..],
         ),
     ] {
         let result = fixture.evaluate(&with_enabled_permissions(permission_ids), command);

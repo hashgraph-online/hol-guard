@@ -2311,7 +2311,7 @@ fn helper_context_settled_by_allow(
     if !result.action.bounded || result.action.sensitive_target {
         return false;
     }
-    let Some(unanswered) = super::git_helper_context::unanswered_helper_steps(
+    let Some(mut unanswered) = super::git_helper_context::unanswered_helper_steps(
         model,
         context,
         deadline,
@@ -2319,6 +2319,20 @@ fn helper_context_settled_by_allow(
     ) else {
         return false;
     };
+    // The helper-context path and the execution floor model different
+    // Git forms. The former does not replace the latter's proof: e.g. an
+    // earlier status can have an unanswered configuration even when only
+    // a subsequent log triggered helper-context review.
+    if super::git_read_floor::requires_review(model, context, deadline, execution_environment) {
+        let Some(floor_reads) =
+            super::git_read_floor::allow_answers(model, context, deadline, execution_environment)
+        else {
+            return false;
+        };
+        unanswered.extend(floor_reads);
+        unanswered.sort_unstable();
+        unanswered.dedup();
+    }
     controls.explicit_allow_settles_command(
         model,
         observations,
