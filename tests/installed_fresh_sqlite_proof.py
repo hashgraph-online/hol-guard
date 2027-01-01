@@ -55,15 +55,23 @@ def observed_legacy(self, **kwargs):
 
 GuardStore._initialize_schema = observed_legacy
 
-def schema_facts(db):
+def migration_timestamp(version, timestamp, *, native_owner):
+    parsed = datetime.fromisoformat(timestamp)
+    if parsed.tzinfo is None:
+        # The historical receipt schema inserts versions 26 and 29 using
+        # SQLite datetime('now'), which emits a UTC clock without an offset.
+        assert not native_owner and version in (26, 29)
+        assert timestamp == parsed.strftime("%Y-%m-%d %H:%M:%S")
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    assert abs((datetime.now(timezone.utc) - parsed).total_seconds()) < 300
+
+def schema_facts(db, *, native_owner):
     assert db.execute("pragma integrity_check").fetchone() == ("ok",)
     assert db.execute("pragma auto_vacuum").fetchone() == (2,)
     assert db.execute("pragma journal_mode").fetchone() == ("wal",)
     versions = db.execute("select version, applied_at from schema_migrations order by version").fetchall()
-    for _, timestamp in versions:
-        parsed = datetime.fromisoformat(timestamp)
-        assert parsed.tzinfo is not None
-        assert abs((datetime.now(timezone.utc) - parsed).total_seconds()) < 300
+    for version, timestamp in versions:
+        migration_timestamp(version, timestamp, native_owner=native_owner)
     # Absent and zero sequence rows both assign 1 to the first insert.
     # Neither path may advance a counter for a row that does not exist.
     sequences = db.execute("select name, seq from sqlite_sequence order by name").fetchall()
@@ -84,7 +92,7 @@ with closing(sqlite3.connect(fresh.path)) as db:
     objects = db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()
-    versions = schema_facts(db)
+    versions = schema_facts(db, native_owner=expected_native)
     marker = db.execute("select version, checksum from local_cli_schema_migration").fetchall()
 
 actual_fresh = GuardStore._initialize_fresh_schema_natively
@@ -95,7 +103,7 @@ with closing(sqlite3.connect(reference.path)) as db:
     assert objects == db.execute(
         "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
     ).fetchall()
-    assert versions == schema_facts(db)
+    assert versions == schema_facts(db, native_owner=False)
     assert marker == db.execute("select version, checksum from local_cli_schema_migration").fetchall()
     db.execute("create table initialization_proof_sentinel (value integer)")
     db.execute("insert into initialization_proof_sentinel values (12)")
