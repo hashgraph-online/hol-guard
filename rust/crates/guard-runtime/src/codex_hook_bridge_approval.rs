@@ -256,7 +256,7 @@ fn open_pending(approval_url: Option<&str>, state_path: &Path) {
     );
 }
 
-fn open_pending_with_source(
+pub(crate) fn open_pending_with_source(
     approval_url: Option<&str>,
     state_path: &Path,
     opener: impl FnOnce(&str) -> bool,
@@ -303,11 +303,14 @@ fn open_pending_with_source(
         );
         return;
     };
-    notify(
-        &mut std::io::stderr(),
-        &format!("HOL Guard is waiting for approval in your browser: {browser_url}"),
+    crate::approval_page_reuse::open_or_reuse(
+        home,
+        url,
+        &browser_url,
+        crate::approval_browser_surface::now_unix(),
+        opener,
+        |text| notify(&mut std::io::stderr(), text),
     );
-    opener(&browser_url);
 }
 
 /// `_resolution_action(payload)`.
