@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.arbedge-mcp",
+  "version": "1.0.0",
+  "name": "ArbEdge MCP",
+  "description": "Read-only prediction-market arbitrage intelligence MCP server over stdio (arbedge-mcp v0.2.0) covering Kalshi, Polymarket US, Novig, Crypto.com CDNA, and Global Polymarket with offline fee math, whale flow, and SHA-256 settlement rulebooks. No wallet or exchange keys are accepted. Declared read tools inherit Guard's handling; unlisted tools require review. External and off until locally enabled.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.bxcandrew",
+    "displayName": "ArbEdge",
+    "url": "https://getarbedge.com"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniBolt",
+    "background": "#0B0F17"
+  },
+  "homepage": "https://github.com/bxcandrew/arbedge-mcp",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "arbedge-mcp"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "financial-data-read",
+    "external-public-data-read"
+  ],
+  "tools": [
+    {
+      "name": "scan_us_regulated_spreads",
+      "state": "inherit"
+    },
+    {
+      "name": "scan_us_4venue_spreads",
+      "state": "inherit"
+    },
+    {
+      "name": "get_us_4venue_status",
+      "state": "inherit"
+    },
+    {
+      "name": "scan_global_spreads",
+      "state": "inherit"
+    },
+    {
+      "name": "calculate_arb_fees",
+      "state": "inherit"
+    },
+    {
+      "name": "get_live_opportunities",
+      "state": "inherit"
+    },
+    {
+      "name": "get_whale_trades",
+      "state": "inherit"
+    },
+    {
+      "name": "verify_rule_snapshot",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/bxcandrew/arbedge-mcp",
+    "https://github.com/bxcandrew/arbedge-mcp/blob/52b6aeea1d587d5b0bd8c2d2bbe9e13295b7f232/src/arbedge_mcp/server.py",
+    "https://github.com/bxcandrew/arbedge-mcp/blob/52b6aeea1d587d5b0bd8c2d2bbe9e13295b7f232/src/arbedge_mcp/fees.py",
+    "https://getarbedge.com/developers"
+  ],
+  "saferAlternatives": [
+    "Use calculate_arb_fees for completely offline dual-parabolic Kalshi and Polymarket fee and net-edge calculations with zero network calls.",
+    "Run arbedge-mcp without ARBEDGE_API_KEY for public preview scans; no wallet private keys or exchange trading credentials are accepted or required.",
+    "Keep other on review so any tool added in a later release requires approval before running.",
+    "This entry matches the arbedge-mcp executable basename over stdio; stronger host floors and device-local grants still apply."
+  ]
+}
