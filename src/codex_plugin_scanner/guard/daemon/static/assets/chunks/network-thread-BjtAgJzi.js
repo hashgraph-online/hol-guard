@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-CYqzHdov.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-CX9jYpmZ.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
-import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, O as submitAgentNetworkHookEffect, L as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, u as useExpired, m as matchesNetwork, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-CX9jYpmZ.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-CN0OH0H7.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/network-workspace-BqhOg_kb.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-cloud-connector-CyIdtWNT.js"])))=>i.map(i=>d[i]);
+import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, aa as reactDomExports, S as SettingsSaveProofModal, v as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, dg as withLocalProtectionDeadline, O as submitAgentNetworkHookEffect, L as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, J as listContextAgentSessions } from "../guard-dashboard.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as setupClusterTeam, b as readProjectStatus, p as projectSessions } from "./network-workspace-BqhOg_kb.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-fYkcli2d.js";
 import { R as ReleaseNotes } from "./release-notes-BQDDhrk9.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-CyIdtWNT.js";
@@ -577,11 +577,44 @@ function FollowUp({ thread, team, network, device, draft, full, busy, setBusy, o
   ] });
 }
 const attempts = /* @__PURE__ */ new Map();
+const storage = "guard-peer-attempts-v1";
+try {
+  const rows = JSON.parse(sessionStorage.getItem(storage) ?? "[]");
+  if (Array.isArray(rows)) for (const row of rows) {
+    if (typeof row?.key === "string" && /^[a-f0-9]{64}$/.test(row.key) && typeof row.id === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(row.id) && typeof row.coordinate === "boolean" && Number.isSafeInteger(row.until) && row.until > Date.now() && row.until <= Date.now() + 36e5) {
+      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, until: row.until, started: true });
+    }
+  }
+} catch {
+}
+function remember() {
+  const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now() ? { key, id: a.id, coordinate: a.coordinate, until: a.until } : null).filter(Boolean);
+  try {
+    sessionStorage.setItem(storage, JSON.stringify(rows));
+  } catch {
+  }
+}
 function currentAttempt(key) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
   return attempts.get(key);
 }
-function PeerPermission({ network, epoch, project, routes, pairKey }) {
+function PeerPermission(props) {
+  const [key, setKey] = reactExports.useState("");
+  reactExports.useEffect(() => {
+    let active = true;
+    sha256(new TextEncoder().encode(props.pairKey).buffer).then((digest) => {
+      if (active) setKey(digest);
+    }).catch(() => {
+      if (active) setKey("failed");
+    });
+    return () => {
+      active = false;
+    };
+  }, [props.pairKey]);
+  if (key === "failed") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t check previous invitations. Reopen Guard and try again." });
+  return key ? /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionForm, { ...props, pairKey: key }) : null;
+}
+function PermissionForm({ network, epoch, project, routes, pairKey }) {
   const scope = project?.scope_id;
   const [gate, setGate] = reactExports.useState();
   const [pending, setPending] = reactExports.useState(() => currentAttempt(pairKey)?.permission);
@@ -596,7 +629,8 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
       active.current = false;
     };
   }, []);
-  const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const retry = currentAttempt(pairKey);
+  const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
   const detail = coordinate ? names + " can check progress, ask for help and request a review for one hour. They can respond with a choice on tasks you’ve shared with both. No chat text or files are sent." : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   async function connect(proof) {
@@ -623,7 +657,11 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
     try {
       if (!permission) {
         if (!proof) {
-          const config = (await fetchSettings()).settings.approval_gate;
+          const config = (await withLocalProtectionDeadline(
+            (signal) => fetchSettings({ signal }),
+            12e3,
+            "Guard couldn’t load settings."
+          )).settings.approval_gate;
           if (config?.enabled) {
             setGate(config);
             return;
@@ -631,6 +669,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
         }
         if (!active.current) return;
         attempt.started = true;
+        remember();
         const result = await ask("workspace-grant", {
           action: "connect_cluster_peers",
           request_id: attempt.id,
@@ -647,12 +686,17 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
         permission = { approvals, expires_at: result.expires_at };
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
+        remember();
         setGate(void 0);
       }
       if (!active.current) return;
       setPending(permission);
       const results = await Promise.allSettled(permission.approvals.map(async ({ binding, status: status2 }) => {
-        const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding });
+        const result = await withLocalProtectionDeadline(
+          (signal) => submitAgentNetworkHookEffect({ effect: "Submit", binding }, signal),
+          3e4,
+          "Guard couldn’t confirm delivery."
+        );
         if (!result || typeof result !== "object" || !("dispatch" in result) || result.review.decision !== "allow" || result.dispatch?.message_id !== status2.message_id || result.dispatch.state === "expired") throw new Error();
         return result.dispatch.state;
       }));
@@ -674,10 +718,11 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
     } finally {
       attempt.busy = false;
       if (!attempt.started && attempts.get(pairKey) === attempt) attempts.delete(pairKey);
+      remember();
       setBusy(false);
     }
   }
-  let label = "Allow for one hour";
+  let label = retry?.started && !pending ? "Retry invitations" : "Allow for one hour";
   if (pending && !expired) label = error ? "Retry delivery" : "Check delivery";
   if (busy) label = "Checking…";
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "rounded-xl border border-slate-200 px-3", children: [
@@ -695,7 +740,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
             type: "checkbox",
             className: "mt-1",
             checked: coordinate,
-            disabled: busy || !!gate || !!pending && !expired || !!currentAttempt(pairKey),
+            disabled: busy || !!gate || !!pending && !expired || !!retry,
             onChange: (e) => setCoordinate(e.target.checked)
           }
         ),
@@ -735,7 +780,7 @@ function PeerPermission({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CYqzHdov.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CN0OH0H7.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -966,7 +1011,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CYqzHdov.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CN0OH0H7.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

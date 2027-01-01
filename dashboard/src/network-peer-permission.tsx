@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { ContextAssistanceApiError } from "./context-assistance/api";
-import { AgentNetworkContextApprovalStaleError, fetchSettings, submitAgentNetworkHookEffect, type AgentNetworkContextApproval } from "./guard-api";
+import { sha256 } from "./network-digest";
+import { withLocalProtectionDeadline, AgentNetworkContextApprovalStaleError, fetchSettings, submitAgentNetworkHookEffect, type AgentNetworkContextApproval } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { matchesNetwork } from "./network-note-draft";
 import { InboxChecks } from "./network-profile-devices";
@@ -17,16 +18,51 @@ type Permission = {
 // Keep a single attempt across view switches. Never retain the approval proof.
 type Attempt = { id: string; coordinate: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
 const attempts = new Map<string, Attempt>();
+const storage = "guard-peer-attempts-v1";
+
+// Restore only retry metadata. The server must verify the owner again on reload.
+try {
+  const rows: unknown = JSON.parse(sessionStorage.getItem(storage) ?? "[]");
+  if (Array.isArray(rows)) for (const row of rows) {
+    if (typeof row?.key === "string" && /^[a-f0-9]{64}$/.test(row.key) && typeof row.id === "string" &&
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(row.id) && typeof row.coordinate === "boolean" &&
+        Number.isSafeInteger(row.until) && row.until > Date.now() && row.until <= Date.now() + 3600000) {
+      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, until: row.until, started: true });
+    }
+  }
+} catch { /* In-memory retries still work when browser storage is disabled. */ }
+
+function remember() {
+  const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now()
+    ? { key, id: a.id, coordinate: a.coordinate, until: a.until } : null).filter(Boolean);
+  try { sessionStorage.setItem(storage, JSON.stringify(rows)); } catch { /* Keep the in-memory attempt. */ }
+}
+
 function currentAttempt(key: string) {
   for (const [k, v] of attempts) if (v.until <= Date.now() && !v.busy) attempts.delete(k);
   return attempts.get(key);
 }
 
-export function PeerPermission({ network, epoch, project, routes, pairKey }: {
+type Props = {
   pairKey: string;
   network: string; epoch?: number | null; project?: ContextWorkspaceScope;
   routes: { key_id: string; uaid: string; local_label: string }[];
-}) {
+};
+
+export function PeerPermission(props: Props) {
+  const [key, setKey] = useState("");
+  useEffect(() => {
+    let active = true;
+    sha256(new TextEncoder().encode(props.pairKey).buffer)
+      .then(digest => { if (active) setKey(digest); })
+      .catch(() => { if (active) setKey("failed"); });
+    return () => { active = false; };
+  }, [props.pairKey]);
+  if (key === "failed") return <p role="alert">Couldn’t check previous invitations. Reopen Guard and try again.</p>;
+  return key ? <PermissionForm {...props} pairKey={key} /> : null;
+}
+
+function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   const scope = project?.scope_id;
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
@@ -39,7 +75,8 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  const expired = useExpired(Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const retry = currentAttempt(pairKey);
+  const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
   const detail = coordinate
     ? names + " can check progress, ask for help and request a review for one hour. They can respond with a choice on tasks you’ve shared with both. No chat text or files are sent."
@@ -63,11 +100,14 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
     try {
       if (!permission) {
         if (!proof) {
-          const config = (await fetchSettings()).settings.approval_gate;
+          const config = (await withLocalProtectionDeadline(
+            signal => fetchSettings({ signal }), 12000, "Guard couldn’t load settings.",
+          )).settings.approval_gate;
           if (config?.enabled) { setGate(config); return; }
         }
         if (!active.current) return;
         attempt.started = true;
+        remember();
         const result = await requestContextWorkspace("workspace-grant", {
           action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate, scope_id: scope, network_id: network, epoch, routes,
         }, proof);
@@ -81,12 +121,16 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
         permission = { approvals, expires_at: result.expires_at };
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
+        remember();
         setGate(undefined);
       }
       if (!active.current) return;
       setPending(permission);
       const results = await Promise.allSettled(permission.approvals.map(async ({ binding, status }) => {
-        const result = await submitAgentNetworkHookEffect({ effect: "Submit", binding });
+        const result = await withLocalProtectionDeadline(
+          signal => submitAgentNetworkHookEffect({ effect: "Submit", binding }, signal),
+          30000, "Guard couldn’t confirm delivery.",
+        );
         if (!result || typeof result !== "object" || !("dispatch" in result) ||
             result.review.decision !== "allow" || result.dispatch?.message_id !== status.message_id ||
             result.dispatch.state === "expired") throw new Error();
@@ -115,11 +159,12 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
       attempt.busy = false;
       // Keep the request id only when the server may have received it.
       if (!attempt.started && attempts.get(pairKey) === attempt) attempts.delete(pairKey);
+      remember();
       setBusy(false);
     }
   }
 
-  let label = "Allow for one hour";
+  let label = retry?.started && !pending ? "Retry invitations" : "Allow for one hour";
   if (pending && !expired) label = error ? "Retry delivery" : "Check delivery";
   if (busy) label = "Checking…";
   return <details className="rounded-xl border border-slate-200 px-3">
@@ -128,7 +173,7 @@ export function PeerPermission({ network, epoch, project, routes, pairKey }: {
       <p>{detail}</p>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={coordinate}
-          disabled={busy || !!gate || (!!pending && !expired) || !!currentAttempt(pairKey)}
+          disabled={busy || !!gate || (!!pending && !expired) || !!retry}
           onChange={e => setCoordinate(e.target.checked)} />
         Also let them ask for help and reviews on shared tasks.
       </label>
