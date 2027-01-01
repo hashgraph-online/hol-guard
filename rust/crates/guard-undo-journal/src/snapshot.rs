@@ -333,7 +333,7 @@ impl Snapshot {
                 std::fs::File::open(dir)?.sync_all()
             }) {
                 for tree in dropped.trees {
-                    if dropped.tree_files > REMOVED_AT_ONCE {
+                    if dropped.tree_entries > REMOVED_AT_ONCE {
                         set_aside(&tree, &session);
                     } else {
                         let _ = std::fs::remove_dir_all(&tree);

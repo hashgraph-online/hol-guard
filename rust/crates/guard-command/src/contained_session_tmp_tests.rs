@@ -7,6 +7,10 @@ use super::{
     MAX_IDLE, PREFIX,
 };
 
+/// Held by a test that calls [`remove_dropped`], which sweeps the one folder
+/// every test here shares.
+static CLEANUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn session(name: &str) -> String {
     format!("{name}-{}", std::process::id())
 }
@@ -99,6 +103,7 @@ fn an_idle_session_directory_is_pruned_and_an_active_one_kept() {
 
 #[test]
 fn an_idle_session_directory_is_moved_aside_and_removed_later() {
+    let _alone = CLEANUP.lock().unwrap_or_else(|held| held.into_inner());
     let idle = create("claude-code", &session("aside")).unwrap();
     fs::write(idle.join("left-behind.txt"), b"x").unwrap();
     let past = SystemTime::now() - MAX_IDLE - Duration::from_secs(60);
@@ -108,15 +113,22 @@ fn an_idle_session_directory_is_moved_aside_and_removed_later() {
     let parent = idle.parent().unwrap().to_path_buf();
     prune(&parent);
     assert!(!idle.exists());
-    // Another test's run may prune or clean up here as well.
+    // Moved aside with what it holds, and only then removed.
+    let aside: Vec<_> = fs::read_dir(&parent)
+        .unwrap()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(&format!("{DROPPED_PREFIX}{name}-"))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    assert_eq!(aside.len(), 1);
+    assert!(aside[0].join("left-behind.txt").exists());
     remove_dropped();
-    let left = fs::read_dir(&parent).unwrap().flatten().any(|entry| {
-        entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(&format!("{DROPPED_PREFIX}{name}"))
-    });
-    assert!(!left);
+    assert!(!aside[0].exists());
     assert!(active.exists());
     // A directory moved aside is never given to a session.
     assert!(checked(&parent.join(format!("{DROPPED_PREFIX}{name}"))).is_none());
@@ -127,10 +139,45 @@ fn an_idle_session_directory_is_moved_aside_and_removed_later() {
 fn a_directory_moved_aside_asks_for_a_cleanup() {
     let first = create("claude-code", &session("pending")).unwrap();
     let parent = first.parent().unwrap().to_path_buf();
-    let aside = parent.join(format!("{DROPPED_PREFIX}test-{}", std::process::id()));
-    fs::create_dir(&aside).unwrap();
-    prune(&parent);
-    assert!(take_pending());
+    let aside = parent.join(format!(
+        "{DROPPED_PREFIX}{PREFIX}{:032x}-1",
+        std::process::id()
+    ));
+    // Another test's cleanup may remove it before it is seen.
+    let asked = (0..50).any(|_| {
+        let _ = fs::create_dir(&aside);
+        prune(&parent);
+        take_pending()
+    });
+    assert!(asked);
     let _ = fs::remove_dir_all(aside);
+    fs::remove_dir_all(first).unwrap();
+}
+
+#[test]
+fn a_cleanup_leaves_directories_it_did_not_move_aside() {
+    let _alone = CLEANUP.lock().unwrap_or_else(|held| held.into_inner());
+    let first = create("claude-code", &session("unrelated")).unwrap();
+    let parent = first.parent().unwrap().to_path_buf();
+    let digest = format!("{:032x}", std::process::id());
+    let others = [
+        format!("{DROPPED_PREFIX}notes-{digest}"),
+        format!("{DROPPED_PREFIX}{PREFIX}{digest}"),
+        format!("{DROPPED_PREFIX}{PREFIX}{digest}-"),
+        format!("{DROPPED_PREFIX}{PREFIX}{digest}-1-old"),
+        format!("{DROPPED_PREFIX}{PREFIX}{}-1", &digest[1..]),
+    ]
+    .map(|name| parent.join(name));
+    for other in &others {
+        fs::create_dir(other).unwrap();
+    }
+    let moved = parent.join(format!("{DROPPED_PREFIX}{PREFIX}{digest}-2"));
+    fs::create_dir(&moved).unwrap();
+    remove_dropped();
+    assert!(!moved.exists());
+    for other in others {
+        assert!(other.exists(), "{}", other.display());
+        fs::remove_dir(other).unwrap();
+    }
     fs::remove_dir_all(first).unwrap();
 }

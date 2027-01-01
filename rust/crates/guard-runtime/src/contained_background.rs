@@ -6,7 +6,7 @@
 //! when there is something to remove.
 
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{absolute, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -31,6 +31,13 @@ pub(crate) fn start(command: &str, paths: &[&Path]) {
     if !named.is_some_and(|name| name.starts_with("hol-guard-runtime")) {
         return;
     }
+    // The process starts elsewhere, so a relative path would name another place.
+    let (Ok(temporary), Ok(paths)) = (
+        absolute(std::env::temp_dir()),
+        paths.iter().map(absolute).collect::<Result<Vec<_>, _>>(),
+    ) else {
+        return;
+    };
     let _ = Command::new("/usr/bin/nice")
         .args(["-n", "19"])
         .arg(runtime)
@@ -38,7 +45,7 @@ pub(crate) fn start(command: &str, paths: &[&Path]) {
         .args(paths)
         .env_clear()
         // Where sessions keep their directories depends on it.
-        .env("TMPDIR", std::env::temp_dir())
+        .env("TMPDIR", temporary)
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -47,12 +54,24 @@ pub(crate) fn start(command: &str, paths: &[&Path]) {
         .spawn();
 }
 
-/// Start a cleanup when a run moved something aside or found it there.
-pub(crate) fn clean_up(guard_home: &Path) {
-    let copies = dropped::take_pending();
-    let sessions = contained_session_tmp::take_pending();
-    if copies || sessions {
-        start(COMMAND, &[guard_home]);
+/// Starts a cleanup when it goes, if the run moved something aside or found it
+/// there. A run makes it before it moves anything, so a run that is refused
+/// for want of space still frees some for the next.
+pub(crate) struct AfterRun(PathBuf);
+
+impl AfterRun {
+    pub(crate) fn new(guard_home: &Path) -> Self {
+        Self(guard_home.to_path_buf())
+    }
+}
+
+impl Drop for AfterRun {
+    fn drop(&mut self) {
+        let copies = dropped::take_pending();
+        let sessions = contained_session_tmp::take_pending();
+        if copies || sessions {
+            start(COMMAND, &[&self.0]);
+        }
     }
 }
 
@@ -63,6 +82,10 @@ pub(crate) fn run(guard_home: &Path) -> i32 {
         std::process::exit(1);
     });
     contained_session_tmp::remove_dropped();
+    remove_copies(guard_home)
+}
+
+fn remove_copies(guard_home: &Path) -> i32 {
     let removed = Journal::open_existing(guard_home).and_then(|journal| journal.remove_dropped());
     i32::from(removed.is_err())
 }

@@ -82,6 +82,9 @@ fn a_settled_run_keeps_only_what_changed_and_can_restore_it() {
         .join(&call)
         .join("blobs");
     assert_eq!(files_under(&blobs), 2);
+    // The copies were made together, whether or not files can be cloned here.
+    let mut kept = fs::read_dir(&blobs).unwrap().flatten();
+    assert!(kept.all(|entry| entry.file_type().unwrap().is_dir()));
     restore(&journal, &Selection::Call(call), Budget::default()).unwrap();
     for (name, text) in [("f7.txt", "7\n"), ("f9.txt", "9\n"), ("f8.txt", "8\n")] {
         assert_eq!(fs::read_to_string(root.path().join(name)).unwrap(), text);
@@ -144,7 +147,8 @@ fn a_linked_cleanup_folder_is_never_entered() {
     let journal = Journal::open(home.path()).unwrap();
     symlink(outside.path(), journal.dropped_dir()).unwrap();
     journal.remove_dropped().unwrap();
-    assert!(journal.abandoned(true).is_empty());
+    journal.remove_dropped_now();
+    assert!(journal.dropped().is_empty());
     assert!(kept.exists());
 }
 
@@ -178,10 +182,41 @@ fn a_full_disk_removes_every_folder_set_aside() {
     let home = tempfile::tempdir().unwrap();
     let journal = Journal::open(home.path()).unwrap();
     let fresh = left_aside(&journal, &new_call_id().unwrap());
+    // Another run is going on, so nothing expires.
+    let _pin = journal.pin().unwrap();
     let retention = Retention {
         min_free: u64::MAX,
         ..Retention::default()
     };
     assert!(crate::retention::prepare(&journal, retention).is_err());
     assert!(!fresh.exists());
+}
+
+#[test]
+fn directories_and_links_of_a_tree_count_towards_what_it_holds() {
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::open(home.path()).unwrap();
+    let mut writer = journal.begin("s", root.path(), Origin::Run).unwrap();
+    let (tree, _) = writer.new_tree();
+    let mut unchanged = std::collections::HashSet::new();
+    for number in 0..FILES {
+        let path = format!("src/d{number}").into_bytes();
+        writer.keep(&path, Prior::Dir { mode: 0o755 });
+        unchanged.insert(path);
+    }
+    let file = b"src/only.txt".to_vec();
+    let blob = crate::trees::file_in_tree(&tree, b"only.txt");
+    writer.keep(
+        &file,
+        Prior::File {
+            mode: 0o644,
+            len: 1,
+            blob,
+        },
+    );
+    unchanged.insert(file);
+    let dropped = crate::settle_trees::trim(&mut writer, &unchanged);
+    assert_eq!(dropped.trees.len(), 1);
+    assert_eq!(dropped.tree_entries, FILES + 1);
 }

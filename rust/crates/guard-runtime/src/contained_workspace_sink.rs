@@ -451,6 +451,8 @@ fn run_in_box(
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
     );
+    // Declared before anything is moved aside, so it ends last.
+    let _cleanup = crate::contained_background::AfterRun::new(&authority.arguments.guard_home);
     let (session_reads, session_tmp) = clock::time(grants, || {
         crate::contained_prompt_grants::session_inputs(
             entry,

@@ -44,18 +44,7 @@ pub(super) struct Keeper {
     /// Where a restore writes, when the records are read through a path
     /// that ends with the session.
     restore_root: Option<std::path::PathBuf>,
-    guard_home: PathBuf,
     _pin: Pin,
-}
-
-/// The call is over: what it no longer needs is removed without it.
-impl Drop for Keeper {
-    fn drop(&mut self) {
-        // Inside the envelope no process outlives the session.
-        if self.restore_root.is_none() {
-            crate::contained_background::clean_up(&self.guard_home);
-        }
-    }
 }
 
 impl Keeper {
@@ -73,7 +62,6 @@ impl Keeper {
             session: session.trim().to_owned(),
             group,
             restore_root: None,
-            guard_home: guard_home.to_path_buf(),
             _pin: pin,
         })
     }

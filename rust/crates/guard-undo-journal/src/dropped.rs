@@ -133,18 +133,25 @@ impl Journal {
             .collect()
     }
 
-    /// The folders a run has to remove itself: all of them when the disk is
-    /// full, otherwise only those whose remover is long gone. The rest are left
-    /// pending.
-    pub(crate) fn abandoned(&self, disk_full: bool) -> Vec<PathBuf> {
+    /// The folders a run has to remove itself: those whose remover is long
+    /// gone. The rest are left pending.
+    pub(crate) fn abandoned(&self) -> Vec<PathBuf> {
         let (mine, later): (Vec<_>, Vec<_>) = self
             .dropped()
             .into_iter()
-            .partition(|(name, _)| disk_full || age(name) > LEFT_TO_REMOVER);
+            .partition(|(name, _)| age(name) > LEFT_TO_REMOVER);
         if !later.is_empty() {
             PENDING.store(true, Ordering::Release);
         }
         mine.into_iter().map(|(_, path)| path).collect()
+    }
+
+    /// Removes every folder set aside before it returns, for a run short of
+    /// space. Another process may be removing them too.
+    pub(crate) fn remove_dropped_now(&self) {
+        for (_, path) in self.dropped() {
+            remove(&path);
+        }
     }
 
     /// Removes every folder set aside, until none is left or none can be

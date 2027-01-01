@@ -105,7 +105,7 @@ impl Journal {
             };
             remove_leftover(path, wait);
         };
-        for path in self.abandoned(wait == Duration::MAX) {
+        for path in self.abandoned() {
             leave(path);
         }
         for entry in fs::read_dir(&self.sessions).map_err(unavailable("cannot read the journal"))? {

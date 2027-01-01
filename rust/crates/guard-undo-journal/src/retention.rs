@@ -167,6 +167,10 @@ pub fn free_bytes(journal: &Journal) -> Result<u64> {
 pub fn prepare(journal: &Journal, retention: Retention) -> Result<()> {
     expire(journal, retention)?;
     // Leftovers still being removed hold space, so they go before a refusal.
+    // No record names what was set aside, so a pin does not keep that.
+    if free_bytes(journal)? < retention.min_free {
+        journal.remove_dropped_now();
+    }
     if free_bytes(journal)? < retention.min_free {
         if let Some(sweep) = journal.try_sweep()? {
             journal.remove_staging(&sweep, Duration::MAX)?;

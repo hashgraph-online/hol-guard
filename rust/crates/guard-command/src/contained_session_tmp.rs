@@ -72,6 +72,14 @@ fn ensure_parent() -> Option<PathBuf> {
     closed_directory(&parent).then_some(parent)
 }
 
+/// What follows [`PREFIX`] in a session directory's name.
+fn is_session_digest(digest: &str) -> bool {
+    digest.len() == DIGEST_CHARS
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 /// Where `session` of `harness` keeps its directory.
 fn path_for(parent: &Path, harness: &str, session: &str) -> PathBuf {
     let digest = Sha256::digest(format!("{harness}\0{session}").as_bytes());
@@ -119,12 +127,7 @@ pub fn checked(path: &Path) -> Option<PathBuf> {
     }
     let name = path.file_name()?.to_str()?;
     let digest = name.strip_prefix(PREFIX)?;
-    if path.parent() != Some(parent.as_path())
-        || digest.len() != DIGEST_CHARS
-        || !digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if path.parent() != Some(parent.as_path()) || !is_session_digest(digest) {
         return None;
     }
     closed_directory(path).then(|| path.to_path_buf())
@@ -144,6 +147,16 @@ fn set_aside(path: &Path, name: &str) -> bool {
     moved
 }
 
+/// Whether `name` is one [`set_aside`] gives: a session directory's name, then
+/// when it was moved. Any other directory here is someone else's.
+fn is_set_aside(name: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    name.strip_prefix(DROPPED_PREFIX)
+        .and_then(|rest| rest.strip_prefix(PREFIX))
+        .and_then(|rest| rest.split_once('-'))
+        .is_some_and(|(digest, moved)| is_session_digest(digest) && digits(moved))
+}
+
 /// Whether directories moved aside may still be there since this was last
 /// asked. The caller then starts a process that calls [`remove_dropped`].
 pub fn take_pending() -> bool {
@@ -160,11 +173,7 @@ pub fn remove_dropped() {
         return;
     };
     for entry in entries.flatten() {
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(DROPPED_PREFIX)
-        {
+        if entry.file_name().to_str().is_some_and(is_set_aside) {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
@@ -185,7 +194,7 @@ fn prune(parent: &Path) {
         // A cache clone a failed seeding left behind; see
         // `contained_cache_seed`. Only this user can write this directory.
         let name = entry.file_name().to_string_lossy().into_owned();
-        let dropped = name.starts_with(DROPPED_PREFIX);
+        let dropped = is_set_aside(&name);
         let staging = dropped || name.starts_with(".seed-");
         if dropped {
             PENDING.store(true, Ordering::Release);
