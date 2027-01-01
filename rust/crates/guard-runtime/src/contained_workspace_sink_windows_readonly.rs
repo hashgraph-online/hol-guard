@@ -14,7 +14,7 @@ use guard_command::pretool::{contained_wrapper_plan, generic::contained_target, 
 use serde_json::{json, Map, Value};
 
 use super::call::{path_text, Authority, Failure, Outcome};
-use super::{failure_record, process, program, stop_after, NOT_BOXED};
+use super::{failure_record, native, process, program, stop_after, NOT_BOXED};
 use crate::windows_box::Shown;
 use crate::windows_readonly::{self, NODE_PROFILE, PROFILE};
 use guard_command::contained_stage_clock::{self as clock, Stage};
@@ -49,8 +49,12 @@ pub(super) fn route(receipt: &Map<String, Value>) -> Option<Route> {
     })
 }
 
+/// How long copying the project may take on top of the program's own limit.
+const COPY_SECONDS: u64 = 60;
+
 /// The program `command` starts when it is that program and nothing else: no
-/// folder change, setting, time limit, redirect, filter or second command.
+/// folder change, setting, time limit, launcher, redirect, filter or second
+/// command.
 pub(super) fn direct(command: &str, workspace: &str, home: &str) -> Option<Vec<String>> {
     let wrapped = contained_wrapper_plan(command, workspace, None, Some(home), None);
     if wrapped.plan.is_some()
@@ -69,10 +73,12 @@ pub(super) fn direct(command: &str, workspace: &str, home: &str) -> Option<Vec<S
     if contained_target(command, context).is_some() {
         return None;
     }
-    match program::plain_program(command)? {
-        (argv, None, Kind::Eval) => Some(argv),
-        _ => None,
-    }
+    let (argv, None, Kind::Eval) = program::plain_program(command)? else {
+        return None;
+    };
+    // The reader takes `nohup`, `timeout 0` and their like off the front.
+    let words = native("command_words", json!({ "command_text": command })).ok()?;
+    (words == json!(argv)).then_some(argv)
 }
 
 /// Run the read-only call `route` names for `payload`.
@@ -108,7 +114,9 @@ pub(super) fn run(
     .ok_or_else(elsewhere)?;
     seen.kind = failure_record::kind(receipt);
     failure_record::started(arguments, seen);
-    stop_after(signals.run_seconds)?;
+    // The runner times the program itself, once the project is copied, and
+    // reports what it printed. This only ends a run that never got there.
+    stop_after(signals.run_seconds.saturating_add(COPY_SECONDS))?;
     let started = Cell::new(false);
     let ended = windows_readonly::launch_to(
         &launch,

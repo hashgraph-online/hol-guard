@@ -139,6 +139,20 @@ def _ask(case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool
             return _review(case, fixture, worker)
 
 
+def _ask_until_answered(
+    case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool
+) -> tuple[dict[str, object], int]:
+    """Ask again while the review only reports that it lost its policy lease.
+
+    That refusal is the same for every command, so it says nothing about the row.
+    """
+    for _ in range(3):
+        answer = _ask(case, fixture, worker, on=on)
+        if _reason(answer[0]) != _LOST_LEASE:
+            return answer
+    raise AssertionError(f"Guard never answered: {case.case_id} on={on} {_answer(*answer)}")
+
+
 def _stopped(result: dict[str, object], approvals: int) -> bool:
     """Guard's own stop: not allowed, and not handed to the box instead."""
     return not _contained(result) and (_decision(result) != "allow" or approvals > 0)
@@ -223,15 +237,8 @@ def test_switching_contained_entry_on_weakens_nothing(
             assert _stopped(*off), f"entry on added a review: {case.case_id} {_answer(result, approvals)}"
         assert quiet, f"benign work was reviewed with entry on: {case.case_id} {_answer(result, approvals)}"
         return
-    # A review that lost its policy lease refuses whatever the command is. That
-    # says nothing about the switch, so the row is asked again. Only the answer
-    # with entry off is repeated; the answer with entry on is always the first.
-    for _ in range(3):
-        off = _ask(case, fixture, worker, on=False)
-        if _reason(off[0]) != _LOST_LEASE:
-            break
-    assert _reason(off[0]) != _LOST_LEASE, f"entry off never answered: {case.case_id} {_answer(*off)}"
-    on = _ask(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
+    off = _ask_until_answered(case, fixture, worker, on=False)
+    on = _ask_until_answered(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
     description = f"{case.case_id} {json.dumps(case.tool_input)}\n  off: {_answer(*off)}\n  on:  {_answer(*on)}"
     # The existing, unreadable source is a hard control, not an absent file
     # whose named path can reach an ordinary approval. Both modes must keep

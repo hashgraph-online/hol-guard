@@ -277,6 +277,7 @@ pub(crate) fn runs(
 }
 
 /// Native authority's answer to `operation`, as Guard's other sink reads it.
+/// The shared `program` reader asks through this.
 fn native(operation: &str, mut input: Value) -> Outcome<Value> {
     input["search_path"] = Value::String(crate::windows_box::search_path());
     let budget = crate::request_context_op::Budget::sink_milliseconds(NATIVE_BUDGET_MILLISECONDS);

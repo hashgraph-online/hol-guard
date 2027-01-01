@@ -103,6 +103,10 @@ fn a_script_that_is_the_whole_command_comes_here() {
     for command in [
         "cd sub && python3 report.py",
         "timeout 5 python3 report.py",
+        "timeout 0 python3 report.py",
+        "nohup python3 report.py",
+        "nice python3 report.py",
+        "command python3 report.py",
         "MODE=fast python3 report.py",
         "python3 report.py > out.txt",
         "python3 report.py 2>&1",
