@@ -200,6 +200,10 @@ fn run_bridge(python_argv: &[String], frozen: bool) -> i32 {
     // Only the installed bridge carries its environment into a successor.
     let successor = (!frozen).then_some(python_argv);
     let Reply::Answered(stdout, code) = reply_to(&client, &raw, successor, &inputs);
+    if frozen && !crate::cursor_hook_bridge_response::frozen_answer(&stdout, code, client.deadline)
+    {
+        return unavailable(event);
+    }
     write_stdout(&stdout);
     code
 }

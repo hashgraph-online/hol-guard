@@ -44,7 +44,11 @@ PAUSE_DELIVERY: Final[dict[str, Any]] = _CONTRACT["review_pause_delivery"]
 OFFLINE_AVAILABILITY: Final[dict[str, Any]] = offline_availability()
 WORKSPACE_STEPS: Final[dict[str, Any]] = OFFLINE_AVAILABILITY["workspace_steps"]
 CURSOR_LAUNCH: Final[dict[str, Any]] = _CONTRACT["cursor_launch"]
-CURSOR_REPLIES: Final[dict[str, object]] = _CONTRACT["cursor_replies"]
+CURSOR_PROTOCOL: Final = {
+    "transport": CURSOR_LAUNCH,
+    "replies": _CONTRACT["cursor_replies"],
+    "completion": _CONTRACT["cursor_completion"],
+}
 CURSOR_FROZEN: Final[dict[str, tuple[str, int]]] = {
     name: (output, code) for name, (output, code) in _CONTRACT["cursor_frozen"].items()
 }
