@@ -122,6 +122,13 @@ def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, 
 
     url = "https://fixture.invalid/mcp"
     calls = []
+    compatibility_calls = []
+
+    def compatibility(*args):
+        compatibility_calls.append(args)
+        raise AssertionError("Compatibility discovery was retried")
+
+    monkeypatch.setattr(http, "_discover", compatibility)
     monkeypatch.setattr(transport, "select", lambda **_kwargs: object())
     monkeypatch.setattr(http, "DiscoveryTransport", lambda *args: object())
 
@@ -148,12 +155,14 @@ def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, 
         assert result.cases[0].message == message
         assert not result.cases[0].passed
     assert calls == [expired, unavailable]
+    assert not compatibility_calls
 
 
 def test_pinned_helper_distinguishes_actual_clock_expiry_from_other_failures(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     import pytest
+
     from codex_plugin_scanner import native_mcp_discovery_transport as transport
     from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeIdentity
 

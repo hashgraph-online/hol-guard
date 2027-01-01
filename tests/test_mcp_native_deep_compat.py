@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages
 from codex_plugin_scanner.native_mcp_discovery_compat import PassiveHistory, deep_json
 
@@ -136,3 +137,55 @@ def test_historical_unicode_whitespace_before_deep_raw_json_is_preserved():
     expected = prior.advance(capture)
     restored = history.transition(capture, PROTOCOL, uri)
     assert restored is not None and restored[1] == expected
+
+
+@pytest.mark.parametrize("framed", [False, True])
+def test_partial_progress_capture_does_not_exhaust_replay_budget(framed):
+    uri, initial = fixture()
+    prior = _McpDiscoveryPages(PROTOCOL, skill_uri=uri)
+    issued = prior.advance(initial)
+    history = PassiveHistory()
+    history.remember(initial, issued)
+    body = b'{"jsonrpc":"2.0","method":"notifications/progress","params":{"fixture":"' + b"x" * 65536 + b'"}}'
+    progress = b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body if framed else body + b"\n"
+    for size in range(len(progress) - 41, len(progress)):
+        capture = initial + progress[:size]
+        # For the raw newline-framed last observation the JSON value is
+        # already complete. It is a meaningful observation, not compacted.
+        history.remember(capture, prior.advance(capture))
+    capture = deep_observation(initial + progress)
+    expected = prior.advance(capture)
+    restored = history.transition(capture, PROTOCOL, uri)
+    assert restored is not None and restored[1] == expected
+    assert restored[0].requests == prior.requests
+    assert restored[0].early_replies == prior.early_replies
+    assert history.available
+    assert len(history.observations) <= 2
+
+
+def test_compacted_partial_capture_still_binds_its_exact_prefix():
+    uri, initial = fixture()
+    prior = _McpDiscoveryPages(PROTOCOL, skill_uri=uri)
+    history = PassiveHistory()
+    history.remember(initial, prior.advance(initial))
+    partial = initial + b'{"jsonrpc":"2.0","method":"notifications/progress","params":{"fixture":"a'
+    history.remember(partial, prior.advance(partial))
+    assert len(history.observations) == 1
+    changed = partial[:-1] + b'b"}}\n'
+    with pytest.raises(ValueError, match="changed"):
+        history.transition(deep_observation(changed), PROTOCOL, uri)
+
+
+def test_complete_no_write_observation_keeps_early_replies():
+    uri, initial = fixture()
+    prior = _McpDiscoveryPages(PROTOCOL, skill_uri=uri)
+    history = PassiveHistory()
+    early = b'{"jsonrpc":"2.0","id":2,"result":{}}\n'
+    assert prior.advance(early) == (b"", False)
+    history.remember(early, (b"", False))
+    assert len(history.observations) == 1
+    capture = early + initial
+    history.remember(capture, prior.advance(capture))
+    restored = history.transition(deep_observation(capture), PROTOCOL, uri)
+    assert restored is not None
+    assert restored[0].early_replies == prior.early_replies == {2}

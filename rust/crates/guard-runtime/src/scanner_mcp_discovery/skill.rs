@@ -46,8 +46,10 @@ fn address(raw: &str) -> Option<Address<'_>> {
     };
     if netloc.contains(['[', ']']) {
         let (_, after) = netloc.rsplit_once('@').map_or(("", netloc), |v| v);
-        let (_, host) = after.split_once('[')?;
-        let (host, _) = host.split_once(']')?;
+        let (host, suffix) = after.strip_prefix('[')?.split_once(']')?;
+        if !suffix.is_empty() && !suffix.starts_with(':') {
+            return None;
+        }
         if let Some(stripped) = host.strip_prefix('v') {
             let (ver, suffix) = stripped.split_once('.')?;
             if ver.is_empty() || suffix.is_empty() || !ver.bytes().all(|b| b.is_ascii_hexdigit()) {

@@ -160,13 +160,27 @@ class PassiveHistory:
         self.replay_bytes = 0
         self.available = True
         self.depth = DepthCursor()
+        self.binding = CaptureBinding()
 
     def remember(self, capture: bytes, response: tuple[bytes, bool]) -> None:
         write, done = response
+        if not self.available or len(capture) > MAX_CAPTURE:
+            self.available = False
+            self.observations.clear()
+            return
+        self.binding.observe(capture)
+        self.depth.inspect(capture)
+        # A partial frame cannot change the historical page state: the parser
+        # raises before returning any messages. Only omit an observation that
+        # issued nothing and ended inside a syntactically incomplete frame.
+        # The final full parse and bound prefix still have to agree.
+        incomplete = not self.depth.deep and (
+            self.depth.mode in {"header", "framed"} or (self.depth.mode == "raw" and self.depth.depth > 0)
+        )
+        if not write and not done and incomplete and not (self.observations and self.observations[-1].done):
+            return
         if (
-            not self.available
-            or len(self.observations) >= MAX_HISTORY
-            or len(capture) > MAX_CAPTURE
+            len(self.observations) >= MAX_HISTORY
             or self.write_bytes + len(write) > MAX_WRITES
             or self.replay_bytes + len(capture) > MAX_REPLAY_BYTES
         ):
@@ -180,6 +194,7 @@ class PassiveHistory:
     def restore(self, capture: bytes, protocol: str, skill_uri: str | None):
         if not self.available or len(capture) > MAX_CAPTURE or not self.depth.inspect(capture):
             return None
+        self.binding.observe(capture)
         try:
             _parse_mcp_messages(capture, session=protocol in SESSION_VERSIONS)
         except (ValueError, RecursionError):
