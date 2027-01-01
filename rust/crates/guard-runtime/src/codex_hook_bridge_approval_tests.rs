@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::super::tests::{codex_home, TOKEN};
 use super::*;
 use crate::claude_hook_bridge_fixture::Exchange;
+use crate::codex_approval_page::open_pending_with_source;
 use crate::pyjson::parse_mapping_lone_surrogates;
 
 /// Daemon answers with what `pending_pretool_approval` returned for each in
@@ -214,6 +215,48 @@ fn a_browser_allow_recorded_by_the_daemon_is_approved() {
     let body: Value = serde_json::from_slice(&requests[3].body).unwrap();
     assert_eq!(body["hook_input"], Value::String(HOOK_INPUT.to_owned()));
     assert_eq!(requests[3].header("Content-Type"), Some("application/json"));
+}
+
+/// The page of a request that had to wait its turn opens only after a read
+/// that found no answer, so an answer that settles it too opens nothing.
+#[test]
+fn an_answered_request_opens_no_waiting_page() {
+    let (home, daemon) = codex_home(
+        "codex-approval-turn",
+        vec![
+            Exchange::Plain(404, "{}".to_owned()),
+            Exchange::Plain(200, r#"{"status":"pending"}"#.to_owned()),
+            Exchange::Plain(200, RESOLVED_ALLOW.to_owned()),
+        ],
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut chances = 0;
+    let action = poll_resolution(&home.state_path, &pending().request_id, deadline, || {
+        chances += 1
+    });
+    assert!(action.is_some());
+    assert_eq!(chances, 2);
+    assert_eq!(daemon.join().unwrap().len(), 3);
+}
+
+/// A read can use up the wait. No page opens then: nobody waits for its answer.
+#[test]
+fn a_wait_that_ran_out_opens_no_waiting_page() {
+    let (home, _daemon) = codex_home(
+        "codex-approval-late",
+        vec![Exchange::Held(
+            Duration::from_secs(2),
+            200,
+            r#"{"status":"pending"}"#.to_owned(),
+        )],
+    );
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut chances = 0;
+    let action = poll_resolution(&home.state_path, &pending().request_id, deadline, || {
+        chances += 1
+    });
+    assert!(action.is_none());
+    assert_eq!(chances, 0);
 }
 
 #[test]

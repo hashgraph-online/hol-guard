@@ -314,6 +314,7 @@ mod cloud_review_event;
 mod cloud_sync_privacy;
 mod codex_app_server_socket;
 mod codex_app_server_target_op;
+mod codex_approval_page;
 mod codex_config_rpc;
 mod codex_config_switch;
 #[path = "adapters/detection/codex_detect.rs"]
