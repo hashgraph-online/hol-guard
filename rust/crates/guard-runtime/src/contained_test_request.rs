@@ -213,15 +213,15 @@ fn answer(payload: Option<Map<String, Value>>) -> Value {
     }
 }
 
+/// A call, and the argv of Guard's other sink when its snapshot names one.
+#[cfg(windows)]
+pub(crate) type Claimed = (Map<String, Value>, Option<Vec<String>>);
+
 /// The call in the snapshot at `path`, read once and removed, for the sink
 /// that started in `launch_directory`, and Guard's other sink when the
 /// snapshot names it.
 #[cfg(windows)]
-pub(crate) fn claim(
-    path: &Path,
-    sha256: &str,
-    launch_directory: &Path,
-) -> Option<(Map<String, Value>, Option<Vec<String>>)> {
+pub(crate) fn claim(path: &Path, sha256: &str, launch_directory: &Path) -> Option<Claimed> {
     if !valid_request_path(path, sha256) || !launch_directory.is_dir() {
         return None;
     }
