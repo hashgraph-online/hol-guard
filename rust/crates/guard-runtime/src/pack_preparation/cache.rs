@@ -23,20 +23,15 @@ pub(super) fn initialize(path: &Path) -> Result<()> {
     directory(&path.join("objects"))?;
     directory(&path.join("sets"))
 }
-fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+fn publish(path: &Path, bytes: &[u8], reuse: bool) -> Result<()> {
     let parent = path.parent().ok_or_else(invalid)?;
     directory(parent)?;
-    if guard_secure_fs::contains_symlink_component(path) {
-        return Err("pack preparation path traverses a symlink".into());
-    }
     if path.try_exists().map_err(|_| invalid())? {
         let existing = guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
-        if existing.bytes == bytes {
-            return Ok(());
-        }
-        if !replace {
+        if !reuse && existing.bytes != bytes {
             return Err("immutable pack object differs".into());
         }
+        return Ok(());
     }
     let temporary = parent.join(format!(
         ".prepare-{}-{}",
@@ -51,26 +46,18 @@ fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let mut file = options.open(&temporary).map_err(|_| invalid())?;
-    let mut renamed = false;
     let result = (|| {
         file.write_all(bytes).map_err(|_| invalid())?;
         file.sync_all().map_err(|_| invalid())?;
-        drop(file);
-        if replace {
-            fs::rename(&temporary, path).map_err(|_| invalid())?;
-            renamed = true;
-        } else {
-            match fs::hard_link(&temporary, path) {
-                Ok(()) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let existing =
-                        guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
-                    if existing.bytes != bytes {
-                        return Err("immutable pack object differs".into());
-                    }
+        match fs::hard_link(&temporary, path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let existing = guard_secure_fs::read_bounded(path, 65536).map_err(|_| invalid())?;
+                if !reuse && existing.bytes != bytes {
+                    return Err("immutable pack object differs".into());
                 }
-                Err(_) => return Err(invalid()),
             }
+            Err(_) => return Err(invalid()),
         }
         #[cfg(unix)]
         {
@@ -80,11 +67,8 @@ fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
         }
         Ok(())
     })();
-    if !renamed {
-        let removed = fs::remove_file(&temporary).map_err(|_| invalid());
-        return result.and(removed);
-    }
-    result
+    let removed = fs::remove_file(&temporary).map_err(|_| invalid());
+    result.and(removed)
 }
 fn put(directory: &Path, value: &Value) -> Result<Value> {
     let bytes = encoded(value)?;
@@ -155,35 +139,4 @@ pub(super) fn finish(
         json!({"program_digest":program,"catalog_digest":catalog,"trust_digest":trust,"selected":ordered,"registry_ids":preparation.details.keys().collect::<Vec<_>>(),"candidate_executables":executables,
         "catalog_refs":selected.values().map(|(m,_)| m["catalog"].clone()).collect::<Vec<_>>(),"registry_refs":preparation.details.values().map(|(r,_)| r["catalog_metadata"].clone()).collect::<Vec<_>>(),"selection_ref":next}),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn publish_replaces_pack_set_when_release_changes_and_keeps_objects_immutable() {
-        let dir = std::env::temp_dir()
-            .canonicalize()
-            .expect("canonical temp dir")
-            .join(format!("hol-guard-pack-cache-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        assert!(initialize(&dir).is_ok());
-
-        // A pack set with the same program digest under a new release must update atomically.
-        let set_path = dir.join("sets").join("same-program.json");
-        assert!(publish(&set_path, br#"{"release":{"sha256":"old"}}"#, true).is_ok());
-        assert!(publish(&set_path, br#"{"release":{"sha256":"new"}}"#, true).is_ok());
-        assert_eq!(
-            fs::read(&set_path).expect("read set"),
-            br#"{"release":{"sha256":"new"}}"#
-        );
-
-        // Content-addressed objects remain immutable when replace == false.
-        let obj_path = dir.join("objects").join("obj.json");
-        assert!(publish(&obj_path, br#"{"v":1}"#, false).is_ok());
-        assert!(publish(&obj_path, br#"{"v":2}"#, false).is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

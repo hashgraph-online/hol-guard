@@ -346,6 +346,61 @@ pub(crate) fn release_default_ids(
         .map(|entries| entries.into_keys().collect())
         .map_err(|_| "default pack selection invalid".to_owned())
 }
+/// Whether an immutable `sets/{program}.json` written under an earlier release
+/// is cryptographically admissible under `release`: every selected pack must
+/// appear in `release`'s policy root with the exact same manifest digest.
+pub(crate) fn release_admits_pack_set(directory: &Path, release: &Value, set: &Value) -> bool {
+    let check = (|| -> Result<bool> {
+        let count = set["selected_count"]
+            .as_u64()
+            .filter(|n| *n <= MAX_SELECTED as u64)
+            .ok_or_else(invalid)?;
+        let mut selected = Vec::with_capacity(count as usize);
+        let mut next = set["selection"].clone();
+        while !next.is_null() {
+            let page = proofs::object(directory, &next)?;
+            if page["schema"] != "guard.command-pack-selection-page.v1" {
+                return Err(invalid());
+            }
+            let ids = page["ids"].as_array().ok_or_else(invalid)?;
+            for id in ids {
+                selected.push(id.as_str().ok_or_else(invalid)?.to_owned());
+                if selected.len() > MAX_SELECTED {
+                    return Err(invalid());
+                }
+            }
+            next = page["next"].clone();
+        }
+        if selected.len() as u64 != count {
+            return Err(invalid());
+        }
+        if selected.is_empty() {
+            return Ok(true);
+        }
+        let set_root = proofs::object(directory, &set["release"])?;
+        let installed_root = &release["policy"]["root"];
+        let set_count = set_root["extensions"].as_u64().ok_or_else(invalid)?;
+        let installed_count = installed_root["extensions"].as_u64().ok_or_else(invalid)?;
+        let set_entries = metadata::entries(directory, &set_root["index"], set_count)?;
+        let installed_entries =
+            metadata::entries(directory, &installed_root["index"], installed_count)?;
+        let ref_key = |entry: &Value| {
+            let sha = entry.get("sha256").and_then(Value::as_str)?;
+            let len = entry.get("length").and_then(Value::as_u64)?;
+            let exp = entry.get("expanded_length").and_then(Value::as_u64)?;
+            Some((sha, len, exp))
+        };
+        Ok(selected.iter().all(|id| {
+            set_entries
+                .get(id)
+                .and_then(ref_key)
+                .is_some_and(|expected| {
+                    installed_entries.get(id).and_then(ref_key) == Some(expected)
+                })
+        }))
+    })();
+    check.unwrap_or(false)
+}
 pub(crate) fn evaluate(input: &Value) -> std::result::Result<Value, String> {
     respond(input, prepare(input))
 }

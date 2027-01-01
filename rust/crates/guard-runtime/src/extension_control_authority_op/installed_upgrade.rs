@@ -310,7 +310,10 @@ impl Ctx<'_> {
             .map_err(|_| refused("candidate pack set malformed"))?;
         let checks = [
             (
-                set["release"]["sha256"] != hash(canonical(&release["policy"]["root"])?.as_bytes()),
+                set["release"]["sha256"] != hash(canonical(&release["policy"]["root"])?.as_bytes())
+                    && !crate::pack_preparation::release_admits_pack_set(
+                        &directory, &release, &set,
+                    ),
                 "candidate pack set is not the installed release",
             ),
             (

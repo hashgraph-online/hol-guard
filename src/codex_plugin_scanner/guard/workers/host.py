@@ -102,6 +102,8 @@ class WorkerHost:
         self._policy_prepare_thread: threading.Thread | None = None
         self._attention: Any = None
         self._installed_authority_admitted = False
+        self._installed_authority_failures = 0
+        self._installed_authority_retry_at = 0.0
 
     def _record(self, code: str) -> None:
         _LOGGER.warning("Guard worker host error: %s", code)
@@ -272,7 +274,7 @@ class WorkerHost:
         if self._installed_authority_admitted:
             return
         now = time.monotonic()
-        if on_phase is None and now < getattr(self, "_installed_authority_retry_at", 0.0):
+        if on_phase is None and now < self._installed_authority_retry_at:
             return
         from ..extension_control_host import migrate_installed_authority
 
@@ -282,10 +284,13 @@ class WorkerHost:
             self._installed_authority_failures = 0
             self._installed_authority_retry_at = 0.0
         else:
-            failures = getattr(self, "_installed_authority_failures", 0) + 1
-            self._installed_authority_failures = failures
-            delay = min(_INSTALLED_AUTHORITY_RETRY_SECONDS * (3 ** min(failures - 1, 8)), 300.0)
-            self._installed_authority_retry_at = time.monotonic() + delay
+            self._installed_authority_failures += 1
+            if self._installed_authority_failures >= 2:
+                delay = min(
+                    _INSTALLED_AUTHORITY_RETRY_SECONDS * (3 ** min(self._installed_authority_failures - 2, 8)),
+                    300.0,
+                )
+                self._installed_authority_retry_at = time.monotonic() + delay
 
     def _start_private_state_resident(self) -> None:
         """Opens the Windows resident stream beside admission.
