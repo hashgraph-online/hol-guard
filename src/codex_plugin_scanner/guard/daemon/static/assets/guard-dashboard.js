@@ -49998,6 +49998,18 @@ function useGuardReturns(reach) {
   }, [reach]);
   return returns;
 }
+function pollWhileVisible(load, ms) {
+  const loadIfVisible = () => {
+    if (!document.hidden) load();
+  };
+  load();
+  const timer = window.setInterval(loadIfVisible, ms);
+  document.addEventListener("visibilitychange", loadIfVisible);
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", loadIfVisible);
+  };
+}
 const STATUS_COPY = {
   pending: "Approve this in the YID app with your face scan.",
   approved: "Approved in the YID app. Verifying the receipt…",
@@ -50399,7 +50411,6 @@ function App() {
   }, [runtime2.kind]);
   reactExports.useEffect(() => {
     let cancelled = false;
-    let pollId;
     let refreshInFlight = false;
     let clearedQueue = false;
     const needsFullQueue = (view === "inbox" || view === "swarm") && requestId === null;
@@ -50408,9 +50419,6 @@ function App() {
     const needsRuntimeReceipts = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const loadApprovalQueue = () => {
       if (refreshInFlight || cancelled || resolutionInFlight.current) {
-        return;
-      }
-      if (needsFullQueue && view === "swarm" && document.hidden) {
         return;
       }
       refreshInFlight = true;
@@ -50484,13 +50492,10 @@ function App() {
         refreshInFlight = false;
       });
     };
-    loadApprovalQueue();
-    pollId = window.setInterval(loadApprovalQueue, needsFullQueue ? 4e3 : 12e3);
+    const stopPolling = pollWhileVisible(loadApprovalQueue, needsFullQueue ? 4e3 : 12e3);
     return () => {
       cancelled = true;
-      if (pollId !== void 0) {
-        window.clearInterval(pollId);
-      }
+      stopPolling();
     };
   }, [view, requestId]);
   reactExports.useEffect(() => {

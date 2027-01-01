@@ -45,6 +45,7 @@ import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
 import { useGuardReturns } from "./use-guard-returns";
 import { keepLoading } from "./use-panel-load";
+import { pollWhileVisible } from "./poll-while-visible";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
@@ -472,7 +473,6 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false;
-    let pollId: number | undefined;
     let refreshInFlight = false;
     let clearedQueue = false;
     const needsFullQueue = (view === "inbox" || view === "swarm") && requestId === null;
@@ -487,9 +487,6 @@ export function App() {
       view === "feed-health";
     const loadApprovalQueue = () => {
       if (refreshInFlight || cancelled || resolutionInFlight.current) {
-        return;
-      }
-      if (needsFullQueue && view === "swarm" && document.hidden) {
         return;
       }
       refreshInFlight = true;
@@ -572,13 +569,10 @@ export function App() {
         refreshInFlight = false;
       });
     };
-    loadApprovalQueue();
-    pollId = window.setInterval(loadApprovalQueue, needsFullQueue ? 4000 : 12000);
+    const stopPolling = pollWhileVisible(loadApprovalQueue, needsFullQueue ? 4000 : 12000);
     return () => {
       cancelled = true;
-      if (pollId !== undefined) {
-        window.clearInterval(pollId);
-      }
+      stopPolling();
     };
   }, [view, requestId]);
 
