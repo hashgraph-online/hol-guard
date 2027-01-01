@@ -7,7 +7,7 @@
     "conflicts": [],
     "delegated_protection": null,
     "dependencies": [],
-    "description": "Reviews QuotaHarvest discard runs that delete a harvest branch and reset tracked changes. Read-only status, plan, and next commands pass.",
+    "description": "Reviews QuotaHarvest discard runs that delete a harvest branch and reset tracked changes. Read-only status, plan, and next commands are not matched by this rule.",
     "ecosystem_ids": [],
     "executables": [
       "quotaharvest",
