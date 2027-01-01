@@ -97,24 +97,43 @@ fn audit_target(envelope: &AgentNetworkCiphertextEnvelopeV1) -> Result<String, &
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
+fn lock_state() -> Result<std::sync::MutexGuard<'static, ()>, &'static str> {
+    NETWORK_STATE_LOCK
+        .lock()
+        .map_err(|_| "network_state_unavailable")
+}
+
 pub(in crate::agent_network_local) fn cancel_unsent(
     home: &Path,
     digest: &str,
 ) -> Result<(), &'static str> {
-    let _lock = NETWORK_STATE_LOCK
-        .lock()
-        .map_err(|_| "network_state_unavailable")?;
+    stop_delivery(home, digest, false)
+}
+
+pub(in crate::agent_network_local) fn stop_delivery(
+    home: &Path,
+    digest: &str,
+    stop_retries: bool,
+) -> Result<(), &'static str> {
+    let _lock = lock_state()?;
     let mut state = load(home);
     let entry = state
         .context_dispatches
         .iter_mut()
-        .find(|item| item.binding.effect_digest == digest && item.phase == Phase::Approved)
+        .find(|item| item.binding.effect_digest == digest)
         .ok_or("network_context_cancel_conflict")?;
-    // Keep the spent binding so replay cannot recreate the approval. The journal
-    // rejects a stale writer if another process started transport first.
+    match entry.phase {
+        Phase::Approved => {}
+        Phase::Submitting | Phase::Retrying if stop_retries => {}
+        // The worker may have finished between the dashboard read and Stop.
+        _ if stop_retries => return Ok(()),
+        _ => return Err("network_context_cancel_conflict"),
+    }
+    // In-flight submissions may finish, but the spent binding cannot start another.
     entry.phase = Phase::Stale;
     let target = audit_target(&entry.envelope)?;
-    super::super::delivery::audit_event(&mut state, "context_send", &target, "cancelled");
+    let outcome = if stop_retries { "stopped" } else { "cancelled" };
+    super::super::delivery::audit_event(&mut state, "context_send", &target, outcome);
     save(home, &state)
 }
 
@@ -173,9 +192,7 @@ fn approve_context_envelope_enabled(
     {
         return Err("network_context_envelope_invalid");
     }
-    let _lock = NETWORK_STATE_LOCK
-        .lock()
-        .map_err(|_| "network_state_unavailable")?;
+    let _lock = lock_state()?;
     let mut state = load(home);
     let group =
         restore_group(&state, &envelope.network_id).map_err(|_| "network_group_unavailable")?;
@@ -295,9 +312,7 @@ fn dispatch_context_enabled(
     ) -> Result<Option<super::membership_outbox::DeliveryReceipt>, &'static str>,
     submit: impl FnOnce(&PairedGrant, &ContextDispatch) -> Result<Option<String>, &'static str>,
 ) -> Result<Value, &'static str> {
-    let lock = NETWORK_STATE_LOCK
-        .lock()
-        .map_err(|_| "network_state_unavailable")?;
+    let lock = lock_state()?;
     let state = load(home);
     let entry = state
         .context_dispatches
@@ -331,9 +346,7 @@ fn dispatch_context_enabled(
     }
 
     let generation = policy_generation()?;
-    let lock = NETWORK_STATE_LOCK
-        .lock()
-        .map_err(|_| "network_state_unavailable")?;
+    let lock = lock_state()?;
     let mut state = load(home);
     let index = state
         .context_dispatches
@@ -423,9 +436,7 @@ fn save_phase(
     binding: &AgentNetworkApprovalBindingV1,
     observation: PhaseObservation,
 ) -> Result<Value, &'static str> {
-    let _lock = NETWORK_STATE_LOCK
-        .lock()
-        .map_err(|_| "network_state_unavailable")?;
+    let _lock = lock_state()?;
     let mut latest = load(home);
     let index = latest
         .context_dispatches

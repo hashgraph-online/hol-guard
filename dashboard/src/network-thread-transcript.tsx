@@ -47,6 +47,10 @@ export function useTranscript(network: string, busy: boolean) {
 }
 
 export type Thread = {
+  previous_inboxes?: { epoch: number; routes: { key_id: string; uaid: string; local_label: string }[] };
+  inbox_names?: string[];
+  inbox_until?: string;
+  relayed?: boolean;
   thread_id: string;
   folders?: string[];
   follow_up_scopes?: string[];
@@ -59,7 +63,7 @@ export type Thread = {
   ended?: boolean;
   requested?: boolean;
 };
-export const name = (app: string) => localName(app, harnessDisplayName(app));
+export const name = (app: string) => app.startsWith("inbox:") ? app.slice(6) : localName(app, harnessDisplayName(app));
 export const replyNote = (app: string, text: string) => `Cluster reply from ${app}\n${text}`;
 export const fitsSharedNote = (app: string, text: string) =>
   new TextEncoder().encode(`Shared by ${app}\n${text}`).length <= 4096;
@@ -89,7 +93,7 @@ export function Transcript({
       <div key={thread.thread_id + reply.app} className="space-y-2">
         <p className="text-sm font-semibold">{last && "Answer from "}{name(reply.app)}</p>
         <p className="whitespace-pre-wrap leading-relaxed">{reply.text}</p>
-        {folder && (
+        {folder && !reply.app.startsWith("inbox:") && (
           <SaveReply network={network} thread={thread.thread_id} folder={folder} followUp={followUp} last={last} {...reply} />
         )}
         {last && shareAnswer && (
@@ -109,7 +113,10 @@ export function Transcript({
       </p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-          {!thread.requested && (
+          {thread.inbox_names?.[thread.replies.length] && thread.inbox_until ?
+            <p>{thread.relayed ? "Sent to " : "Sending to "}<bdi>{thread.inbox_names[thread.replies.length]}</bdi>.
+              {" "}Keep Guard running. Waiting until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>
+            : !thread.requested && (
             <p>Queued on this device until {name(thread.next)} checks in. Keep Guard open.</p>
           )}
           <ActionButton variant="outline" disabled={busy} onClick={() => void stop()}>

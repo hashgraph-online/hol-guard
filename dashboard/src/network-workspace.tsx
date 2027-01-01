@@ -423,9 +423,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
           {canAdd && <ActionButton type="button" onClick={() => openAgentPicker(route)} variant={roster.some(a => a.state === "local") ? "outline" : "primary"}>Add an agent</ActionButton>}
           {savedNetwork.can_invite && <InviteShortcut key={savedNetwork.network_id} review={reviewRequest} />}
         </div>
-        {status?.enrollment_auth === "cloud_dpop_v1" && !savedNetwork.mls_epoch_update_required && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
-          <Suspense fallback={null}><OverviewConversation shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
-            inboxes={inboxes} shareRequest={!status.recovery_required && (savedNetwork.context_recipients?.length || (needsPeer && savedNetwork.messaging_setup))
+        {status?.enrollment_auth === "cloud_dpop_v1" && isDeviceRef(savedNetwork.device_enrollment_ref) && savedNetwork.device_enrollment_ref &&
+          <Suspense fallback={null}><OverviewConversation paused={savedNetwork.mls_epoch_update_required} shareAnswer={text => openContext(undefined, undefined, text)} team={section?.route === route && section.owner === enrollmentScope ? section.team : undefined} network={savedNetwork.network_id}
+            inboxes={inboxes} epoch={selectedNetwork?.mls_epoch} shareRequest={!status.recovery_required && (savedNetwork.context_recipients?.length || (needsPeer && savedNetwork.messaging_setup))
               ? (request, ask) => showContext({ request, ask, connect: !!needsPeer }) : undefined}
             canStart={savedNetwork.can_start_codex === true} canStartOmp={savedNetwork.can_start_omp === true} settings={localPicker && canAdd && !status?.recovery_required ? openCigarSettings : undefined}
             rosterReady={rosterState==="ready"} nativeSetup={savedNetwork.local_app_setup === true} device={savedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}

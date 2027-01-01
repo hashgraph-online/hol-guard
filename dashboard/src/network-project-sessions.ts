@@ -64,6 +64,7 @@ export function projectReviewText(name: string, team: boolean, sending: boolean,
 }
 
 export function teamFolderLabel(count: number) {
+  if (count === 1) return "Choose a project for Codex";
   if (count === 2) return "Choose one folder for both apps";
   if (count === 4) return "Choose one folder for all four";
   return "Choose one folder for all three";

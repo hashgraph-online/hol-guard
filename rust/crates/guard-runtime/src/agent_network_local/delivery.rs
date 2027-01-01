@@ -76,17 +76,7 @@ pub(super) fn stamp_envelope(
     let mut random = [0u8; 28];
     getrandom::fill(&mut random)
         .map_err(|_| (500, json!({"error":"network_random_unavailable"})))?;
-    random[6] = (random[6] & 0x0f) | 0x40;
-    random[8] = (random[8] & 0x3f) | 0x80;
-    let hex = hex::encode(&random[..16]);
-    envelope.message_id = format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    );
+    envelope.message_id = message_uuid(&mut random);
     envelope.idempotency_key.clone_from(&envelope.message_id);
     envelope.nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&random[16..]);
     let now = chrono::Utc::now();
@@ -188,6 +178,21 @@ pub(crate) fn list(home: &Path) -> (u16, Value) {
         return answer;
     }
     (200, json!({"items":load(home).pending,"plaintext":false}))
+}
+
+#[cfg(feature = "agent_network_mls")]
+pub(super) fn message_uuid(random: &mut [u8]) -> String {
+    random[6] = (random[6] & 0x0f) | 0x40;
+    random[8] = (random[8] & 0x3f) | 0x80;
+    let hex = hex::encode(&random[..16]);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 pub(crate) fn hook_effect(home: &Path, body: &Value) -> (u16, Value) {

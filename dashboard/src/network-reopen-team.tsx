@@ -10,7 +10,8 @@ import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
 
-export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus }: {
+export function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }: {
+  linked?: boolean;
   network: string;
   device: string;
   apps: string[];
@@ -24,12 +25,13 @@ export function TeamFolder({ network, device, apps, settings, choose, refresh, r
   // A roster poll can see the new scopes before the grant response arrives.
   const [saving, setSaving] = useState(false);
   if (enough && !saving) return null;
-  const team = [...new Set(apps)];
-  if (team.length < 2 || team.length > 4) return null;
+  const local = (app: string) => Number(app !== "grok-bot" && app !== "muse-cloud");
+  const team = [...new Set(apps)].filter(app => !linked || app === "codex").sort((a, b) => local(a) - local(b));
+  if (team.length < (linked ? 1 : 2) || team.length > 4) return null;
   const names = new Intl.ListFormat("en").format(team.map(name));
   return (
     <Suspense fallback={<p>Opening project setup…</p>}>
-      <p className="text-sm text-slate-600">Choose a project for {names}.</p>
+      <p className="text-sm text-slate-600">{linked ? "To include Codex, choose its project. Your cloud agents don’t need a folder here." : "Choose a project for " + names + "."}</p>
       <ProjectSetup key={JSON.stringify([network, device, team])} app={team[0]} name={names} settings={settings}
         team={{ network, device, apps: team, onSaving: setSaving }} refreshing={refreshing}
         ready={(_, scopes) => {
@@ -60,7 +62,7 @@ export function ReopenTeam({ thread, network, device, apps, previous, ready, con
   useLayoutEffect(() => () => active.current?.abort(), []);
   const folder = thread.folders?.[0];
   const team = thread.participants;
-  if (!folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
+  if (thread.inbox_names || !folder || thread.folders?.length !== team.length || !thread.folders.every((path) => path === folder)) return null;
   const opened = previous?.filter((p): p is ContextWorkspaceScope => !!p && p.workspace === folder && (team.length === 1 || !p.sources.length));
   const available = opened?.length === team.length;
   // Larger conversations can reuse open projects, but a single setup
