@@ -163,19 +163,49 @@ fn scheduling() -> Value {
     let health = [false, true].map(|pending| [false, true].map(|ack| !pending && !ack));
     let background =
         [false, true].map(|attempted| [false, true].map(|published| !attempted && published));
-    let shutdown = [false, true].map(|attempted| {
-        [false, true].map(|generation| match (attempted, generation) {
-            (false, _) => Some(super::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE),
-            (true, true) => Some(super::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE),
-            (true, false) => None,
-        })
-    });
     json!({
         "retirement": retirement(),
         "health_clear": health,
         "background": background,
-        "shutdown": shutdown,
         "poll": super::observation::poll_actions(),
+    })
+}
+
+/// Resolve the fields in order against a single snapshot of the publication,
+/// reader capabilities and outstanding health cursors. Sources are names of
+/// host values. Null values are carried inside records but an omitted record
+/// must not advertise a protocol to a legacy reader.
+fn batch_layout() -> Value {
+    let candidate_wait = super::HOOK_DIRECT_EVIDENCE_CANDIDATE_SHUTDOWN_WAIT_FEATURE;
+    let wait = super::HOOK_DIRECT_EVIDENCE_SHUTDOWN_WAIT_FEATURE;
+    json!({
+        "operation": "hook_direct_evidence_commit",
+        "capabilities": {"observe":OBSERVE, "health_transition":TRANSITION, "poll":POLL, "wait_supported":wait, "candidate_wait":candidate_wait},
+        "flags": [
+            ["observed", ["observe"]],
+            ["transition", ["handoff", "observed", "health_transition"]],
+            ["poll_cursor", ["polling", "observed", "poll"]],
+            ["send_ack", ["handoff", "ack"]],
+            ["send_check", ["check", "!send_ack", "pending"]],
+            ["repair_checked", ["send_check", "repair"]],
+            ["wait", ["select", "clear", "!attempted", "wait_supported"]],
+            ["wait_candidate", ["select", "clear", "attempted", "generation", "candidate_wait"]]
+        ],
+        "fields": [
+            [[], "budget_ms", "budget"],
+            [[], "shutdown", "shutdown"],
+            [["observed"], "observation", {"cursor":"cursor"}],
+            [["poll_cursor"], "observation.poll", {"interval_seconds":"interval", "previous_wait_seconds":"previous_wait"}],
+            [["transition"], "observation.health", {"pending":"pending", "native_check":"native"}],
+            [["attempted"], "consumer_candidates", {"attempted":"candidate", "previous":"publication", "resident_generation":"generation"}],
+            [["!attempted","published"], "consumer", {"resident_generation":"published_generation", "publication":"publication"}],
+            [["send_ack"], "store_fatal_ack", "ack"],
+            [["send_check"], "store_fatal_check", "pending"],
+            [["repair_checked"], "recover_store", "yes"],
+            [["select"], "recover_store", "yes"],
+            [["wait"], "wait_for_quiescence", "yes"],
+            [["wait_candidate"], "wait_for_quiescence", "yes"]
+        ]
     })
 }
 
@@ -219,8 +249,7 @@ pub(crate) fn delivery_plan() -> Value {
                 writer, legacy
             ]
         },
-        "observation": [OBSERVE],
-        "transition": [OBSERVE, TRANSITION],
+        "batch_layout": batch_layout(),
         "writer_repair": super::observation::writer_repair_plan(),
         // Older peers return identities instead of a transition. The writer
         // may have replaced either cursor during recovery. A stale reply
@@ -236,7 +265,6 @@ pub(crate) fn delivery_plan() -> Value {
                 ["ack_current", "ack_confirmed"]
             ]
         },
-        "poll_cursor": [OBSERVE, POLL],
         "scheduled": [super::HOOK_DIRECT_EVIDENCE_SCHEDULED_OBSERVATION_FEATURE, SCHEDULED, SELECT],
         "scheduling": scheduling(),
         "interval_seconds": super::consumer::POLL.as_secs_f64(),

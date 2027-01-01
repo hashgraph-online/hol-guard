@@ -542,9 +542,41 @@
       }
     }
   },
-  "observation": [
-    "hook-direct-evidence-observation-v1"
-  ],
+  "batch_layout": {
+    "capabilities": {
+      "candidate_wait": "hook-direct-evidence-candidate-shutdown-wait-v1",
+      "health_transition": "hook-direct-evidence-health-transition-v1",
+      "observe": "hook-direct-evidence-observation-v1",
+      "poll": "hook-direct-evidence-poll-v1",
+      "wait_supported": "hook-direct-evidence-shutdown-wait-v1"
+    },
+    "fields": [
+      [[],"budget_ms","budget"],
+      [[],"shutdown","shutdown"],
+      [["observed"],"observation",{"cursor":"cursor"}],
+      [["poll_cursor"],"observation.poll",{"interval_seconds":"interval","previous_wait_seconds":"previous_wait"}],
+      [["transition"],"observation.health",{"native_check":"native","pending":"pending"}],
+      [["attempted"],"consumer_candidates",{"attempted":"candidate","previous":"publication","resident_generation":"generation"}],
+      [["!attempted","published"],"consumer",{"publication":"publication","resident_generation":"published_generation"}],
+      [["send_ack"],"store_fatal_ack","ack"],
+      [["send_check"],"store_fatal_check","pending"],
+      [["repair_checked"],"recover_store","yes"],
+      [["select"],"recover_store","yes"],
+      [["wait"],"wait_for_quiescence","yes"],
+      [["wait_candidate"],"wait_for_quiescence","yes"]
+    ],
+    "flags": [
+      ["observed",["observe"]],
+      ["transition",["handoff","observed","health_transition"]],
+      ["poll_cursor",["polling","observed","poll"]],
+      ["send_ack",["handoff","ack"]],
+      ["send_check",["check","!send_ack","pending"]],
+      ["repair_checked",["send_check","repair"]],
+      ["wait",["select","clear","!attempted","wait_supported"]],
+      ["wait_candidate",["select","clear","attempted","generation","candidate_wait"]]
+    ],
+    "operation": "hook_direct_evidence_commit"
+  },
   "poll": {
     "consumer": [
       {
@@ -611,10 +643,6 @@
       }
     ]
   },
-  "poll_cursor": [
-    "hook-direct-evidence-observation-v1",
-    "hook-direct-evidence-poll-v1"
-  ],
   "schema": "hol-guard.hook-evidence-delivery.v1",
   "shutdown": {
     "consumer": [
@@ -689,10 +717,6 @@
       }
     ]
   },
-  "transition": [
-    "hook-direct-evidence-observation-v1",
-    "hook-direct-evidence-health-transition-v1"
-  ],
   "scheduled": [
     "hook-direct-evidence-scheduled-observation-v1",
     "hook-direct-evidence-scheduled-recovery-v1",
@@ -720,10 +744,6 @@
     },
     "health_clear": [[true, false], [false, false]],
     "background": [[false, true], [false, false]],
-    "shutdown": [
-      ["hook-direct-evidence-shutdown-wait-v1", "hook-direct-evidence-shutdown-wait-v1"],
-      [null, "hook-direct-evidence-candidate-shutdown-wait-v1"]
-    ],
     "poll": [
       [["backoff", "reset"], ["supplied", "supplied"]],
       [["immediate", "immediate"], ["immediate", "immediate"]]
