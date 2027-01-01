@@ -195,10 +195,12 @@ impl Server {
 
 fn valid_dimensions(dimensions: &BTreeMap<String, Dimension>) -> bool {
     // Shared native public-score registry, not a newly invented weighting.
-    use crate::scanner_score_dimensions::DIMENSION_WEIGHTS;
-    dimensions.len() == DIMENSION_WEIGHTS.len()
-        && DIMENSION_WEIGHTS.iter().all(|(key, weight)| {
-            dimensions.get(*key).is_some_and(|row| {
+    let Ok(weights) = crate::scanner_score_dimensions::dimension_weights() else {
+        return false;
+    };
+    dimensions.len() == weights.len()
+        && weights.iter().all(|(key, weight)| {
+            dimensions.get(key).is_some_and(|row| {
                 row.score <= 100 && row.weight == *weight && within(&row.evidence, 64)
             })
         })

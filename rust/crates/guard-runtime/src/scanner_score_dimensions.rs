@@ -1,6 +1,8 @@
 //! Deterministic public score breakdown, not scanner eligibility or enforcement.
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::OnceLock;
 
 #[path = "scanner_score_decision.rs"]
 mod decision;
@@ -9,16 +11,81 @@ pub(crate) const COMMAND: &str = "scanner-score-dimensions";
 pub(crate) const FEATURE: &str = "native-scanner-score-dimensions-v1";
 pub(crate) const DECISION_FEATURE: &str = "native-scanner-score-decision-v1";
 const SCHEMA: &str = "guard.scanner-score-dimensions.v1";
+const CONTRACT_SHA256: &str = "08437a8b8258679005f234e82ad67e3abddca0a74bdfebb0efdb5c5f19c19122";
+const CONTRACT_JSON: &str = include_str!(
+    "../../../../src/codex_plugin_scanner/guard/contracts/data/scanner/public-score-contract.v1.json"
+);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Versions {
+    scan: String,
+    release: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Evidence {
+    static_findings: String,
+    coverage: String,
+    source_revision: String,
+    package_digest: String,
+    lockfiles: String,
+    no_provenance: String,
+    behavior: String,
+    no_behavior: String,
+    no_maintenance: String,
+    release_stable: String,
+    release_comparison: String,
+    transparency: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScoreContract {
+    schema: String,
+    versions: Versions,
+    dimensions: [(String, u8); 6],
+    evidence: Evidence,
+    reason_order: [String; 13],
+    reason_caps: [String; 2],
+    reason_tail: [String; 2],
+}
+
+fn score_contract() -> Result<&'static ScoreContract, &'static str> {
+    static CONTRACT: OnceLock<Result<ScoreContract, &'static str>> = OnceLock::new();
+    CONTRACT
+        .get_or_init(|| {
+            let raw = CONTRACT_JSON.replace("\r\n", "\n");
+            if format!("{:x}", Sha256::digest(raw.as_bytes())) != CONTRACT_SHA256 {
+                return Err("public score contract digest mismatch");
+            }
+            let parsed: ScoreContract =
+                serde_json::from_str(&raw).map_err(|_| "invalid public score contract")?;
+            if parsed.schema != "guard.public-score-contract.v1"
+                || parsed
+                    .dimensions
+                    .iter()
+                    .map(|(_, weight)| u16::from(*weight))
+                    .sum::<u16>()
+                    != 100
+            {
+                return Err("invalid public score contract");
+            }
+            Ok(parsed)
+        })
+        .as_ref()
+        .map_err(|error| *error)
+}
+
+pub(crate) fn dimension_weights() -> Result<&'static [(String, u8); 6], &'static str> {
+    Ok(&score_contract()?.dimensions)
+}
+
+#[cfg(test)]
 const SCORE_VERSION: &str = "security-score.v4";
+#[cfg(test)]
 const RELEASE_VERSION: &str = "security-score.v5";
-pub(crate) const DIMENSION_WEIGHTS: [(&str, u8); 6] = [
-    ("securityBehavior", 30),
-    ("packageProtocolConformance", 20),
-    ("sourceDependencyProvenance", 15),
-    ("runtimeBehavior", 15),
-    ("maintenanceReliability", 10),
-    ("transparency", 10),
-];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,12 +133,14 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
     }
     let facts: Facts =
         serde_json::from_slice(bytes).map_err(|_| "invalid scanner score request")?;
+    let contract = score_contract()?;
+    let labels = &contract.evidence;
     if facts.schema != SCHEMA
         || facts.score_version
             != if facts.release.is_some() {
-                RELEASE_VERSION
+                contract.versions.release.as_str()
             } else {
-                SCORE_VERSION
+                contract.versions.scan.as_str()
             }
         || facts.effective_score > 100
         || facts.coverage > 100
@@ -79,7 +148,7 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
         return Err("invalid scanner score request".into());
     }
     let maintenance = match &facts.release {
-        None => (0, "no-maintenance-evidence"),
+        None => (0, labels.no_maintenance.as_str()),
         Some(pair) => {
             if !facts.revision
                 || !facts.digest
@@ -100,90 +169,66 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
                 && !facts.high
                 && facts.policy_pass
             {
-                (25, "release-static-nonregression")
+                (25, labels.release_stable.as_str())
             } else {
-                (0, "release-static-comparison")
+                (0, labels.release_comparison.as_str())
             }
         }
     };
     let provenance: Vec<&str> = [
-        (facts.revision, "source-revision-asserted"),
-        (facts.digest, "package-digest-asserted"),
-        (facts.lockfile, "lockfiles"),
+        (facts.revision, labels.source_revision.as_str()),
+        (facts.digest, labels.package_digest.as_str()),
+        (facts.lockfile, labels.lockfiles.as_str()),
     ]
     .into_iter()
     .filter_map(|(present, label)| present.then_some(label))
     .collect();
     let provenance_evidence = if provenance.is_empty() {
-        "no-provenance-evidence".into()
+        labels.no_provenance.clone()
     } else {
         provenance.join("+")
     };
-    let dimensions: [(&str, u8, u8, &str); 6] = [
+    let scores: [(u8, &str); 6] = [
+        (facts.effective_score, labels.static_findings.as_str()),
+        (facts.coverage, labels.coverage.as_str()),
+        (provenance.len() as u8 * 25, &provenance_evidence),
         (
-            DIMENSION_WEIGHTS[0].0,
-            facts.effective_score,
-            DIMENSION_WEIGHTS[0].1,
-            "static-findings",
-        ),
-        (
-            DIMENSION_WEIGHTS[1].0,
-            facts.coverage,
-            DIMENSION_WEIGHTS[1].1,
-            "coverage",
-        ),
-        (
-            DIMENSION_WEIGHTS[2].0,
-            provenance.len() as u8 * 25,
-            DIMENSION_WEIGHTS[2].1,
-            &provenance_evidence,
-        ),
-        (
-            DIMENSION_WEIGHTS[3].0,
             if facts.runtime_verified { 100 } else { 0 },
-            DIMENSION_WEIGHTS[3].1,
             if facts.runtime_verified {
-                "behavior-receipt"
+                labels.behavior.as_str()
             } else {
-                "no-behavior-receipt"
+                labels.no_behavior.as_str()
             },
         ),
+        maintenance,
         (
-            DIMENSION_WEIGHTS[4].0,
-            maintenance.0,
-            DIMENSION_WEIGHTS[4].1,
-            maintenance.1,
-        ),
-        (
-            DIMENSION_WEIGHTS[5].0,
             if facts.revision || facts.digest {
                 100
             } else {
                 50
             },
-            DIMENSION_WEIGHTS[5].1,
-            "redacted-evidence",
+            labels.transparency.as_str(),
         ),
     ];
+    let dimensions = contract.dimensions.iter().zip(scores);
     let total = dimensions
-        .iter()
-        .map(|(_, score, weight, _)| u16::from(*score) * u16::from(*weight))
+        .clone()
+        .map(|((_, weight), (score, _))| u16::from(score) * u16::from(*weight))
         .sum();
     let (weighted, reason) = if facts.critical || !facts.policy_pass {
-        (0, Some("score_capped_blocked"))
+        (0, Some(contract.reason_caps[0].as_str()))
     } else if facts.high {
         (
             round_weighted(total).min(69),
-            Some("score_capped_high_risk"),
+            Some(contract.reason_caps[1].as_str()),
         )
     } else {
         (round_weighted(total), None)
     };
     let breakdown: serde_json::Map<String, Value> = dimensions
-        .into_iter()
-        .map(|(name, score, weight, evidence)| {
+        .map(|((name, weight), (score, evidence))| {
             (
-                name.into(),
+                name.clone(),
                 json!({ "score": score, "weight": weight, "evidence": evidence }),
             )
         })
@@ -219,6 +264,7 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
                 release: facts.release.is_some(),
             },
             reason,
+            contract,
         );
     }
     Ok(response)
@@ -242,6 +288,24 @@ mod tests {
             "coverage": 100, "revision": true, "digest": true, "lockfile": false,
             "runtime_verified": true, "critical": false, "high": false, "policy_pass": true,
         })
+    }
+
+    #[test]
+    fn complete_registry_is_shared_with_release_evidence() {
+        let weights = dimension_weights().unwrap();
+        assert_eq!(
+            weights
+                .each_ref()
+                .map(|(name, weight)| (name.as_str(), *weight)),
+            [
+                ("securityBehavior", 30),
+                ("packageProtocolConformance", 20),
+                ("sourceDependencyProvenance", 15),
+                ("runtimeBehavior", 15),
+                ("maintenanceReliability", 10),
+                ("transparency", 10)
+            ]
+        );
     }
 
     #[test]
