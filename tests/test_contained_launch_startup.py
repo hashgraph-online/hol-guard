@@ -130,6 +130,7 @@ def test_the_fast_path_reads_a_launch_as_the_full_parser_does(monkeypatch: pytes
         return 0
 
     monkeypatch.setattr(desktop_daemon_workers, "_resolve_runtime_status", lambda: None)
+    monkeypatch.setattr(desktop_daemon_workers, "_runtime_status", None)
     monkeypatch.setattr(store, "GuardStore", lambda *_args, **_options: object())
     monkeypatch.setattr(commands_dispatch_contained, "_run_guard_execute_contained_test_command", handler)
     assert contained_launch.run_contained_launch_cli(launch) == 0
@@ -149,6 +150,7 @@ def test_a_store_that_cannot_open_ends_the_launch(
         raise AssertionError("the sandbox ran without a store")
 
     monkeypatch.setattr(desktop_daemon_workers, "_resolve_runtime_status", lambda: None)
+    monkeypatch.setattr(desktop_daemon_workers, "_runtime_status", None)
     monkeypatch.setattr(store, "GuardStore", refuse)
     monkeypatch.setattr(commands_dispatch_contained, "_run_guard_execute_contained_test_command", never)
     assert contained_launch.run_contained_launch_cli(_launch(tmp_path)) == 2

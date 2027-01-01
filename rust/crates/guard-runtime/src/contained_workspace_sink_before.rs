@@ -24,7 +24,10 @@ pub(super) fn side_by_side<P, N: Send>(
         let noting = named.spawn_scoped(scope, &note);
         let prepared = ended(catch_unwind(AssertUnwindSafe(prepare)));
         // A thread that could not be started is done here instead.
-        let noted = noting.map_or_else(|_| note(), |thread| ended(thread.join()));
+        let noted = noting.map_or_else(
+            |_| ended(catch_unwind(AssertUnwindSafe(&note))),
+            |thread| ended(thread.join()),
+        );
         (prepared, noted)
     });
     match (prepared, noted) {
