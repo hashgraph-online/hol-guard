@@ -77,7 +77,7 @@ On any other error or unexpected result, stop and tell me privately only that th
     </label>
     <p className="mt-2">{repeat ? "Choose the timing in your agent’s app. Confirm or stop the schedule there. Runs may cost credits." : "Your agent can answer one question you marked for automatic reply."}</p>
     <label className="mt-2 block"><input type="checkbox" checked={briefs} onChange={e => setBriefs(e.target.checked)} /> Allow this inbox to keep and reuse selected project notes</label>
-    {briefs && <p>Use the latest Guard alpha on this agent. It can recall up to eight notes for seven days. Other bots on the same cloud computer may have access.</p>}
+    {briefs && <p>Use the latest Guard alpha on this agent. It can recall up to eight notes for up to seven days. A membership or key change ends access sooner. Guard removes expired notes on the next inbox check. Other bots on this cloud computer may have access.</p>}
     <CopyValue key={routine} id={"inbox-checks-" + id} label={repeat ? "Schedule instructions" : "Check instructions"} value={routine} />
   </details>;
 }

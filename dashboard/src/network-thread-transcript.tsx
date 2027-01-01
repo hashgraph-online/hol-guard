@@ -52,6 +52,7 @@ export type Thread = {
   inbox_names?: string[];
   inbox_until?: string;
   project_brief?: "save" | "recall";
+  brief_unavailable?: boolean;
   relayed?: boolean;
   thread_id: string;
   folders?: string[];
@@ -109,7 +110,9 @@ export function Transcript({
       {complete && replies.at(-1)}
       <p role="status" className="text-sm">
         {!thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied")}
-        {thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied."}
+        {thread.next && thread.ended && (thread.brief_unavailable
+          ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it."
+          : "Conversation ended before " + name(thread.next) + " replied.")}
         {thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next)}
         {thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."}
       </p>

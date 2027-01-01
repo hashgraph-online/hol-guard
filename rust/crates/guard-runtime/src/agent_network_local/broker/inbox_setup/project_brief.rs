@@ -7,9 +7,17 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Saved {
+    epoch: u64,
     slot: String,
     until: i64,
     text: String,
+}
+
+pub(super) fn prune(saved: &mut Vec<Saved>, epoch: u64) -> bool {
+    let before = saved.len();
+    let now = chrono::Utc::now().timestamp();
+    saved.retain(|b| b.epoch == epoch && b.until > now);
+    before != saved.len()
 }
 
 pub(super) struct Request {
@@ -45,12 +53,13 @@ impl Request {
         saved: &mut Vec<Saved>,
         epoch: u64,
         grant: &str,
+        expiry: &str,
     ) -> Result<String, (u16, Value)> {
         let slot = hex::encode(Sha256::digest(json!([grant, epoch, self.key]).to_string()));
         let now = chrono::Utc::now().timestamp();
-        saved.retain(|b| b.until > now);
         let prior = saved.iter().find(|b| b.slot == slot);
         let unavailable = || (409, json!({"error":"project_brief_unavailable"}));
+        let saving = self.save.is_some();
         let text = match (prior, self.save) {
             (Some(b), None) => b.text.clone(),
             (Some(b), Some(text)) if text == b.text => text,
@@ -58,14 +67,22 @@ impl Request {
             _ => return Err(unavailable()),
         };
         let result = compile(home, &slot, &text).ok_or_else(unavailable)?;
-        if prior.is_none() {
-            // Retries must not extend access or push other briefs out.
+        // A new Save starts a fresh week. Derive its time from the signed
+        // one-hour round deadline so replaying the same question cannot renew it.
+        let sent = chrono::DateTime::parse_from_rfc3339(expiry)
+            .map_err(|_| unavailable())?
+            .timestamp()
+            - 3600;
+        let until = sent.min(now) + 7 * 86400;
+        if saving && prior.is_none_or(|b| b.until < until) {
+            saved.retain(|b| b.slot != slot);
             if saved.len() >= 8 {
                 saved.remove(0);
             }
             saved.push(Saved {
+                epoch,
                 slot,
-                until: now + 7 * 86400,
+                until,
                 text,
             });
         }

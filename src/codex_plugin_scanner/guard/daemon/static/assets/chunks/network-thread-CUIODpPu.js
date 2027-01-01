@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DmTA8vU4.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-Blsi7u2s.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DXCKrdbb.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/network-workspace-DpAVW_t0.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-DevWGADP.js","assets/chunks/network-cloud-connector-G8_g2DTT.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, o as ask, j as jsxRuntimeExports, A as ActionButton, i as harnessDisplayName, a6 as reactDomExports, S as SettingsSaveProofModal, G as fetchSettings, gY as ensureGuardOverlayRoot, _ as __vitePreload, C as ContextAssistanceApiError, l as listContextWorkspaces, gZ as contextAgentAvailability, v as listContextAgentSessions } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-Blsi7u2s.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as setupClusterTeam, a as readProjectStatus, p as projectSessions } from "./network-workspace-DpAVW_t0.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-G8_g2DTT.js";
 import "./connect-guard-cloud-button-BIh0DvOL.js";
 import "./app-catalog-QSejsdJy.js";
@@ -243,7 +243,7 @@ function Transcript({
     complete && replies.at(-1),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm", children: [
       !thread.next && (thread.participants.length === 1 ? name(thread.participants[0]) + " replied" : "Everyone replied"),
-      thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied.",
+      thread.next && thread.ended && (thread.brief_unavailable ? name(thread.next) + " couldn’t open the project note. Share it again or ask without it." : "Conversation ended before " + name(thread.next) + " replied."),
       thread.next && !thread.ended && !thread.requested && "Waiting for " + name(thread.next),
       thread.next && !thread.ended && thread.requested && name(thread.next) + " received the task."
     ] }),
@@ -396,7 +396,7 @@ function SaveReply({
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DmTA8vU4.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DXCKrdbb.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -612,7 +612,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DmTA8vU4.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DXCKrdbb.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -906,7 +906,9 @@ function useProjectBrief(note, audience) {
   const [choice, setChoice] = reactExports.useState("");
   reactExports.useLayoutEffect(() => setChoice(""), [audience, note]);
   const action = note ? choice || void 0 : void 0;
-  const detail = action === "save" ? "Each linked agent can reuse this note for seven days with this team and project." : action === "recall" ? "Linked agents look up this exact note in their own memory. Guard won’t resend it to them. Replies may quote it." : "";
+  let detail = "";
+  if (action === "save") detail = "Each linked agent keeps up to eight notes for up to seven days. If Cluster membership or encryption keys change, share the note again.";
+  if (action === "recall") detail = "Linked agents look up their saved copy. Guard won’t resend the note to them. Local agents receive the note. Replies may quote it.";
   const picker = note && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-1", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "block", children: [
       "How should linked agents use this note?",
@@ -918,7 +920,7 @@ function useProjectBrief(note, audience) {
           onChange: (e) => setChoice(e.target.value),
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "", children: "Share for this request" }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "save", children: "Keep for seven days" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "save", children: "Keep for up to seven days" }),
             /* @__PURE__ */ jsxRuntimeExports.jsx("option", { value: "recall", children: "Use their saved copy" })
           ]
         }
@@ -1213,7 +1215,7 @@ function OverviewConversation({
   const canChat = nativeSetup && apps.some((app) => app === "grok-bot" || app === "muse-cloud");
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
-  if (delivery.active) noteLocation = "This note stays in the local project.";
+  if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24", children: [
@@ -1478,7 +1480,7 @@ function OverviewConversation({
         mode: "verify-save",
         gate: gate.config,
         title: sendLabel,
-        preview: delivery.plan ? [message, attachment?.text].filter(Boolean).join("\n\n") : void 0,
+        preview: delivery.plan ? [message, memory.action === "recall" ? void 0 : attachment?.text].filter(Boolean).join("\n\n") : void 0,
         detail: delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation. " + memory.detail : ""),
         confirmLabel: missing.length ? "Queue" : "Send",
         pending: busy,

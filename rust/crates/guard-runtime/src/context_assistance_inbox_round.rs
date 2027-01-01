@@ -50,6 +50,7 @@ pub(super) struct Round {
     until: chrono::DateTime<chrono::Utc>,
     pending: Option<Delivery>,
     stopping: bool,
+    brief_unavailable: bool,
     next_check: Instant,
 }
 
@@ -144,6 +145,7 @@ impl Round {
             until: chrono::Utc::now() + chrono::TimeDelta::hours(1),
             pending: None,
             stopping: false,
+            brief_unavailable: false,
             next_check: Instant::now(),
         })
     }
@@ -185,6 +187,7 @@ impl Round {
     pub(super) fn describe(&self, view: &mut Value, saving: bool) {
         if let Some(action) = self.plan.project_brief {
             view["project_brief"] = json!(action);
+            view["brief_unavailable"] = json!(self.brief_unavailable);
         }
         if saving {
             view["inbox_selection"] = json!({
@@ -397,10 +400,17 @@ impl Engine {
                 route,
                 &pending.message,
             )? {
-                let t = self
-                    .threads
-                    .get_mut(network)
-                    .ok_or(RuntimeError::ScopeDenied)?;
+                if round.plan.project_brief.is_some() && reply == round_inbox::BRIEF_UNAVAILABLE {
+                    t.inbox
+                        .as_mut()
+                        .ok_or(RuntimeError::ScopeDenied)?
+                        .brief_unavailable = true;
+                    // Keep the cursor on the inbox. No local turn can start.
+                    return match t.save_and_wake(&self.home, network, false, &mut self.agents) {
+                        Err(RuntimeError::ContextStale) => Ok(()),
+                        _ => Err(RuntimeError::ScopeDenied),
+                    };
+                }
                 t.replies.push(reply);
                 match t.save_and_wake(&self.home, network, false, &mut self.agents) {
                     Ok(()) => t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?.pending = None,

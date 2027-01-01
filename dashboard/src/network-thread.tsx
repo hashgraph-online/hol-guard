@@ -285,7 +285,7 @@ export default function OverviewConversation({
   const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
-  if (delivery.active) noteLocation = "This note stays in the local project.";
+  if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
   return (
@@ -486,7 +486,7 @@ export default function OverviewConversation({
       )}
       {gate && (
         <SettingsSaveProofModal open mode="verify-save" gate={gate.config} title={sendLabel}
-          preview={delivery.plan ? [message, attachment?.text].filter(Boolean).join("\n\n") : undefined}
+          preview={delivery.plan ? [message, memory.action === "recall" ? undefined : attachment?.text].filter(Boolean).join("\n\n") : undefined}
           detail={delivery.names.join(" → ") + (delivery.plan ? ". Each receives the request and earlier replies for this conversation. " + memory.detail : "")}
           confirmLabel={missing.length ? "Queue" : "Send"}
           pending={busy}

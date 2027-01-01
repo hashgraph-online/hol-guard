@@ -3,6 +3,8 @@ use super::*;
 use guard_context_assistance::RuntimeError;
 
 const MAX_REPLY: usize = 8192;
+pub(crate) const BRIEF_UNAVAILABLE: &str =
+    "Guard could not open the requested project note. Share it again or ask without a note.";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
