@@ -2308,28 +2308,31 @@ fn helper_context_settled_by_allow(
     else {
         return false;
     };
-    result.action.bounded
-        && !result.action.sensitive_target
-        && super::git_helper_context::probe_left_helpers_unproven(
-            model,
-            context,
-            deadline,
-            execution_environment,
-        )
-        && controls.explicit_allow_settles_command(
-            model,
-            observations,
-            deadline,
-            context,
-            execution_environment,
-        )
-        && controls.user_permits_git_reads(
-            model,
-            observations,
-            deadline,
-            context,
-            execution_environment,
-        )
+    if !result.action.bounded || result.action.sensitive_target {
+        return false;
+    }
+    let Some(unanswered) = super::git_helper_context::unanswered_helper_steps(
+        model,
+        context,
+        deadline,
+        execution_environment,
+    ) else {
+        return false;
+    };
+    controls.explicit_allow_settles_command(
+        model,
+        observations,
+        deadline,
+        context,
+        execution_environment,
+    ) && controls.user_permits_git_reads(
+        model,
+        &unanswered,
+        observations,
+        deadline,
+        context,
+        execution_environment,
+    )
 }
 
 fn git_read_settled_by_allow(
@@ -2349,7 +2352,7 @@ fn git_read_settled_by_allow(
     {
         return false;
     }
-    let Some(needed) =
+    let Some(unanswered) =
         super::git_read_floor::allow_answers(model, context, deadline, execution_environment)
     else {
         return false;
@@ -2360,9 +2363,10 @@ fn git_read_settled_by_allow(
         deadline,
         context,
         execution_environment,
-    ) && (needed == super::git_read_floor::AllowNeeded::Coverage
+    ) && (unanswered.is_empty()
         || controls.user_permits_git_reads(
             model,
+            &unanswered,
             observations,
             deadline,
             context,

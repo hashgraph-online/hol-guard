@@ -79,25 +79,20 @@ impl CompiledNativeCommandControls {
             && !self.blocked_permissions.contains(permission_id)
     }
 
-    /// Whether the user said yes to the Git steps of `command`: a permission
-    /// they turned on, or an extension they allowed in full, covers at least
-    /// one, and none matches only permissions they left off. A plumbing read
-    /// such as `git merge-base` has no permission to turn on, so beside an
-    /// allowed step it does not hold the command back.
-    ///
-    /// [`Self::explicit_allow_covers_command`] also counts the steps Guard
-    /// proved benign from their text, so it holds with no permission enabled
-    /// at all. A caller about to let the user answer for a configuration
-    /// Guard never read asks here whether the user said anything.
+    /// Each unanswered Git step needs its own explicit permission, and no
+    /// applicable rule on that step may have been left off. Independently
+    /// proven steps need no additional permission here.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn user_permits_git_reads(
         &self,
         command: &CanonicalCommandV1,
+        unanswered: &[usize],
         observations: &NativeCommandObservationsV1,
         deadline: Option<std::time::Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
-        let Some((own, _)) = self.own_matches(
+        let Some((own, own_permissions)) = self.own_matches(
             command,
             &observations.observations,
             &observations.permission_observations,
@@ -107,6 +102,15 @@ impl CompiledNativeCommandControls {
         ) else {
             return false;
         };
+        if own_permissions.iter().any(|observation| {
+            !observation.uncertainty_reasons.is_empty()
+                || self.blocked_extensions.contains(&observation.extension_id)
+                || self
+                    .blocked_permissions
+                    .contains(&observation.permission_id)
+        }) {
+            return false;
+        }
         let benign = crate::pretool::benign_command_segments(command, context)
             .into_iter()
             .collect();
@@ -118,8 +122,12 @@ impl CompiledNativeCommandControls {
                 .rule_indices
                 .get(&observation.rule_id)
                 .is_some_and(|index| {
+                    let rule = &self.program.rules[*index];
+                    let extension = &self.program.extensions[rule.extension_index];
                     self.explicitly_enabled_permissions
-                        .contains(&self.program.rules[*index].permission_id)
+                        .contains(&rule.permission_id)
+                        && !self.blocked_permissions.contains(&rule.permission_id)
+                        && !self.blocked_extensions.contains(&extension.extension_id)
                 })
             {
                 permitted.extend(steps);
@@ -127,11 +135,12 @@ impl CompiledNativeCommandControls {
                 matched.extend(steps);
             }
         }
-        let git = crate::pretool::git_steps(command);
-        git.iter().any(|index| permitted.contains(index))
-            && git
+        // An enabled rule must never erase another applicable permission the
+        // user did not enable, even when both observations cover one step.
+        !unanswered.is_empty()
+            && unanswered
                 .iter()
-                .all(|index| permitted.contains(index) || !matched.contains(index))
+                .all(|index| permitted.contains(index) && !matched.contains(index))
     }
 
     /// Whether the user's authenticated Allow for every segment's extension

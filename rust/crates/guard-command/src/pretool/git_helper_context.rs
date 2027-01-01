@@ -300,7 +300,13 @@ pub(super) fn git_helpers_proven_inert(
     deadline: Option<std::time::Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> bool {
-    helper_proof(model, context, deadline, execution_environment) == HelperProof::Inert
+    helper_proof(
+        model,
+        context,
+        deadline,
+        execution_environment,
+        &mut Vec::new(),
+    ) == HelperProof::Inert
 }
 
 /// Whether the helper-context review this command earned came from probes that
@@ -312,14 +318,27 @@ pub(super) fn git_helpers_proven_inert(
 /// configures it. A helper the probe did read out of the configuration is a
 /// program Guard cannot see, so that review stands however much the user
 /// allowed.
-pub(super) fn probe_left_helpers_unproven(
+pub(super) fn unanswered_helper_steps(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
     deadline: Option<std::time::Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-) -> bool {
-    git_helper_context_required(model, context)
-        && helper_proof(model, context, deadline, execution_environment) == HelperProof::Unanswered
+) -> Option<Vec<usize>> {
+    let mut reads = Vec::new();
+    if !git_helper_context_required(model, context)
+        || helper_proof(model, context, deadline, execution_environment, &mut reads)
+            != HelperProof::Unanswered
+        || reads.is_empty()
+    {
+        return None;
+    }
+    let mut indexes = reads
+        .iter()
+        .map(|segment| super::git_read_after_allow::original_step(model, segment))
+        .collect::<Option<Vec<_>>>()?;
+    indexes.sort_unstable();
+    indexes.dedup();
+    Some(indexes)
 }
 
 fn helper_proof(
@@ -327,6 +346,7 @@ fn helper_proof(
     context: PathContext<'_>,
     deadline: Option<std::time::Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    unanswered: &mut Vec<crate::CommandSegmentV1>,
 ) -> HelperProof {
     let Some(environment) = execution_environment else {
         // Without a stamped environment Guard cannot say which configuration
@@ -346,7 +366,7 @@ fn helper_proof(
                     cwd: cwd.as_deref().or(context.cwd),
                     ..context
                 };
-                helper_proof(part, there, deadline, execution_environment)
+                helper_proof(part, there, deadline, execution_environment, unanswered)
             })
             .max()
             .unwrap_or(HelperProof::Refused);
@@ -358,7 +378,7 @@ fn helper_proof(
         cwd: destination.as_deref().or(context.cwd),
         ..context
     };
-    segments_proof(model, context, deadline, environment)
+    segments_proof(model, context, deadline, environment, unanswered)
 }
 
 /// What every Git read in `model` answered when it runs in `context`: the
@@ -369,13 +389,18 @@ fn segments_proof(
     context: PathContext<'_>,
     deadline: Option<std::time::Instant>,
     environment: &guard_contracts::GuardExecutionEnvironmentV1,
+    unanswered: &mut Vec<crate::CommandSegmentV1>,
 ) -> HelperProof {
     model
         .segments
         .iter()
         .enumerate()
         .map(|(index, segment)| {
-            segment_proof(model, index, segment, context, deadline, environment)
+            let proof = segment_proof(model, index, segment, context, deadline, environment);
+            if proof == HelperProof::Unanswered {
+                unanswered.push(segment.clone());
+            }
+            proof
         })
         .max()
         .unwrap_or(HelperProof::Inert)

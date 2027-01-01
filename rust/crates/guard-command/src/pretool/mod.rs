@@ -202,6 +202,7 @@ mod entered_scratch;
 mod environment_names;
 mod fanout_metadata;
 mod fanout_reads;
+pub(crate) use fanout_reads::git_xargs_compatibility_child;
 mod filter_pattern_text;
 mod find_reads;
 mod for_loop_find_words;
@@ -509,7 +510,7 @@ pub(crate) use generic::{
 pub use git_push::{
     install_git_push_verdict, push_environment_git, GitPushRequest, GitPushVerdict,
 };
-pub(crate) use git_read_after_allow::{git_reads_after_allowed_steps, git_steps};
+pub(crate) use git_read_after_allow::git_reads_after_allowed_steps;
 pub(crate) use git_step_preserves::{
     git_step_overwrites_what_runs_next, step_preserves_later_programs,
 };

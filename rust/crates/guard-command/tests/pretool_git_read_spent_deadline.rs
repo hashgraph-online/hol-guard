@@ -3,10 +3,11 @@
 //! On a loaded host the probe that proves a read helper-free can miss the
 //! hook's budget. The probe used to take the whole deadline, so the extension
 //! check after it timed out too and the read was held for the user. Probes
-//! now stop early enough for that check to finish: the enabled Git read
-//! permission settles a plain `git status`, and a diff or log runs in the
-//! read-only Git sandbox. A step that may change Git's configuration first,
-//! or a deadline with no time left for any check, still holds the read.
+//! now stop early enough for that check to finish: without an explicit
+//! user permission a plain `git status` remains held, and a diff or log
+//! retains its platform-dependent read-only containment floor. A step that
+//! may change Git's configuration first, or a deadline with no time left
+//! for any check, still holds the read.
 
 use crate::git_helper_fixture as fixture;
 use fixture::FixtureCleanup;
@@ -83,18 +84,18 @@ fn warm_up(label: &str) {
 }
 
 #[test]
-fn reads_whose_probe_ran_out_of_time_still_run() {
+fn unapproved_reads_whose_probe_ran_out_of_time_stay_held() {
     warm_up("reads");
     for (label, command, outcome) in [
         (
             "status",
             "git status",
-            ("allow", "native_exact_safe_command"),
+            ("require-reapproval", "native_git_execution_context_review"),
         ),
         (
             "status-short",
             "git status --short",
-            ("allow", "native_exact_safe_command"),
+            ("require-reapproval", "native_git_execution_context_review"),
         ),
         ("diff", "git diff", HELD),
         ("diff-stat", "git diff --stat", HELD),

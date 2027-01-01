@@ -6,20 +6,9 @@ use super::{
     CanonicalCommandV1, Instant,
 };
 
-/// Whose allow answers the questions this floor leaves open.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::pretool) enum AllowNeeded {
-    /// Every Git read was proven helper-free, so covering the whole command
-    /// is enough, by permission or by Guard's own proof of a step.
-    Coverage,
-    /// A read's configuration was never read. Only a permission the user
-    /// turned on for that read answers this; Guard's proof that the command
-    /// reads says nothing about the helpers the repository configures.
-    OwnPermission,
-}
-
 /// The allow that answers every question this floor leaves open for the
-/// command, or `None` when no allow does.
+/// command, or `None` when no allow does. The returned indexes are the
+/// reads requiring their own permission; an empty list needs only command coverage.
 ///
 /// A command the floor judges in parts -- after a proven read prefix, or at a
 /// leading `cd` whose remainder runs in that directory, the original one or
@@ -34,27 +23,33 @@ pub(in crate::pretool) fn allow_answers(
     context: super::super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-) -> Option<AllowNeeded> {
+) -> Option<Vec<usize>> {
     if let Some(split) = split(model, context, deadline, execution_environment) {
-        let parts = split.parts.iter().map(|(part, cwd)| {
+        let mut unanswered = Vec::new();
+        for (part, cwd) in &split.parts {
             let part_context = super::super::PathContext {
                 cwd: cwd.as_deref().or(context.cwd),
                 ..context
             };
             if requires_review(part, part_context, deadline, execution_environment) {
-                allow_answers(part, part_context, deadline, execution_environment)
-            } else {
-                Some(AllowNeeded::Coverage)
+                let needed = allow_answers(part, part_context, deadline, execution_environment)?;
+                for index in needed {
+                    unanswered.push(super::super::git_read_after_allow::original_step(
+                        model,
+                        part.segments.get(index)?,
+                    )?);
+                }
             }
-        });
-        return parts
-            .collect::<Option<Vec<_>>>()
-            .map(|needed| needed.into_iter().max().unwrap_or(AllowNeeded::Coverage));
+        }
+        unanswered.sort_unstable();
+        unanswered.dedup();
+        return Some(unanswered);
     }
     let (steps, needed) = match allowable_review(model, context, deadline, execution_environment) {
         AllowableReview::None => return None,
-        AllowableReview::EarlierSteps(steps) => (steps, AllowNeeded::Coverage),
-        AllowableReview::UnansweredProbe(steps) => (steps, AllowNeeded::OwnPermission),
+        AllowableReview::EarlierSteps(steps) => (steps, Vec::new()),
+        AllowableReview::UnansweredProbe(steps, reads) if !reads.is_empty() => (steps, reads),
+        AllowableReview::UnansweredProbe(..) => return None,
     };
     super::super::git_read_after_allow::allow_settles_read_order(
         model,

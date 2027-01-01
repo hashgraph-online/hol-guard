@@ -399,6 +399,14 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
             "git status --short && git merge-base HEAD main",
             &["command.git.permission.status"][..],
         ),
+        (
+            "git status --short && git ls-files",
+            &["command.git.permission.status"][..],
+        ),
+        (
+            "git merge-base HEAD main | xargs git log --oneline -5",
+            &["command.git.permission.log"][..],
+        ),
     ] {
         let result = fixture.evaluate(&with_enabled_permissions(permission_ids), command);
         assert_eq!(
@@ -407,4 +415,72 @@ fn the_permission_for_the_read_still_settles_an_unreadable_configuration() {
             result.reason_code, result.reason
         );
     }
+}
+
+/// A fanout is not permission for an unrelated step, and the child needs
+/// its own permission even when the producer is independently safe.
+#[test]
+fn git_object_fanout_needs_the_childs_own_permission() {
+    let fixture = Fixture::new();
+    for (command, permissions) in [
+        (
+            "git merge-base HEAD main | xargs git log --oneline -5",
+            &["command.git.permission.status"][..],
+        ),
+        (
+            "git merge-base HEAD main | xargs git log --oneline -5 && git status --short",
+            &["command.git.permission.log"][..],
+        ),
+    ] {
+        let result = fixture.evaluate(&with_enabled_permissions(permissions), command);
+        assert_ne!(
+            result.minimum_action, "allow",
+            "{command}: {}",
+            result.reason_code
+        );
+    }
+}
+
+/// Multiple applicable observations are independent: a permission for Status
+/// cannot answer the same segment's separate Log rule.
+#[test]
+fn an_enabled_rule_does_not_erase_a_left_off_rule_on_the_same_step() {
+    let fixture = Fixture::new();
+    let controls = with_enabled_permissions(&["command.git.permission.status"]);
+    let result = fixture.evaluate(&controls, "git status --short");
+    let mut observations = result.command_extensions.expect("status observations");
+    let log = fixture.evaluate(&controls, "git log --oneline -5");
+    let mut log = log.command_extensions.expect("log observations");
+    assert!(log
+        .observations
+        .iter()
+        .any(|observation| observation.rule_id == "command.git.log"
+            && observation.effective_segment_indexes == [0]));
+    let model = crate::parse_command(
+        &serde_json::from_value(serde_json::json!({"command": "git status --short"})).unwrap(),
+    )
+    .unwrap();
+    let context = crate::pretool::PathContext {
+        cwd: fixture.repo.to_str(),
+        home_dir: fixture.declared.to_str(),
+        ..Default::default()
+    };
+    let environment = environment(&fixture.declared);
+    assert!(controls.user_permits_git_reads(
+        &model,
+        &[0],
+        &observations,
+        None,
+        context,
+        Some(&environment)
+    ));
+    observations.observations.append(&mut log.observations);
+    assert!(!controls.user_permits_git_reads(
+        &model,
+        &[0],
+        &observations,
+        None,
+        context,
+        Some(&environment)
+    ));
 }

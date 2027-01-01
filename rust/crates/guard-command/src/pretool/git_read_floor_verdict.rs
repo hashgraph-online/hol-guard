@@ -77,8 +77,11 @@ pub(super) fn verdict(
                     Verdict::Unsettled(steps) => {
                         return Verdict::Unsettled(shifted_past_cd(steps));
                     }
-                    Verdict::UnansweredProbe(steps) if !steps.is_empty() => {
-                        return Verdict::UnansweredProbe(shifted_past_cd(steps));
+                    Verdict::UnansweredProbe(steps, reads) if !steps.is_empty() => {
+                        return Verdict::UnansweredProbe(
+                            shifted_past_cd(steps),
+                            shifted_past_cd(reads),
+                        );
                     }
                     head => verdicts.insert(0, head),
                 }
@@ -380,7 +383,14 @@ pub(super) fn verdict(
     if let Some(cause) = refused {
         return match cause {
             ReviewCause::Other => Verdict::Review(ReviewCause::Other),
-            ReviewCause::UnansweredProbe => Verdict::UnansweredProbe(unsettled),
+            ReviewCause::UnansweredProbe => Verdict::UnansweredProbe(
+                unsettled,
+                proofs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, proof)| proof.unanswered.then_some(index))
+                    .collect(),
+            ),
         };
     }
     if unsettled.is_empty() {
