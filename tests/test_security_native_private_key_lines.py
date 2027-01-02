@@ -3,7 +3,10 @@
 from pathlib import Path
 
 import pytest
-from codex_plugin_scanner.checks.security_credential_legacy import _first_private_key_line
+
+from tests.native_security_scan_support import first_hardcoded_secret_line as _first_private_key_line
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 
 @pytest.mark.parametrize(

@@ -4,9 +4,11 @@ from pathlib import Path
 from urllib.parse import SplitResult
 
 import pytest
-
-from codex_plugin_scanner.checks.security import _first_hardcoded_secret_line
 from codex_plugin_scanner.checks.skill_security import _local_skill_instruction_findings
+
+from tests.native_security_scan_support import first_hardcoded_secret_line as _first_hardcoded_secret_line
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 SYNTHETIC_VALUE = "".join(("A1b2", "C3d4", "E5f6", "G7h8"))
 AUTHORIZATION_HEADER = "Authorization: secret-value"

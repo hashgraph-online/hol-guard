@@ -1,16 +1,15 @@
 """Credential-read syntax must not exempt literal or adjacent secret material."""
 
-import re
 from pathlib import Path
 
 import pytest
+from codex_plugin_scanner.checks.security_native_findings import runtime_findings_from_receipt
 
-from codex_plugin_scanner.checks.security import SecretPattern, _first_hardcoded_secret_line, _should_skip_secret_match
-from codex_plugin_scanner.checks.security_shell_reads import (
-    _runtime_credential_findings,
-    _shell_credential_read_spans,
-    _shell_credential_reads,
-)
+from tests.native_security_scan_support import first_hardcoded_secret_line as _first_hardcoded_secret_line
+from tests.native_security_scan_support import receipt
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
+
 
 _WORKFLOW_PATH = Path(".github/workflows/publish.yml")
 _WORKFLOW = "name: Publish\non: workflow_dispatch\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n"
@@ -32,9 +31,9 @@ def test_workflow_shell_credential_reference_retains_capability(step):
     content = _WORKFLOW + step
 
     assert _first_hardcoded_secret_line(_WORKFLOW_PATH, content) is None
-    reads = _shell_credential_reads(_WORKFLOW_PATH, content)
-    assert [content[start:end] for start, end in (read.span for read in reads)] == ['NODE_AUTH_TOKEN="$NPM_TOKEN"']
-    findings = _runtime_credential_findings(_WORKFLOW_PATH, content, reads)
+    result = receipt(_WORKFLOW_PATH, content)
+    assert result["shell_findings"] == [{"kind": "environment", "line": len(content.splitlines())}]
+    findings = runtime_findings_from_receipt(_WORKFLOW_PATH, result)
     assert [(finding.rule_id, finding.line_number) for finding in findings] == [
         ("RUNTIME_CREDENTIAL_ACCESS", len(content.splitlines()))
     ]
@@ -106,7 +105,7 @@ def test_inline_shell_branches_and_multiple_reads():
 def test_newline_after_a_logical_operator_starts_a_recognized_assignment():
     # A physical newline is supported even when the preceding command uses &&.
     content = 'true &&\nTOKEN="$(printenv TOKEN)"\n'
-    assert len(_shell_credential_read_spans(Path("scripts/start.sh"), content)) == 1
+    assert len(receipt(Path("scripts/start.sh"), content)["shell_findings"]) == 1
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is None
 
 
@@ -114,7 +113,7 @@ def test_newline_after_a_logical_operator_starts_a_recognized_assignment():
 def test_same_line_logical_chains_keep_conservative_findings(operator):
     # Same-line chains are outside this patch's line/semicolon assignment grammar.
     content = f'true {operator} TOKEN="$(printenv TOKEN)"\n'
-    assert not _shell_credential_read_spans(Path("scripts/start.sh"), content)
+    assert not receipt(Path("scripts/start.sh"), content)["shell_findings"]
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) == 1
 
 
@@ -138,7 +137,7 @@ def test_same_line_logical_chains_keep_conservative_findings(operator):
     ],
 )
 def test_literal_payloads_and_escaped_separators_do_not_create_assignments(content):
-    assert not _shell_credential_read_spans(Path("scripts/start.sh"), content)
+    assert not receipt(Path("scripts/start.sh"), content)["shell_findings"]
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is not None
 
 
@@ -156,7 +155,7 @@ def test_literal_payloads_and_escaped_separators_do_not_create_assignments(conte
 )
 def test_completed_contexts_and_comments_preserve_later_real_assignments(prefix):
     content = prefix + 'TOKEN="$(printenv TOKEN)"\n'
-    assert len(_shell_credential_read_spans(Path("scripts/start.sh"), content)) == 1
+    assert len(receipt(Path("scripts/start.sh"), content)["shell_findings"]) == 1
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is None
 
 
@@ -170,7 +169,7 @@ def test_completed_contexts_and_comments_preserve_later_real_assignments(prefix)
 )
 def test_closed_conditional_parameters_allow_later_unrelated_reads(parameter):
     content = f'RESPONSE="$(curl {parameter} /path)"\nTOKEN="$(printenv TOKEN)"\n'
-    assert len(_shell_credential_read_spans(Path("scripts/start.sh"), content)) == 1
+    assert len(receipt(Path("scripts/start.sh"), content)["shell_findings"]) == 1
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is None
 
 
@@ -192,13 +191,13 @@ def test_closed_conditional_parameters_allow_later_unrelated_reads(parameter):
 )
 def test_ambiguous_or_unclosed_parameter_contexts_keep_findings(prefix):
     content = prefix + 'TOKEN="$(printenv TOKEN)"\nactual-pass-937\n'
-    assert not _shell_credential_read_spans(Path("scripts/start.sh"), content)
+    assert not receipt(Path("scripts/start.sh"), content)["shell_findings"]
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is not None
 
 
 def test_read_shaped_text_inside_a_closed_parameter_is_not_an_assignment():
     content = '${OPTION:+"prefix\nTOKEN="$(printenv TOKEN)"\nactual-pass-937"}\n'
-    assert not _shell_credential_read_spans(Path("scripts/start.sh"), content)
+    assert not receipt(Path("scripts/start.sh"), content)["shell_findings"]
     assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) is not None
 
 
@@ -264,13 +263,4 @@ def test_credential_read_does_not_hide_adjacent_literal_or_provider_secret():
 
 def test_future_broader_detector_cannot_cross_a_credential_read():
     content = 'TOKEN="$(printenv TOKEN)"\npassword="actual-pass-937"'
-    detector = SecretPattern(re.compile(r'TOKEN="(.+)"', re.DOTALL), kind="generic", value_group=1)
-    match = detector.pattern.search(content)
-    assert match is not None
-    assert not _should_skip_secret_match(
-        Path("scripts/start.sh"),
-        content,
-        detector,
-        match,
-        shell_read_spans=_shell_credential_read_spans(Path("scripts/start.sh"), content),
-    )
+    assert _first_hardcoded_secret_line(Path("scripts/start.sh"), content) == 2

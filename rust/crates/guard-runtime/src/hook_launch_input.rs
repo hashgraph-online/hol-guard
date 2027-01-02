@@ -1,0 +1,144 @@
+//! Bounded framing for isolated launches. The large payload route is scanner-only.
+use super::Request;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{io::Read, time::Instant};
+
+/// Input text rides in the request, so the request may be large.
+const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ScannerInput {
+    bytes: usize,
+    sha256: String,
+}
+
+/// One request line: everything up to the first newline.
+pub(super) fn read_line(reader: &mut impl Read) -> Result<Vec<u8>, String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    loop {
+        match reader.read(&mut byte) {
+            Ok(0) => break,
+            Ok(_) if byte[0] == b'\n' => break,
+            Ok(_) => {
+                if line.len() >= MAX_REQUEST_BYTES {
+                    return Err("hook_launch_request_too_large".to_owned());
+                }
+                line.push(byte[0]);
+            }
+            Err(_) => return Err("hook_launch_request_unreadable".to_owned()),
+        }
+    }
+    Ok(line)
+}
+
+pub(super) fn read_scanner_payload(
+    reader: &mut impl Read,
+    request: &mut Request,
+) -> Result<(), String> {
+    if let Request::Launch {
+        command,
+        input_text,
+        scanner_input,
+        timeout_millis,
+        allow_breakaway,
+        kill_on_close,
+        ..
+    } = request
+    {
+        if let Some(frame) = scanner_input.take() {
+            let started = Instant::now();
+            if !input_text.is_empty()
+                || *allow_breakaway
+                || !*kill_on_close
+                || command.len() != 3
+                || command[1] != crate::scanner_security_category::wire::LARGE_COMMAND
+                || command[2] != "--stdin"
+                || !same_launcher(&command[0])
+            {
+                return Err("hook_launch_scanner_frame_invalid".to_owned());
+            }
+            *input_text = scanner_input_frame(reader, frame)?;
+            let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            *timeout_millis = timeout_millis.saturating_sub(elapsed);
+            if *timeout_millis == 0 {
+                return Err("hook_launch_scanner_frame_timed_out".to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn same_launcher(command: &str) -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .zip(std::fs::canonicalize(command).ok())
+        .is_some_and(|(launcher, child)| launcher == child)
+}
+
+fn scanner_input_frame(reader: &mut impl Read, frame: ScannerInput) -> Result<String, String> {
+    const INVALID: &str = "hook_launch_scanner_frame_invalid";
+    if frame.bytes == 0
+        || frame.bytes > crate::scanner_security_category::wire::MAX_SINGLE_WIRE
+        || frame.sha256.len() != 64
+        || !frame
+            .sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(INVALID.to_owned());
+    }
+    let mut bytes = vec![0; frame.bytes];
+    reader.read_exact(&mut bytes).map_err(|_| INVALID)?;
+    if !bytes.is_ascii() || format!("{:x}", Sha256::digest(&bytes)) != frame.sha256 {
+        return Err(INVALID.to_owned());
+    }
+    String::from_utf8(bytes).map_err(|_| INVALID.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn frame(data: &[u8]) -> ScannerInput {
+        ScannerInput {
+            bytes: data.len(),
+            sha256: format!("{:x}", Sha256::digest(data)),
+        }
+    }
+
+    #[test]
+    fn scanner_frame_is_exact_and_does_not_consume_liveness() {
+        let data = vec![b'a'; 22 * 1024 * 1024];
+        let mut stream = data.clone();
+        stream.extend_from_slice(b"parent still open");
+        let mut input = stream.as_slice();
+        assert_eq!(
+            scanner_input_frame(&mut input, frame(&data))
+                .unwrap()
+                .as_bytes(),
+            data
+        );
+        assert_eq!(input, b"parent still open");
+        let mut truncated = &data[..data.len() - 1];
+        assert!(scanner_input_frame(&mut truncated, frame(&data)).is_err());
+        let mut wrong = frame(&data);
+        wrong.sha256 = "0".repeat(64);
+        assert!(scanner_input_frame(&mut data.as_slice(), wrong).is_err());
+    }
+
+    #[test]
+    fn scanner_frame_cannot_be_used_for_an_unrelated_child() {
+        let data = b"synthetic scanner frame";
+        let mut request: Request = serde_json::from_value(json!({
+            "op":"launch","command":["not-the-launcher","scanner-security-file","--stdin"],
+            "input_text":"","cwd":".","environment":{},"timeout_millis":30000,
+            "output_limit":2097152,"scanner_input":{"bytes":data.len(),"sha256":frame(data).sha256}
+        }))
+        .unwrap();
+        assert!(read_scanner_payload(&mut data.as_slice(), &mut request).is_err());
+    }
+}

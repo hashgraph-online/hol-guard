@@ -5,21 +5,20 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import unicodedata
 from pathlib import Path
+from typing import Literal, TypedDict, cast
 
-from codex_plugin_scanner.checks.code_syntax import code_before_tags, script_text_spans
-from codex_plugin_scanner.checks.security_secret_patterns import (
-    _python_symbolic_reference_spans,
-)
 from codex_plugin_scanner.checks.workflow_shell import workflow_shell_sources
 from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
 
-from .python_facts import collect
+from .python_facts import collect, pack_facts, python_symbolic_reference_spans
 
-SCHEMA = "guard.scanner-security-category.v1"
-_NATIVE_WORD_UNICODE_VERSION = "15.0.0"
+SCHEMA = "guard.scanner-security-category.v2"
+_UNICODE_PROFILES = frozenset({"13.0.0", "14.0.0", "15.0.0", "15.1.0", "16.0.0"})
 MAX_WIRE = 6 * 1024 * 1024
+MAX_SINGLE_WIRE = 32 * 1024 * 1024
 BATCH_SCHEMA = "guard.scanner-security-batch.v1"
 MAX_BATCH_FILES = 64
 MAX_BATCH_FINDINGS = 35_000
@@ -27,6 +26,22 @@ MAX_SOURCE = 16 * 1024 * 1024
 MAX_MATCHES = 10_000
 # Leave headroom below serde_json's 128-container recursion budget.
 MAX_FACT_DEPTH = 96
+
+
+class ShellFinding(TypedDict):
+    kind: Literal["environment", "gcloud", "gcloud_impersonation"]
+    line: int
+
+
+class SecurityReceipt(TypedDict):
+    literal: int | None
+    literal_budget: bool
+    runtime_budget: bool
+    shell_findings: list[ShellFinding]
+    python_state: Literal["not_applicable", "size_limit", "parse_or_fact_limit", "parsed"]
+    python_lines: list[int]
+    python_incomplete: bool
+    approval: bool
 
 
 class SecurityProjectionError(RuntimeError):
@@ -57,18 +72,68 @@ def _scalar(value) -> bool:
     return True
 
 
+_NONSCALAR = re.compile(r"[\ud800-\udfff]")
+_PRIVATE_OR_NONSCALAR = re.compile(r"[\ud800-\udfff\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
+
+
+def _scalar_observations(facts: dict[str, object], source: str) -> dict[str, object]:
+    """Represent unpaired parser/path codepoints as distinct unused private-use scalars.
+
+    The source bytes and offsets remain unchanged. Surrogates and private-use
+    scalars are both nonword, nonwhitespace, and caseless. Choosing unused
+    scalars keeps literal equality, length and all lexical predicates intact.
+    """
+    if _scalar(facts):
+        return facts
+    pending: list[object] = [facts]
+    used = {ord(c) for c in _PRIVATE_OR_NONSCALAR.findall(source)}
+    escaped: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if isinstance(current, str):
+            escaped.update(ord(c) for c in _NONSCALAR.findall(current))
+            used.update(ord(c) for c in _PRIVATE_OR_NONSCALAR.findall(current))
+        elif isinstance(current, dict):
+            pending.extend(item for pair in current.items() for item in pair)
+        elif isinstance(current, (tuple, list)):
+            pending.extend(current)
+    if not escaped:
+        raise SecurityProjectionError("Native static observations exceed representation bound")
+    free = (
+        cp
+        for low, high in ((0xE000, 0xF8FF), (0xF0000, 0xFFFFD), (0x100000, 0x10FFFD))
+        for cp in range(low, high + 1)
+        if cp not in used
+    )
+    try:
+        substitutions = {cp: next(free) for cp in sorted(escaped)}
+    except StopIteration as error:
+        raise SecurityProjectionError("Native static observation encoding exhausted") from error
+
+    def represent(value: object) -> object:
+        if isinstance(value, str):
+            return value.translate(substitutions)
+        if isinstance(value, dict):
+            return {
+                key.translate(substitutions) if isinstance(key, str) else key: represent(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, (tuple, list)):
+            return [represent(item) for item in value]
+        return value
+
+    result = cast(dict[str, object], represent(facts))
+    if not _scalar(result):
+        raise SecurityProjectionError("Native static observation encoding invalid")
+    return result
+
+
 def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int = MAX_MATCHES) -> bytes | None:
-    """None denotes known input outside native scalar representation, before dispatch."""
+    """Create one complete, source-bound native request before dispatch."""
     if type(max_matches) is not int or not 0 <= max_matches <= MAX_MATCHES:
         return None
-    # Native word/decimal tables were generated against Python Unicode 15.0.
-    # A different interpreter may classify a newly assigned character
-    # differently. ASCII remains invariant; otherwise select the exact
-    # historical parser before any native dispatch.
-    if unicodedata.unidata_version != _NATIVE_WORD_UNICODE_VERSION and (
-        not text.isascii() or any(not part.isascii() for part in path.parts)
-    ):
-        return None
+    if unicodedata.unidata_version not in _UNICODE_PROFILES:
+        raise SecurityProjectionError("Native static scanner Unicode profile unavailable")
     try:
         source = text.encode("utf-8")
     except UnicodeEncodeError:
@@ -84,28 +149,16 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
         else {"state": "not_applicable"}
     )
     if py["state"] == "native_fact_limit":
-        return None
-    lexical = None
-    limit = None
-    if suffix == ".tsx":
-        observed = code_before_tags(text)
-        if observed is not None:
-            limit, lexical = observed
-    elif suffix in {".ts", ".mts", ".cts"}:
-        lexical = script_text_spans(text)
-    python_symbolic = sorted(_python_symbolic_reference_spans(path, text))
+        raise SecurityProjectionError("Native Python fact collection incomplete")
+    if py["state"] == "parsed":
+        py = pack_facts(py)
+    python_symbolic = sorted(python_symbolic_reference_spans(path, text))
     workflow = workflow_shell_sources(path, text)
-    # A per-file shape outside the native representation is known before
-    # dispatch. The original bounded compatibility scanner retains coverage.
-    if (
-        len(path.parts) > 256
-        or len(python_symbolic) > 65_536
-        or (lexical is not None and len(lexical) > 65_536)
-        or len(workflow) > 4096
-    ):
+    if len(path.parts) > 256:
         return None
     facts = {
         "schema": SCHEMA,
+        "unicode_version": unicodedata.unidata_version,
         "source_base64": base64.b64encode(source).decode("ascii"),
         "source_sha256": _digest(source),
         "path_parts": path.parts,
@@ -115,8 +168,6 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
         "max_matches": max_matches,
         "python": py,
         "python_symbolic": python_symbolic,
-        "lexical_text_spans": None if lexical is None else sorted(lexical),
-        "tsx_code_limit": limit,
         "workflow": [
             {
                 "text": row.text,
@@ -126,11 +177,10 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
             for row in workflow
         ],
     }
-    if not _scalar(facts):
-        return None
+    facts = _scalar_observations(facts, text)
     wire = json.dumps(facts, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
-    if len(wire) > MAX_WIRE:
-        return None
+    if len(wire) > MAX_SINGLE_WIRE:
+        raise SecurityProjectionError("Native static file exceeds complete request bound")
     return wire
 
 
@@ -138,7 +188,7 @@ def _bad_number(_):
     raise SecurityProjectionError("Invalid native static receipt")
 
 
-def file_result(call, wire: bytes, source: str):
+def file_result(call, wire: bytes, source: str) -> SecurityReceipt:
     """Strict exact request binding and redacted finding shape; never replay."""
     raw = call(wire)
     if not isinstance(raw, bytes) or len(raw) > 2 * 1024 * 1024:
@@ -210,7 +260,8 @@ def file_result(call, wire: bytes, source: str):
             or row["line"] > max_lf_line
         ):
             raise SecurityProjectionError("Invalid native credential finding")
-    if body["python_state"] != request["python"]["state"]:
+    predicted = "parsed" if request["python"]["state"] == "flat_parsed" else request["python"]["state"]
+    if body["python_state"] != predicted:
         raise SecurityProjectionError("Native Python coverage state mismatch")
     if body["python_state"] != "parsed" and body["python_lines"]:
         raise SecurityProjectionError("Native Python lines without parsed source")
@@ -218,7 +269,7 @@ def file_result(call, wire: bytes, source: str):
         raise SecurityProjectionError("Native Python incomplete coverage concealed")
     if body["python_state"] == "not_applicable" and body["python_incomplete"]:
         raise SecurityProjectionError("Unexpected Python coverage failure")
-    return body
+    return cast(SecurityReceipt, body)
 
 
 _BATCH_START = b'{"schema":"' + BATCH_SCHEMA.encode("ascii") + b'","requests":['
@@ -258,7 +309,7 @@ def make_batch(rows: list[tuple[bytes, str]]) -> bytes | None:
     return _BATCH_START + b",".join(encoded) + _BATCH_END
 
 
-def batch_results(call, raw: bytes, rows: list[tuple[bytes, str]]):
+def batch_results(call, raw: bytes, rows: list[tuple[bytes, str]]) -> list[SecurityReceipt]:
     answer = call(raw)
     if not isinstance(answer, bytes) or len(answer) > 2 * 1024 * 1024:
         raise SecurityProjectionError("Native static batch receipt exceeds bound")

@@ -11,8 +11,8 @@ import itertools
 import random
 import re
 
-from codex_plugin_scanner.checks.security import TEST_FILE_RE
 from codex_plugin_scanner.checks.skill_security import _RISKY_SKILL_PATTERNS
+from codex_plugin_scanner.checks.test_surface import TEST_FILE_RE
 
 _PRE_FIX_TEST_FILE_RE = re.compile(r"(^test_.*|.*(?:\.test|\.spec)\.[^.]+$|.*_test\.[^.]+$)", re.I)
 

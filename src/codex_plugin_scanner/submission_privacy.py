@@ -7,7 +7,7 @@ import binascii
 import re
 from urllib.parse import urlsplit
 
-from .checks.security_secret_patterns import SECRET_PATTERNS
+from .checks.publication_secret_patterns import SECRET_PATTERNS
 from .plugin_release_evidence import public_http_host
 
 _SENSITIVE = re.compile(

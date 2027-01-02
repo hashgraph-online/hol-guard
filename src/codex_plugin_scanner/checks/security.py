@@ -20,29 +20,15 @@ from ..path_support import (
     resolves_within_root,
 )
 from .mcp_credential_paths import check_mcp_credential_paths
-from .security_approval_legacy import _has_risky_approval_default
 from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
-from .security_credential_legacy import _first_hardcoded_secret_line as _legacy_first_secret_line
-from .security_credential_legacy import _is_bracketed_placeholder_text as _is_bracketed_placeholder_text
-from .security_credential_legacy import _should_skip_secret_match as _should_skip_secret_match
 from .security_failures import ScanBudgetExceededError as ScanBudgetExceededError
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_mcp_transport import check_mcp_transport_urls
-from .security_python_reads import _coverage_limit, python_credential_reads
+from .security_native_findings import runtime_findings_from_receipt
 from .security_scan_batch import FileObservation, OrderedScan
-from .security_secret_patterns import (
-    SecretPattern as SecretPattern,
-)
-from .security_secret_patterns import (
-    _field_name_map_spans as _field_name_map_spans,
-)
-from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
-from .security_test_values import (
-    TEST_FILE_RE as TEST_FILE_RE,
-)
 from .security_transport import select as select_security_runtime
-from .security_wire import SecurityProjectionError
+from .security_wire import SecurityProjectionError, SecurityReceipt
 
 MAX_SCAN_ENTRIES = 200_000
 MAX_SCAN_FILES = 50_000
@@ -154,14 +140,6 @@ def _scan_all_files(
             raise ScanBudgetExceededError(f"aggregate input exceeded {MAX_SCAN_TOTAL_BYTES} bytes")
         scannable.append(path)
     return scannable
-
-
-def _first_hardcoded_secret_line(
-    relative_path: Path, content: str, *, shell_reads: tuple[ShellCredentialRead, ...] | None = None
-) -> int | None:
-    return _legacy_first_secret_line(
-        relative_path, content, shell_reads=shell_reads, max_matches=MAX_SECRET_MATCHES_PER_FILE
-    )
 
 
 def _has_canonical_apache_license_reference(content: str) -> bool:
@@ -276,51 +254,17 @@ def check_license(plugin_dir: Path) -> CheckResult:
 
 def _consume_security_file(
     observation: FileObservation,
-    receipt,
+    receipt: SecurityReceipt,
     findings: list[tuple[str, int]],
     runtime_findings: list[Finding],
 ) -> None:
-    relative_path, content = observation.path, observation.text
-    if receipt is None:
-        shell_reads = _shell_credential_reads(relative_path, content)
-        python_reads = python_credential_reads(relative_path, content)
-        if len(shell_reads) + len(python_reads) > MAX_SECRET_MATCHES_PER_FILE:
-            raise ScanBudgetExceededError(f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
-        runtime_findings.extend(_runtime_credential_findings(relative_path, content, shell_reads))
-        runtime_findings.extend(python_reads)
-        line_number = _first_hardcoded_secret_line(relative_path, content, shell_reads=shell_reads)
-    else:
-        if receipt["runtime_budget"]:
-            raise ScanBudgetExceededError(f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
-        starts = [0, *(match.end() for match in re.finditer("\n", content))]
-        reads = tuple(
-            ShellCredentialRead((starts[row["line"] - 1], starts[row["line"] - 1]), row["kind"], True)
-            for row in receipt["shell_findings"]
-        )
-        runtime_findings.extend(_runtime_credential_findings(relative_path, content, reads))
-        runtime_findings.extend(
-            Finding(
-                rule_id="RUNTIME_CREDENTIAL_ACCESS",
-                severity=Severity.LOW,
-                category="security",
-                title="Runtime credential access",
-                description="Python reads an environment variable named like a credential. Its value is unknown.",
-                remediation="Check where the value goes. Keep credentials out of exports, logs and responses.",
-                file_path=relative_path.as_posix(),
-                line_number=line,
-            )
-            for line in receipt["python_lines"]
-        )
-        if receipt["python_incomplete"]:
-            reason = {
-                "size_limit": "This file exceeds the source size limit for Python credential read analysis.",
-                "parse_or_fact_limit": "The scanner could not parse this Python file for credential reads.",
-                "parsed": "The scanner reached its limit for analyzing calls in this file.",
-            }[receipt["python_state"]]
-            runtime_findings.append(_coverage_limit(relative_path, reason))
-        if receipt["literal_budget"]:
-            raise ScanBudgetExceededError(f"secret matches exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
-        line_number = receipt["literal"]
+    relative_path = observation.path
+    if receipt["runtime_budget"]:
+        raise ScanBudgetExceededError(f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
+    runtime_findings.extend(runtime_findings_from_receipt(relative_path, receipt))
+    if receipt["literal_budget"]:
+        raise ScanBudgetExceededError(f"secret matches exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
+    line_number = receipt["literal"]
     if line_number is not None:
         findings.append((relative_path.as_posix(), line_number))
 
@@ -665,12 +609,7 @@ def check_no_approval_bypass_defaults(
 
     def consume(rows):
         for observation, receipt in rows:
-            risky = (
-                _has_risky_approval_default(observation.path, observation.text, declared=observation.declared)
-                if receipt is None
-                else receipt["approval"]
-            )
-            if risky:
+            if receipt["approval"]:
                 findings.append(observation.path.as_posix())
 
     try:

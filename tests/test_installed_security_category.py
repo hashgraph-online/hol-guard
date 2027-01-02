@@ -33,6 +33,15 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
         assert Path(security_transport.__file__).read_bytes() == archive.read(
             "codex_plugin_scanner/checks/security_transport.py"
         )
+        for name in (
+            "security_credential_legacy.py",
+            "security_approval_legacy.py",
+            "security_shell_reads.py",
+            "security_python_reads.py",
+            "security_secret_patterns.py",
+            "security_test_values.py",
+        ):
+            assert "codex_plugin_scanner/checks/" + name not in archive.namelist()
     content = {
         "fixture.py": 'import os\nos.getenv("FIXTURE_TOKEN")\n',
         "fixture.sh": 'TOKEN="$(printenv TOKEN)"\n',
@@ -44,35 +53,46 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     }
     for name, text in content.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
-    with monkeypatch.context() as patches:
-        patches.setattr(security, "select_security_runtime", lambda **kwargs: None)
-        expected_literals, expected_runtime = security.check_credential_access(tmp_path)
-        expected_approval = security.check_no_approval_bypass_defaults(tmp_path)
-    assert not expected_literals.passed and expected_runtime.passed and not expected_approval.passed
+    marker = '\npassword="synthetic-unlisted-value"\n'
+    (tmp_path / "large.txt").write_text("a" * (16 * 1024 * 1024 - len(marker)) + marker, encoding="utf-8")
     original = native_runtime._run_native_process
     calls = []
 
     def observe(path, args, **kwargs):
-        if args == (security_transport.COMMAND, "--stdin"):
+        if args in ((security_transport.COMMAND, "--stdin"), (security_transport.LARGE_COMMAND, "--stdin")):
             request = json.loads(kwargs["input_text"])
-            assert request["schema"] == "guard.scanner-security-batch.v1"
-            assert 1 <= len(request["requests"]) <= 64
-            assert all(json.loads(row)["path_parts"][-1] != "zzz-deep.py" for row in request["requests"])
-            calls.append(Path(path).resolve())
+            if request["schema"] == "guard.scanner-security-batch.v1":
+                assert 1 <= len(request["requests"]) <= 64
+                files = [json.loads(row) for row in request["requests"]]
+            else:
+                files = [request]
+            names = [item["path_parts"][-1] for item in files]
+            assert all(item["schema"] == "guard.scanner-security-category.v2" for item in files)
+            assert all("lexical_text_spans" not in item for item in files)
+            calls.append((Path(path).resolve(), args[0], names))
         return original(path, args, **kwargs)
 
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     actual_literals, actual_runtime = security.check_credential_access(tmp_path)
     actual_approval = security.check_no_approval_bypass_defaults(tmp_path)
-    assert (actual_literals, actual_runtime, actual_approval) == (
-        expected_literals,
-        expected_runtime,
-        expected_approval,
-    )
+    assert not actual_literals.passed and actual_runtime.passed and not actual_approval.passed
+    assert {(f.file_path, f.line_number) for f in actual_literals.findings} == {
+        ("config.toml", 1),
+        ("large.txt", 2),
+    }
+    assert {(f.file_path, f.line_number) for f in actual_runtime.findings} == {
+        ("fixture.py", 2),
+        ("fixture.sh", 1),
+        ("zzz-deep.py", 2),
+    }
+    assert [f.file_path for f in actual_approval.findings] == ["SKILL.md"]
     if kind == "current":
-        assert calls == [selected[0], selected[0]]
-    elif calls:
-        helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
+        expected_path = selected[0]
+    else:
+        helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 20)
         assert helper.identity is not None and helper.manifest is not None
-        assert calls == [helper.identity.path.resolve(), helper.identity.path.resolve()]
+        expected_path = helper.identity.path.resolve()
+    assert calls and all(path == expected_path for path, _, _ in calls)
+    assert [names for _, command, names in calls if command == security_transport.LARGE_COMMAND] == [["large.txt"]]
+    assert any("zzz-deep.py" in names for _, _, names in calls)
     assert _selected_identity(kind) == selected
