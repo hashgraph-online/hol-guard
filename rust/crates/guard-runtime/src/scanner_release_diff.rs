@@ -4,8 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{ser::SerializeMap, Deserialize, Serialize, Serializer};
 
+#[path = "scanner_release_task_absence.rs"]
+mod task_absence;
 #[path = "scanner_release_task_coverage.rs"]
 mod task_coverage;
+pub(crate) use task_absence::{
+    project as task_absence_project, COMMAND as TASK_ABSENCE_COMMAND,
+    FEATURE as TASK_ABSENCE_FEATURE,
+};
 
 pub(crate) const COMMAND: &str = "scanner-release-diff";
 pub(crate) const FEATURE: &str = "native-scanner-release-diff-v1";

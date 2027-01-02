@@ -9,7 +9,6 @@ from pathlib import Path
 import yaml
 from packaging.markers import default_environment
 from packaging.requirements import Requirement
-
 from tests.support.ci_workflow import expand_ci_job_actions
 
 if sys.version_info >= (3, 11):
@@ -152,9 +151,13 @@ def test_repo_controlled_surfaces_prefer_cisco_extra_where_supported() -> None:
         "python3 -m pip install --no-deps --require-hashes -r /app/docker-requirements.txt"
     )
     purge_index = dockerfile.index("apt-get purge -y --auto-remove gcc libc6-dev")
-    source_copy_index = dockerfile.index("COPY src /app/src")
+    source_copy_index = dockerfile.index("source=native-dist,target=/tmp/guard-wheel")
     assert requirements_copy_index < pip_install_index
     assert requirements_copy_index < source_copy_index
+    assert "verify_container_native_wheel.py" in dockerfile
+    assert "pip install --no-deps --no-index /tmp/guard-wheel/hol_guard-*.whl" in dockerfile
+    assert "COPY src /app/src" not in dockerfile
+    assert "native-guard-wheel-manylinux_2_17_x86_64" in publish_workflow
     assert build_deps_index < pip_install_index
     assert pip_install_index < purge_index
     assert "cryptography==50.0.0" in docker_requirements

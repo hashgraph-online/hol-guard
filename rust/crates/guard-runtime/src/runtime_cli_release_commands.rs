@@ -101,6 +101,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         {
             crate::scanner_mcp_discovery_op::project
         }
+        [command, flag]
+            if command == crate::scanner_release_diff::TASK_ABSENCE_COMMAND
+                && flag == "--stdin" =>
+        {
+            crate::scanner_release_diff::task_absence_project
+        }
         _ => return None,
     };
     Some(read_stdin_bounded().and_then(|bytes| write_json(&project(&bytes)?)))

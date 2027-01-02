@@ -3,12 +3,13 @@
 # into that checkout's .venv, following the linux-build recipe of the nightly
 # native workflow. Measurement support only; it changes no product behavior.
 #
-# usage: build_installed_wheel_at_sha.sh <source-dir> <full-sha>
+# usage: build_installed_wheel_at_sha.sh <source-dir> <full-sha> [artifact-dir]
 # env:   CARGO_TARGET_DIR (optional) shares dependency builds between revisions.
 set -euo pipefail
 
 source_dir=${1:?source directory}
 source_sha=${2:?full source sha}
+artifact_dir=${3:-.}
 bin=.venv/bin exe=
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=x86_64-unknown-linux-musl platform_tag=manylinux_2_17_x86_64 ;;
@@ -79,12 +80,12 @@ if grep -q -- '--source-compiler' scripts/build_native_hol_guard_wheel.py; then
 fi
 "$identity_binary" compile < source-build.json > source-compiled.json
 
-uv build --wheel --out-dir pure-dist
+uv build --wheel --out-dir "$artifact_dir/pure-dist"
 rule_digest=$("$runtime" capabilities --json | "$bin/python$exe" -c 'import json,sys; print(json.load(sys.stdin)["rule_digest"])' | tr -d '\r')
 "$bin/python$exe" scripts/build_native_hol_guard_wheel.py \
-  --wheel "pure-dist/hol_guard-${version}-py3-none-any.whl" \
+  --wheel "$artifact_dir/pure-dist/hol_guard-${version}-py3-none-any.whl" \
   --runtime "$runtime" \
-  --output-dir native-dist \
+  --output-dir "$artifact_dir/native-dist" \
   --version "$version" \
   --platform-tag "$platform_tag" \
   --target "$target" \
@@ -95,6 +96,6 @@ rule_digest=$("$runtime" capabilities --json | "$bin/python$exe" -c 'import json
   --base-program-digest "$(jq -r '.base_program_digest' source-compiled.json | tr -d '\r')"
 
 uv pip uninstall --python "$bin/python$exe" hol-guard
-uv pip install --python "$bin/python$exe" --no-deps --force-reinstall native-dist/*.whl
+uv pip install --python "$bin/python$exe" --no-deps --force-reinstall "$artifact_dir"/native-dist/*.whl
 "$bin/python$exe" -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; status = native_runtime_status(); assert status.identity is not None, "installed wheel has no native runtime"; print("native runtime:", status.identity.path)'
 echo "built and installed hol-guard ${version} at ${source_sha}"

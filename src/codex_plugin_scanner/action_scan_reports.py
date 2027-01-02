@@ -10,6 +10,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from urllib.parse import quote
 
 from .action_report_native import NativeActionReportError, native_locations
+from .artifact_graph import ArtifactGraphUnavailableError
 from .cli_ui import build_plain_text
 from .guard_coverage_bridge import COVERAGE_UNSET, CoverageInput, resolve_coverage_presentation
 from .models import Finding, ScanResult
@@ -135,7 +136,7 @@ def build_action_scan_payload(
             coverage_presentation=coverage_presentation,
             _project_public_guidance=_project_public_guidance,
         )
-    except NativeRuleGuidanceError as error:
+    except (NativeRuleGuidanceError, ArtifactGraphUnavailableError) as error:
         raise NativeActionReportError(str(error)) from None
     root = Path(result.plugin_dir)
     lookup = _report_lookup(payload, root, with_diff=release_baseline is not None)
@@ -272,7 +273,7 @@ def render_action_scan_output(
     if output_format == "markdown":
         try:
             return format_markdown(portable, coverage_presentation=coverage_presentation)
-        except NativeRuleGuidanceError as error:
+        except (NativeRuleGuidanceError, ArtifactGraphUnavailableError) as error:
             raise NativeActionReportError(str(error)) from None
     return build_plain_text(portable, coverage_presentation=coverage_presentation)
 
