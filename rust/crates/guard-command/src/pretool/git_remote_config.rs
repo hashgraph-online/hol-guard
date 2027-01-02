@@ -350,32 +350,71 @@ pub(super) fn rewritten_remote_url(config: &GitConfig, url: &str) -> Option<Stri
     })
 }
 
-/// Whether `origin` is the only remote the repository can reach: no key in
-/// another remote's subsection, and no `branch.<name>.remote` naming anything
-/// else. A refresh that names no remote resolves one through
-/// `branch.<current>.remote`, and `--all` walks every configured remote, so
-/// both reach only `origin` when this holds. A `branch.<name>.remote` that is
-/// not a configured remote name is a URL Git fetches directly, which the
-/// origin URL proof does not cover either way.
+/// Whether a refresh that names no remote reaches only `origin`: no key in
+/// another remote's subsection, and a branch that tracks `origin`. Git
+/// resolves such a refresh through `branch.<current>.remote`, and `--all`
+/// walks every configured remote, so the setting of a branch that is not
+/// checked out decides nothing. One project keeps many of them: checking out
+/// a contributor's pull request saves the web address of their fork there.
+///
+/// `current` is the full ref checked out now, or `None` when Git names none.
+/// The short name will not do: beside a tag of that name Git prints
+/// `heads/<name>`. Branches whose names differ only in case count as one,
+/// since the keys are lowercased, and that can only keep a review.
+/// Another branch may hold `origin`, `.` (this repository) or a plain GitHub
+/// address. Anything else, such as another host or a local path, keeps the
+/// review, so a command that changes branch first still could not turn the
+/// refresh towards a server or program this has not read.
 ///
 /// Any `remote.<name>.<variable>` key builds a remote, not just `.url`: a
 /// remote with no URL falls back to its own name as a local path, and one
 /// with `uploadpack` or `vcs` names a program `--all` would run. A key with
 /// no subsection, such as `remote.pushdefault`, configures no remote.
-pub(super) fn only_origin_remote(effective: &GitConfig) -> bool {
-    effective.iter().all(|(key, values)| {
-        if let Some(name) = key
+pub(super) fn only_origin_remote(
+    effective: &GitConfig,
+    current: impl FnOnce() -> Option<String>,
+) -> bool {
+    let mut elsewhere = Vec::new();
+    for (key, values) in effective {
+        if let Some((name, _)) = key
             .strip_prefix("remote.")
             .and_then(|rest| rest.rsplit_once('.'))
-            .map(|(name, _)| name)
         {
-            return name == "origin";
+            if name != "origin" {
+                return false;
+            }
+        } else if key.starts_with("branch.")
+            && key.ends_with(".remote")
+            && values.iter().any(|value| value.trim() != "origin")
+        {
+            elsewhere.push((key, values));
         }
-        if key.starts_with("branch.") && key.ends_with(".remote") {
-            return values.iter().all(|value| value.trim() == "origin");
-        }
-        true
+    }
+    if elsewhere.is_empty() {
+        return true;
+    }
+    let Some(tracked) = current().and_then(|head| {
+        let branch = head.strip_prefix("refs/heads/")?.trim();
+        Some(branch.to_ascii_lowercase())
+    }) else {
+        return false;
+    };
+    elsewhere.iter().all(|(key, values)| {
+        branch_of(key) != Some(tracked.as_str())
+            && values.iter().all(|value| {
+                let value = value.trim();
+                matches!(value, "origin" | ".")
+                    || rewritten_remote_url(effective, value)
+                        .is_some_and(|url| safe_github_remote_url(&url))
+            })
     })
+}
+
+/// The branch a lowercased `branch.<name>.remote` key belongs to, without the
+/// blanks around it that reading the current branch drops as well.
+fn branch_of(key: &str) -> Option<&str> {
+    let name = key.strip_prefix("branch.")?.strip_suffix(".remote")?;
+    Some(name.trim())
 }
 
 /// Remotes can also be files under `remotes/` or `branches/` in the common

@@ -50,11 +50,12 @@ pub(super) fn lfsconfig_absent(probe: &Probe, target: &str) -> bool {
 /// `branches/` in the common directory, which the configuration listing never
 /// shows, so both have to be clear.
 pub(super) fn every_remote_is_origin(effective: &config::GitConfig, probe: &Probe) -> bool {
-    config::only_origin_remote(effective)
-        && probe
-            .text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
-            .and_then(|common| config::legacy_remotes_absent(std::path::Path::new(&common)))
-            == Some(true)
+    config::only_origin_remote(effective, || {
+        probe.text(&["symbolic-ref", "--quiet", "HEAD"])
+    }) && probe
+        .text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .and_then(|common| config::legacy_remotes_absent(std::path::Path::new(&common)))
+        == Some(true)
 }
 
 /// The network half of the proof: every origin URL reaches GitHub, no

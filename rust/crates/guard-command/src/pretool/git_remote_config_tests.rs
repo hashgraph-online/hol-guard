@@ -267,7 +267,7 @@ fn a_repository_reaches_only_origin_when_nothing_else_names_a_remote() {
             ("remote.pushdefault", "origin"),
         ],
     ] {
-        assert!(only_origin_remote(&config(entries)), "{entries:?}");
+        assert!(only_origin_remote(&config(entries), || None), "{entries:?}");
     }
 }
 
@@ -323,6 +323,84 @@ fn another_remote_or_another_branch_remote_reaches_past_origin() {
             ("remote.Origin.url", "https://example.invalid/app.git"),
         ],
     ] {
-        assert!(!only_origin_remote(&config(entries)), "{entries:?}");
+        assert!(
+            !only_origin_remote(&config(entries), || Some("refs/heads/main".into())),
+            "{entries:?}"
+        );
+    }
+}
+
+/// Checking out a contributor's pull request saves the address of their fork
+/// as that branch's remote. Git reads it only while that branch is checked
+/// out, so it says nothing about a plain `git fetch` from another one.
+#[test]
+fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
+    let repository = |remote: &'static str| {
+        config(&[
+            (
+                "remote.origin.url",
+                "https://github.com/example-org/app.git",
+            ),
+            ("branch.main.remote", "origin"),
+            ("branch.fork/topic.remote", remote),
+        ])
+    };
+    let on = |branch: &'static str| move || Some(format!("refs/heads/{branch}"));
+    for remote in [
+        "https://github.com/contributor/app.git",
+        "git@github.com:contributor/app.git",
+        ".",
+    ] {
+        assert!(
+            only_origin_remote(&repository(remote), on("main")),
+            "{remote}"
+        );
+        // A branch with no setting of its own fetches `origin`.
+        assert!(
+            only_origin_remote(&repository(remote), on("new")),
+            "{remote}"
+        );
+        // The checked-out branch is the one Git reads, and a checkout on no
+        // branch is not answered for.
+        assert!(
+            !only_origin_remote(&repository(remote), on("fork/topic")),
+            "{remote}"
+        );
+        assert!(
+            !only_origin_remote(&repository(remote), || None),
+            "{remote}"
+        );
+    }
+    for remote in [
+        "https://example.invalid/app.git",
+        "ext::sh -c id",
+        "/srv/app.git",
+        "../app.git",
+        "upstream",
+        "",
+    ] {
+        assert!(
+            !only_origin_remote(&repository(remote), on("main")),
+            "{remote}"
+        );
+    }
+}
+
+/// A branch is the one checked out however its name is written: with capital
+/// letters, which the keys do not keep, or ending in a blank Git allows.
+#[test]
+fn the_checked_out_branch_is_known_by_its_full_name() {
+    for name in ["Fork-Topic", "heads/topic", "topic\u{a0}"] {
+        let key = format!("branch.{name}.remote");
+        let repository = config(&[(key.as_str(), "https://github.com/contributor/app.git")]);
+        let on = |head: String| only_origin_remote(&repository, || Some(head));
+        assert!(
+            !on(format!("refs/heads/{name}").trim().to_owned()),
+            "{name}"
+        );
+        // Git's short name, or a ref that is no branch, answers nothing.
+        assert!(!on(name.to_owned()), "{name}");
+        assert!(!on(format!("refs/tags/{name}")), "{name}");
+        assert!(on("refs/heads/main".to_owned()), "{name}");
     }
 }

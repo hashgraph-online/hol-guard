@@ -106073,6 +106073,126 @@
       "expect": "allow"
     },
     {
+      "id": "git-fetch-beside-a-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_fork_branch",
+      "expect": "allow"
+    },
+    {
+      "id": "git-fetch-all-beside-a-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch --all --prune"
+      },
+      "cwd": "org_fork_branch",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-fetch-on-a-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_on_fork_branch",
+      "expect": "review"
+    },
+    {
+      "id": "neg-git-fetch-on-a-fork-branch-with-capitals",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_on_cased_fork_branch",
+      "expect": "review"
+    },
+    {
+      "id": "neg-git-fetch-on-a-fork-branch-beside-its-tag",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_on_tagged_fork_branch",
+      "expect": "review"
+    },
+    {
+      "id": "neg-git-fetch-beside-another-host-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_other_host_branch",
+      "expect": "review"
+    },
+    {
+      "id": "neg-git-switch-then-fetch-a-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git switch fork-topic && git fetch"
+      },
+      "cwd": "org_fork_branch",
+      "expect": "review"
+    },
+    {
+      "id": "neg-git-pull-on-a-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git pull --ff-only"
+      },
+      "cwd": "org_on_fork_branch",
+      "expect": "review"
+    },
+    {
       "id": "git-fetch-every-remote",
       "fix_area": "git",
       "harnesses": [
