@@ -123,7 +123,11 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
     let skill_dir = skills.is_dir() && root_relative(root, "skills").is_some();
     let mut portable = Vec::new();
     if skill_dir && !skills.is_symlink() {
-        for path in portable_skill_observation(root).0.into_iter().take(1000) {
+        let (paths, _, truncated) = portable_skill_observation(root);
+        if truncated {
+            return Some(json!({"required_evidence_unavailable":"portable-skill-walk-limit"}));
+        }
+        for path in paths.into_iter().take(1000) {
             portable.push(meta(root, &path)?);
         }
     }
@@ -179,12 +183,18 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
 }
 
 /// Portable skill ownership excludes links and unsafe subtrees without dropping other candidates.
-pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
+pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool, bool) {
+    portable_skill_observation_with_limit(root, 100_000)
+}
+fn portable_skill_observation_with_limit(
+    root: &Path,
+    max_entries: usize,
+) -> (Vec<PathBuf>, bool, bool) {
     let skills = root.join("skills");
     if !fs::symlink_metadata(&skills).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
         || !fs::canonicalize(&skills).is_ok_and(|p| p.starts_with(root))
     {
-        return (vec![], true);
+        return (vec![], true, false);
     }
     let mut pending = vec![skills.clone()];
     let mut paths = Vec::new();
@@ -197,8 +207,7 @@ pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
         };
         for entry in entries {
             visited += 1;
-            if visited > 100_000 {
-                unsafe_entries = true;
+            if visited > max_entries {
                 break;
             }
             let Ok(entry) = entry else {
@@ -235,7 +244,7 @@ pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
                 }
             }
         }
-        if visited > 100_000 {
+        if visited > max_entries {
             break;
         }
     }
@@ -243,7 +252,7 @@ pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
         super::pyjson::escaped_code_points(&super::path_codec::encode(p.as_os_str()))
             .collect::<Vec<_>>()
     });
-    (paths, unsafe_entries)
+    (paths, unsafe_entries, visited > max_entries)
 }
 
 #[cfg(test)]
@@ -265,9 +274,26 @@ mod tests {
             root.join("skills/unsafe/SKILL.md"),
         )
         .unwrap();
-        let (paths, unsafe_entries) = portable_skill_observation(&root);
+        let (paths, unsafe_entries, truncated) = portable_skill_observation(&root);
+        assert!(!truncated);
         assert!(unsafe_entries);
         assert_eq!(paths, [root.join("skills/safe/SKILL.md")]);
+    }
+    #[test]
+    fn bounded_portable_skill_walk_marks_truncation_separately() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let skills = root.join("skills");
+        fs::create_dir_all(&skills).unwrap();
+        for i in 0..4 {
+            fs::write(skills.join(format!("decoy-{i}")), "").unwrap();
+        }
+        let (_, unsafe_entries, truncated) = portable_skill_observation_with_limit(&root, 2);
+        assert!(!unsafe_entries);
+        assert!(truncated);
+        let (_, unsafe_entries, truncated) = portable_skill_observation_with_limit(&root, 4);
+        assert!(!unsafe_entries);
+        assert!(!truncated);
     }
     #[test]
     fn portable_typed_receipts_are_bound_to_their_component_positions() {
@@ -322,7 +348,8 @@ mod tests {
             fs::create_dir_all(&p).unwrap();
             fs::write(p.join("SKILL.md"), "# fixture").unwrap();
         }
-        let (paths, unsafe_entries) = portable_skill_observation(&root);
+        let (paths, unsafe_entries, truncated) = portable_skill_observation(&root);
+        assert!(!truncated);
         assert!(!unsafe_entries);
         assert_eq!(
             paths,

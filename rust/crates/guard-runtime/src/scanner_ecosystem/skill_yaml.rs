@@ -77,6 +77,7 @@ mod tests {
         let selected = "name: demo\ntools: [read]\n";
         for extra in [
             "!!set {a: {x: 1, x: 2}}",
+            "!!set {=: null}",
             "!!pairs [{a: {x: 1, x: 2}}]",
             "!!omap [{a: {x: 1, x: 2}}]",
         ] {

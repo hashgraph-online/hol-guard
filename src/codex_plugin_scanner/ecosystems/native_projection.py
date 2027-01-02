@@ -29,6 +29,7 @@ class _CandidateFields(TypedDict):
     manifest_entry_index: int | None
     marketplace_manifest_path: Path | None
     source_entry: Path | None
+    required_evidence_unavailable: str | None
 
 
 class NativeEcosystemUnavailableError(RequiredScanEvidenceUnavailableError):
@@ -231,6 +232,11 @@ def _detect(root: Path, ecosystem: Ecosystem | None, *, dedupe: bool) -> list[Pa
             or not isinstance(row["config_layers"], list)
         ):
             raise _fail()
+        unavailable = row.get("required_evidence_unavailable")
+        if unavailable is not None and (
+            unavailable != "deepseek-manifest-unavailable" or row_ecosystem is not Ecosystem.DEEPSEEK_HARNESS
+        ):
+            raise _fail()
         common: _CandidateFields = {
             "ecosystem": row_ecosystem,
             "package_kind": row["kind"],
@@ -241,6 +247,7 @@ def _detect(root: Path, ecosystem: Ecosystem | None, *, dedupe: bool) -> list[Pa
             "manifest_entry_index": row["entry_index"],
             "marketplace_manifest_path": _path(root, row["marketplace_manifest"]),
             "source_entry": _path(root, row["source_entry"]),
+            "required_evidence_unavailable": unavailable,
         }
         layers = row["config_layers"]
         if row_ecosystem is Ecosystem.OPENCODE and layers:
@@ -278,6 +285,8 @@ def _hydrate_codex_manifest_strings(answer: dict[str, object]) -> None:
 def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     from .opencode import OpenCodePackage
 
+    if candidate.required_evidence_unavailable is not None:
+        raise NativeEcosystemUnavailableError("native_scanner_discovery_evidence_unavailable")
     root = candidate.root_path
     market = candidate.marketplace_manifest_path
     if market is None and candidate.manifest_entry is not None:
@@ -322,6 +331,8 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
         # let a partial inventory stand in for a completed required scan.
         if answer == {"required_evidence_unavailable": "package-root-missing"}:
             raise NativeEcosystemUnavailableError("native_scanner_package_root_missing")
+        if answer == {"required_evidence_unavailable": "portable-skill-walk-limit"}:
+            raise NativeEcosystemUnavailableError("native_scanner_portable_skill_walk_limit")
         raise _fail()
     if candidate.ecosystem is Ecosystem.CODEX and answer.get("native_wrapper_kind") not in (
         "authored",

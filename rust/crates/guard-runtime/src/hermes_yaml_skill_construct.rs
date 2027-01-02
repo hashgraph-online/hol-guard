@@ -44,7 +44,11 @@ pub(crate) fn construct_skill(node: &Node) -> Built<Value> {
                 if resolved_tag(key) == TAG_MERGE {
                     return fail(Failure::Parse);
                 }
-                let key = step!(construct_skill(key));
+                let key = if resolved_tag(key) == TAG_VALUE {
+                    Value::Str("=".into())
+                } else {
+                    step!(construct_skill(key))
+                };
                 if hashable(&key).is_none() {
                     return fail(Failure::Parse);
                 }

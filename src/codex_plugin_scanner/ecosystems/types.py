@@ -36,6 +36,7 @@ class PackageCandidate:
     manifest_entry_index: int | None = None
     marketplace_manifest_path: Path | None = None
     source_entry: Path | None = None
+    required_evidence_unavailable: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

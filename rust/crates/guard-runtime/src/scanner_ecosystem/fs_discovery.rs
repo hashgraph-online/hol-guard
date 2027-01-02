@@ -171,6 +171,7 @@ pub fn run(d: &Value) -> Option<Value> {
     let files = walk::walk(&root, &root, "*", false);
     let names: Vec<_> = files.iter().map(|p| rel(&root, p)).collect::<Option<_>>()?;
     let mut manifests = Map::new();
+    let mut unavailable = Vec::new();
     let mut mcp = Map::new();
     let mut raw_market = std::collections::BTreeMap::new();
     let mut roots = std::collections::BTreeSet::from([root.clone()]);
@@ -197,12 +198,7 @@ pub fn run(d: &Value) -> Option<Value> {
                 && enabled("deepseek-harness")
                 && fs::symlink_metadata(p).is_ok_and(|meta| meta.len() > 32 * 1024 * 1024);
             let (m, ok, raw) = if large_deepseek {
-                let recognized = super::large_package::deepseek_marker(&root, p)?;
-                let manifest = if recognized {
-                    json!({"dsh":{"bundle":{}}})
-                } else {
-                    Value::Null
-                };
+                let manifest = super::large_package::observe_marker(&root, p, &mut unavailable)?;
                 (manifest, false, None)
             } else {
                 config_with_raw(
@@ -408,6 +404,7 @@ pub fn run(d: &Value) -> Option<Value> {
             row["entry_json"] = json!(raw);
         }
     }
+    result.as_array_mut()?.extend(unavailable);
     Some(result)
 }
 

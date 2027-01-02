@@ -16,7 +16,13 @@ fn join(p: &str, n: &str) -> String {
 fn rows(v: &Value) -> impl Iterator<Item = &str> {
     v.as_array().into_iter().flatten().filter_map(Value::as_str)
 }
-fn candidate(eco: &str, kind: &str, root: &str, manifest: Option<&str>, reason: &str) -> Value {
+pub(super) fn candidate(
+    eco: &str,
+    kind: &str,
+    root: &str,
+    manifest: Option<&str>,
+    reason: &str,
+) -> Value {
     json!({"ecosystem":eco,"kind":kind,"root":root,"manifest":manifest,"reason":reason,"entry":null,"entry_index":null,"marketplace_manifest":null,"source_entry":null,"config_layers":[]})
 }
 fn exists(d: &Value, p: &str) -> bool {

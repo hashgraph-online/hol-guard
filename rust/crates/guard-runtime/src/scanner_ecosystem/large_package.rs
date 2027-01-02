@@ -105,15 +105,16 @@ impl<'de> Deserialize<'de> for Shape {
 
 // Python and the ordinary native manifest parser accept these nonfinite
 // values. For shape recognition only, replace complete tokens with null.
-// Quoted content is never changed, and every other byte remains subject to
-// the JSON deserializer's structural validation.
-struct Nonfinite<R> {
+// In strings, replace UTF-16 surrogate escapes with a non-ASCII scalar.
+// Only the ASCII dsh and bundle keys are compared; arbitrary string data
+// is never returned. All other bytes retain JSON structural validation.
+struct MarkerReader<R> {
     inner: R,
     quoted: bool,
     escaped: bool,
     pending: std::collections::VecDeque<u8>,
 }
-impl<R: BufRead> Nonfinite<R> {
+impl<R: BufRead> MarkerReader<R> {
     fn new(inner: R) -> Self {
         Self {
             inner,
@@ -134,7 +135,28 @@ impl<R: BufRead> Nonfinite<R> {
             if self.escaped {
                 self.escaped = false;
             } else if byte == b'\\' {
-                self.escaped = true;
+                if self.inner.fill_buf()?.first() == Some(&b'u') {
+                    self.inner.consume(1);
+                    self.pending.push_back(b'u');
+                    let mut code = 0u16;
+                    for _ in 0..4 {
+                        let Some(&digit) = self.inner.fill_buf()?.first() else {
+                            return Ok(Some(byte));
+                        };
+                        let Some(hex) = (digit as char).to_digit(16) else {
+                            return Ok(Some(byte));
+                        };
+                        self.inner.consume(1);
+                        self.pending.push_back(digit);
+                        code = code * 16 + hex as u16;
+                    }
+                    if (0xd800..=0xdfff).contains(&code) {
+                        self.pending.clear();
+                        self.pending.extend(b"uFFFD");
+                    }
+                } else {
+                    self.escaped = true;
+                }
             } else if byte == b'"' {
                 self.quoted = false;
             }
@@ -171,7 +193,7 @@ impl<R: BufRead> Nonfinite<R> {
         }
     }
 }
-impl<R: BufRead> Read for Nonfinite<R> {
+impl<R: BufRead> Read for MarkerReader<R> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         // serde_json's IoRead requests a single byte; forwarding one byte
         // at a time avoids consuming unchecked input after a parse failure.
@@ -191,7 +213,7 @@ impl<R: BufRead> Read for Nonfinite<R> {
 pub(super) fn deepseek_marker(root: &Path, path: &Path) -> Option<bool> {
     let file = guard_secure_fs::open_scanner_within_root(root, path, STREAM_LIMIT).ok()?;
     let mut reader = BufReader::new(file);
-    let mut filtered = Nonfinite::new(&mut reader);
+    let mut filtered = MarkerReader::new(&mut reader);
     let mut de = serde_json::Deserializer::from_reader(&mut filtered);
     let result = Shape::deserialize(&mut de).and_then(|shape| de.end().map(|()| shape.0));
     if reader.get_ref().limit() == 0 {
@@ -202,6 +224,33 @@ pub(super) fn deepseek_marker(root: &Path, path: &Path) -> Option<bool> {
         Err(e) if e.is_io() => None,
         Err(_) => Some(false),
     }
+}
+
+/// A failed bounded probe is an explicit unverified candidate, not a
+/// negative marker. Preserve identity without suppressing verified neighbors.
+pub(super) fn observe_marker(
+    root: &Path,
+    path: &Path,
+    unavailable: &mut Vec<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    use super::fs_discovery::rel;
+    use serde_json::{json, Value};
+    Some(match deepseek_marker(root, path) {
+        Some(true) => json!({"dsh":{"bundle":{}}}),
+        Some(false) => Value::Null,
+        None => {
+            let mut row = super::discovery::candidate(
+                "deepseek-harness",
+                "cordis-plugin",
+                &rel(root, path.parent()?)?,
+                Some(&rel(root, path)?),
+                "DeepSeek package recognition evidence unavailable",
+            );
+            row["required_evidence_unavailable"] = json!("deepseek-manifest-unavailable");
+            unavailable.push(row);
+            Value::Null
+        }
+    })
 }
 
 #[cfg(test)]
@@ -226,6 +275,12 @@ mod tests {
             (r#"{"dsh":{"bundle":{}},"dsh":null}"#, false),
             (r#"{"dsh":{"bundle":false,"bundle":{"patch":"x"}}}"#, true),
             (r#"{"dsh":{"bundle":{}}}garbage"#, false),
+            (r#"{"\ud800":0,"dsh":{"bundle":{"\udfff":1}}}"#, true),
+            (r#"{"dsh":{"\ud800bundle":{}}}"#, false),
+            (r#"{"dsh":{"bundle":{}},"\ud83d\ude00":1}"#, true),
+            (r#"{"dsh":{"bundle":{}},"\\ud800":1}"#, true),
+            (r#"{"dsh":{"bundle":{}},"\ud80x":1}"#, false),
+            (r#"{"\u0064sh":{"\u0062undle":{}}}"#, true),
             (
                 r#"{"dsh":{"bundle":{}},"extra":[NaN,Infinity,-Infinity]}"#,
                 true,
@@ -248,9 +303,17 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(temp.path()).unwrap();
         let path = root.join("package.json");
-        for (value, wanted) in [("[NaN,Infinity,-Infinity,1.5]", true), ("NaNbad", false)] {
+        for (value, wanted) in [
+            ("[NaN,Infinity,-Infinity,1.5]", true),
+            ("NaNbad", false),
+            (r#"{"\ud800":"\udfff"}"#, true),
+        ] {
             let mut file = std::fs::File::create(&path).unwrap();
-            write!(file, r#"{{"dsh":{{"bundle":{{}}}},"extra":{value}"#).unwrap();
+            write!(
+                file,
+                r#"{{"\ud800":null,"dsh":{{"bundle":{{}}}},"extra":{value}"#
+            )
+            .unwrap();
             let chunk = vec![b' '; 1024 * 1024];
             for _ in 0..33 {
                 file.write_all(&chunk).unwrap();

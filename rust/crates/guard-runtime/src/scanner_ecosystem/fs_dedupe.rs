@@ -39,8 +39,8 @@ pub(crate) fn wrapper_kind(root: &Path, m: &Value) -> Value {
     ))
 }
 fn portable_skills(root: &Path) -> Vec<String> {
-    let (paths, unsafe_entries) = super::fs_skill::portable_skill_observation(root);
-    if unsafe_entries {
+    let (paths, unsafe_entries, truncated) = super::fs_skill::portable_skill_observation(root);
+    if unsafe_entries || truncated {
         return vec![];
     }
     paths
@@ -64,6 +64,10 @@ fn dedupe_rows(root: &Path, rows: &[Value]) -> Option<Value> {
     let mut disappeared = Vec::new();
     let mut portable = Map::new();
     for c in rows {
+        if c.get("required_evidence_unavailable").is_some() {
+            disappeared.push(c.clone());
+            continue;
+        }
         let package = abs(root, &c["root"])?;
         let r = match fs::canonicalize(&package) {
             Ok(path) if path.starts_with(root) => identity(&path),
@@ -108,6 +112,29 @@ fn dedupe_rows(root: &Path, rows: &[Value]) -> Option<Value> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn oversized_manifest_preserves_neighbor_and_unavailable_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        for name in ["oversized", "neighbor"] {
+            fs::create_dir(root.join(name)).unwrap();
+        }
+        let large = fs::File::create(root.join("oversized/package.json")).unwrap();
+        large.set_len(256 * 1024 * 1024 + 1).unwrap();
+        fs::write(
+            root.join("neighbor/package.json"),
+            r#"{"dsh":{"bundle":{}}}"#,
+        )
+        .unwrap();
+        let request = json!({"root":path_codec::encode(root.as_os_str())});
+        let rows = run(&request).unwrap();
+        let rows = rows.as_array().unwrap();
+        assert!(rows
+            .iter()
+            .any(|row| row["root"] == "neighbor" && row["ecosystem"] == "deepseek-harness"));
+        assert!(rows.iter().any(|row| row["root"] == "oversized"
+            && row["required_evidence_unavailable"] == "deepseek-manifest-unavailable"));
+    }
     #[test]
     fn disappeared_package_does_not_discard_readable_neighbor() {
         let tmp = tempfile::tempdir().unwrap();
