@@ -296,7 +296,7 @@ export default function OverviewConversation({
   const tooLong = new TextEncoder().encode(message).length > 4096;
   // Your own apps come first. The box here is for trying a Cluster out.
   const appsFirst = asksOn && thread === null && !trying && !team && !message && !order.length && !draft.recovering;
-  const panel = <AppAskPanel {...ask} apps={asking} started={!!thread} connect={connectApps} tryHere={appsFirst && composing ? () => setTrying(true) : undefined} />;
+  const panel = <AppAskPanel {...ask} {...asking} started={!!thread} connect={connectApps} tryHere={appsFirst && composing ? () => setTrying(true) : undefined} />;
   if (!composing && !thread && !(failed && hasApps)) return panel;
   // Wait to learn what was asked here rather than show a box and take it away.
   if ((!rosterKnown || hasApps && (!ask.checked || thread === undefined)) && !readFailed && !failed)

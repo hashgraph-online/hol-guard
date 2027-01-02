@@ -33,7 +33,7 @@ struct Consent {
 struct Asked {
     at: u64,
     question: String,
-    /// Recognizes a repeat without keeping the text.
+    /// Recognizes a repeat from the same MCP process without keeping the text.
     digest: String,
 }
 
@@ -81,12 +81,28 @@ fn asked(home: &Path) -> Result<Vec<Asked>, RuntimeError> {
     serde_json::from_value(value).map_err(|_| RuntimeError::StorageRepairRequired)
 }
 
-fn record(home: &Path, mut log: Vec<Asked>, entry: Asked) -> Result<(), RuntimeError> {
-    log.push(entry);
-    log.drain(..log.len().saturating_sub(PER_WINDOW));
+fn keep(home: &Path, log: &[Asked]) -> Result<(), RuntimeError> {
     draft::locked(home, || {
         draft::persist(home, &log_key(), &json!(log), 64 * 1024)
     })
+}
+
+fn record(home: &Path, mut log: Vec<Asked>, entry: Asked) -> Result<(), RuntimeError> {
+    log.push(entry);
+    log.drain(..log.len().saturating_sub(PER_WINDOW));
+    keep(home, &log)
+}
+
+/// Questions from before the clock went back still count, starting now. That
+/// is saved, so they also expire an hour from now.
+fn settle_clock(home: &Path, log: &mut [Asked], now: u64) -> Result<(), RuntimeError> {
+    if log.iter().all(|entry| entry.at <= now) {
+        return Ok(());
+    }
+    for entry in log.iter_mut() {
+        entry.at = entry.at.min(now);
+    }
+    keep(home, log)
 }
 
 fn now() -> Result<u64, RuntimeError> {
@@ -104,8 +120,9 @@ fn full(log: &[Asked], now: u64) -> bool {
     log.iter().filter(|e| within(e, now, WINDOW)).count() >= PER_WINDOW
 }
 
-fn digest(text: &str, continues: Option<&str>) -> String {
-    format!("{:x}", Sha256::digest(json!([text, continues]).to_string()))
+fn digest(asker: &str, text: &str, continues: Option<&str>) -> String {
+    let question = json!([asker, text, continues]).to_string();
+    format!("{:x}", Sha256::digest(question))
 }
 
 /// Whether Guard's secret scan read all of the question and found nothing.
@@ -338,22 +355,23 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         text: String,
         continues: Option<String>,
+        asker: &str,
     ) -> Result<Value, RuntimeError> {
         let consent = self.consented()?;
-        if !valid(&text) {
+        if !valid(&text) || asker.len() != 32 {
             return Err(RuntimeError::RequestInvalid);
         }
         if !clean(&text) {
             return Ok(json!({"status":"not_sent",
                 "next_step":"This looks like it contains a password or key, so Guard did not send it. Remove it and ask again."}));
         }
-        let (log, at) = (asked(&self.home)?, now()?);
+        let (mut log, at) = (asked(&self.home)?, now()?);
         if let Some(question) = &continues {
             if !log.iter().any(|entry| entry.question == *question) {
                 return Ok(gone(question));
             }
         }
-        let digest = digest(&text, continues.as_deref());
+        let digest = digest(asker, &text, continues.as_deref());
         self.retire_threads(runtime, false);
         let running = self.threads.get(&consent.network);
         let busy = running.is_some_and(|t| !t.ended());
@@ -369,6 +387,7 @@ impl Engine {
             return Ok(json!({"status":"busy",
                 "next_step":"The Cluster is still answering another question. Wait a moment, then ask again."}));
         }
+        settle_clock(&self.home, &mut log, at)?;
         if full(&log, at) {
             return Ok(json!({"status":"paused",
                 "next_step":"Apps asked this Cluster many questions in the last hour. Tell the user and try again later."}));

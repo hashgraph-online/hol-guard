@@ -56,20 +56,30 @@ export function useAppAsk(network: string | undefined, device: string | undefine
   return { asks, checked, failed, stop };
 }
 
-/** Which of these apps have Guard in their settings, so they know how to ask. */
+/**
+ * Which of these apps have Guard in their settings, so they know how to ask.
+ * `unclear` means Guard couldn’t look, which is not the same as none.
+ */
 export function useAskingApps(network: string, device: string, apps: string[], on: boolean) {
-  const [asking, setAsking] = useState<string[]>();
+  const [found, setFound] = useState<{ apps: string[]; unclear: boolean }>();
   const [reads, setReads] = useState(0);
   const key = settable.filter(app => apps.includes(app)).join();
   useEffect(() => {
-    if (!on) return setAsking(undefined);
+    if (!on) return setFound(undefined);
     const controller = new AbortController();
     const all = key ? key.split(",") : [];
     void Promise.all(all.map(app => startsGuard({ network, device }, app, controller.signal)))
-      .then(found => { if (!controller.signal.aborted) setAsking(all.filter((_, index) => found[index])); });
+      .then(states => {
+        if (controller.signal.aborted) return;
+        setFound(last => {
+          // An app Guard couldn’t check this time keeps its last answer.
+          const now = all.filter((app, index) => states[index] ?? last?.apps.includes(app));
+          return { apps: now, unclear: !now.length && states.includes(undefined) };
+        });
+      });
     return () => controller.abort();
   }, [network, device, key, on, reads]);
   const [again] = useState(() => () => setReads(count => count + 1));
   useReturn(again);
-  return asking;
+  return { ...found, recheck: again };
 }

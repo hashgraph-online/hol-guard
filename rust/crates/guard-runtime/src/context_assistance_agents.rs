@@ -85,6 +85,8 @@ pub(crate) enum Input {
     #[cfg(feature = "agent_network_mls")]
     AskCluster {
         arguments: ClusterQuestion,
+        /// Names the MCP process that asks, so only it can repeat its question.
+        asker: String,
     },
     #[cfg(feature = "agent_network_mls")]
     ReadClusterAnswer {

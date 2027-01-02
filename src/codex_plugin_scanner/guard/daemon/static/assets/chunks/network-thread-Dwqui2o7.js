@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BF1KP2JA.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-B93LRBmj.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-D0ZEY0Wr.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-BiFNjSOJ.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as setupClusterTeam, b as readProjectStatus, p as projectSessions, c as appList, f as focusNetworkName, d as useAppAsk, e as useAskingApps } from "./network-workspace-B93LRBmj.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as setupClusterTeam, b as readProjectStatus, p as projectSessions, c as appList, f as focusNetworkName, d as useAppAsk, e as useAskingApps } from "./network-workspace-BiFNjSOJ.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -781,7 +781,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BF1KP2JA.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D0ZEY0Wr.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -1012,7 +1012,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BF1KP2JA.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D0ZEY0Wr.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -1374,12 +1374,17 @@ function Notice({ title, children, action, press, more }) {
     more
   ] });
 }
-function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHere }) {
+function AppAskPanel({ asks, failed, stop, apps, unclear, recheck, started, connect, tryHere }) {
   if (!asks) return null;
   const off = /* @__PURE__ */ jsxRuntimeExports.jsx(Stop, { stop, failed, className: quiet });
   if (asks.state === "on" && asks.paused) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "Asking is paused", action: "Turn it back on", press: connect, more: off, children: "Guard’s shared notes are off, so your apps can’t ask right now." });
-  if (asks.state === "on" && !apps) return null;
-  if (asks.state === "on" && !apps?.length) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "None of your apps can ask yet", action: "Connect my apps", press: connect, more: off, children: "Guard isn’t in their settings. Connect them, or add Guard to one yourself under Agents." });
+  if (asks.state === "on" && !apps) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: "Checking your apps…" });
+  const others = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    tryHere && /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", onClick: tryHere, className: quiet + " text-sm", children: "Try it here" }),
+    off
+  ] });
+  if (asks.state === "on" && unclear) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "Guard couldn’t check your apps", action: "Check again", press: recheck, more: others, children: "They may still be able to ask. Nothing was changed." });
+  if (asks.state === "on" && !apps?.length) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "None of your apps can ask yet", action: "Connect my apps", press: connect, more: others, children: "Guard isn’t in their settings. Connect them, or add Guard to one yourself under Agents." });
   if (asks.state === "on" && apps) {
     const answering = asks.apps ?? [];
     if (!started) return /* @__PURE__ */ jsxRuntimeExports.jsx(FirstAsk, { ...{ apps, answering, stop, failed, tryHere } });
@@ -1736,7 +1741,7 @@ function OverviewConversation({
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   const appsFirst = asksOn && thread === null && !trying && !team && !message && !order.length && !draft.recovering;
-  const panel = /* @__PURE__ */ jsxRuntimeExports.jsx(AppAskPanel, { ...ask$1, apps: asking, started: !!thread, connect: connectApps, tryHere: appsFirst && composing ? () => setTrying(true) : void 0 });
+  const panel = /* @__PURE__ */ jsxRuntimeExports.jsx(AppAskPanel, { ...ask$1, ...asking, started: !!thread, connect: connectApps, tryHere: appsFirst && composing ? () => setTrying(true) : void 0 });
   if (!composing && !thread && !(failed && hasApps)) return panel;
   if ((!rosterKnown || hasApps && (!ask$1.checked || thread === void 0)) && !readFailed && !failed)
     return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: "Opening the conversation…" });

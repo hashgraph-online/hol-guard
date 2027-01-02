@@ -57,9 +57,9 @@ async function checkApproval(run: QuickRun, proof: ContextProof | undefined, sig
   });
   run.approved = response.ok;
   const code: unknown = response.ok ? "" : (await response.json().catch(() => null))?.error;
-  // Any other answer is for the steps below to run into and explain.
   if (code === "approval_gate_locked") throw new ContextAssistanceApiError(code, "Too many tries. Wait a few minutes, then try again.");
   if (typeof code === "string" && code.startsWith("approval_")) throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+  if (!response.ok) throw new QuickStop("Guard couldn’t check your approval. Try again.");
 }
 
 async function ownCluster(run: QuickRun, signal: AbortSignal) {
@@ -175,13 +175,14 @@ async function appSetup({ network, device }: Place, app: string, signal: AbortSi
     const data = await response.json();
     // Only the approval is asked for again. Nothing was changed.
     if (data?.state === "approval_failed") throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
-    return response.ok ? data : null;
+    // 409 is Guard’s answer that it can’t set this app up. Anything else is no answer.
+    return response.ok || response.status === 409 ? data : null;
   }, 20_000, "Guard did not finish changing this app’s settings in time.");
 }
 
-/** Whether this app’s settings already start Guard. Reading them changes nothing. */
-export async function startsGuard(place: Place, app: string, signal: AbortSignal) {
-  return appSetup(place, app, signal, { action: "check" }).then(found => found?.state === "configured", () => false);
+/** Whether this app’s settings already start Guard, or undefined when Guard couldn’t look. Reading them changes nothing. */
+export async function startsGuard(place: Place, app: string, signal: AbortSignal): Promise<boolean | undefined> {
+  return appSetup(place, app, signal, { action: "check" }).then(found => found ? found.state === "configured" : undefined, () => undefined);
 }
 
 /** Adds Guard to each app’s own settings. An app that can’t be changed safely is left alone. */

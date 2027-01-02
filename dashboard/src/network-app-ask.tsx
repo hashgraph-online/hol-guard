@@ -68,10 +68,13 @@ function Notice({ title, children, action, press, more }: { title: string; child
   </section>;
 }
 
-export function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHere }: {
+export function AppAskPanel({ asks, failed, stop, apps, unclear, recheck, started, connect, tryHere }: {
   asks?: AppAsk; failed: boolean; stop: () => Promise<void>;
   /** Apps with Guard in their settings. Missing until Guard has looked. */
   apps?: string[];
+  /** Guard couldn’t look at their settings. */
+  unclear?: boolean;
+  recheck: () => void;
   /** Something was already asked here. */
   started: boolean;
   connect?: () => void;
@@ -83,8 +86,12 @@ export function AppAskPanel({ asks, failed, stop, apps, started, connect, tryHer
   if (asks.state === "on" && asks.paused) return <Notice title="Asking is paused" action="Turn it back on" press={connect} more={off}>
     Guard’s shared notes are off, so your apps can’t ask right now.
   </Notice>;
-  if (asks.state === "on" && !apps) return null;
-  if (asks.state === "on" && !apps?.length) return <Notice title="None of your apps can ask yet" action="Connect my apps" press={connect} more={off}>
+  if (asks.state === "on" && !apps) return <p role="status" className="text-sm text-slate-600">Checking your apps…</p>;
+  const others = <>{tryHere && <button type="button" onClick={tryHere} className={quiet + " text-sm"}>Try it here</button>}{off}</>;
+  if (asks.state === "on" && unclear) return <Notice title="Guard couldn’t check your apps" action="Check again" press={recheck} more={others}>
+    They may still be able to ask. Nothing was changed.
+  </Notice>;
+  if (asks.state === "on" && !apps?.length) return <Notice title="None of your apps can ask yet" action="Connect my apps" press={connect} more={others}>
     Guard isn’t in their settings. Connect them, or add Guard to one yourself under Agents.
   </Notice>;
   if (asks.state === "on" && apps) {

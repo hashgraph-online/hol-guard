@@ -14,7 +14,7 @@ Pairing authenticates the MCP process holding the private credential. You choose
 
 ## Ask your Cluster from the apps you use, in the alpha
 
-Open **Clusters** and choose **Connect my apps**. Guard creates a Cluster, adds itself to the settings of each app you chose, and turns on shared notes in a **Guard Cluster** folder in your home folder. It backs up each settings file before changing it. If you protect Guard with a password, it asks for it before anything changes. An app whose settings can’t be changed safely is left alone and named.
+Open **Clusters** and choose **Connect my apps**. If you already have a Cluster, open it first and choose **Connect my apps** there. Guard uses that Cluster, or creates one if you have none, adds itself to the settings of each app you chose, and turns on shared notes in a **Guard Cluster** folder in your home folder. It backs up each settings file before changing it. If you protect Guard with a password, it asks for it before anything changes. An app whose settings can’t be changed safely is left alone and named.
 
 Start a new conversation in one of those apps and say “Ask my Cluster:” followed by your question. If the app was already open, restart it first. The app may ask you to allow the tool.
 

@@ -22,7 +22,7 @@ fn entry(at: u64, question: &str) -> Asked {
     Asked {
         at,
         question: question.into(),
-        digest: digest(question, None),
+        digest: digest("app", question, None),
     }
 }
 
@@ -96,10 +96,25 @@ fn the_hourly_limit_is_read_back_from_disk() {
 }
 
 #[test]
+fn setting_the_clock_back_keeps_the_hourly_limit() {
+    let (_dir, home) = home();
+    for n in 0..PER_WINDOW {
+        record(&home, asked(&home).unwrap(), entry(5_000, &format!("q{n}"))).unwrap();
+    }
+    let mut log = asked(&home).unwrap();
+    settle_clock(&home, &mut log, 1_000).unwrap();
+    let log = asked(&home).unwrap();
+    assert!(full(&log, 1_000));
+    assert!(!full(&log, 1_000 + WINDOW), "they expire on the new clock");
+}
+
+#[test]
 fn only_the_same_question_counts_as_a_repeat() {
-    assert_eq!(digest("Soup?", None), digest("Soup?", None));
-    assert_ne!(digest("Soup?", None), digest("Soup?", Some("first")));
-    assert_ne!(digest("Soup?", None), digest("Stew?", None));
+    let soup = digest("app", "Soup?", None);
+    assert_eq!(soup, digest("app", "Soup?", None));
+    assert_ne!(soup, digest("app", "Soup?", Some("first")));
+    assert_ne!(soup, digest("app", "Stew?", None));
+    assert_ne!(soup, digest("other", "Soup?", None), "another app's words");
     assert!(within(&entry(100, "q"), 100 + RETRY - 1, RETRY));
     assert!(!within(&entry(100, "q"), 100 + RETRY, RETRY));
     assert!(!within(&entry(100, "q"), 99, RETRY), "the clock went back");

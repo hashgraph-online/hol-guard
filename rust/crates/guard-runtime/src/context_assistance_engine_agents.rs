@@ -35,8 +35,8 @@ impl Engine {
             Input::Discover {} => return Err(RuntimeError::RequestInvalid),
             Input::Begin {} => self.agents.begin(now)?,
             #[cfg(feature = "agent_network_mls")]
-            Input::AskCluster { arguments } => {
-                self.ask_cluster(runtime, arguments.text, arguments.question_id)?
+            Input::AskCluster { arguments, asker } => {
+                self.ask_cluster(runtime, arguments.text, arguments.question_id, &asker)?
             }
             #[cfg(feature = "agent_network_mls")]
             Input::ReadClusterAnswer { arguments } => {

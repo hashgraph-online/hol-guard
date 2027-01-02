@@ -89,6 +89,7 @@ fn serve_with_tool_updates(
     let mut session = Session {
         clusters_enabled: Some(clusters_enabled),
         answer_wait: ANSWER_WAIT,
+        asker: asker(),
         ..Session::default()
     };
     loop {
@@ -123,6 +124,14 @@ pub(crate) struct Session<'a> {
     started: bool,
     clusters_enabled: Option<&'a dyn Fn() -> bool>,
     answer_wait: Duration,
+    /// Sent with each Cluster question and never shown to the app.
+    asker: String,
+}
+
+/// A random name for this process. The resident refuses a question without one.
+fn asker() -> String {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_or_else(|_| String::new(), |()| hex::encode(bytes))
 }
 
 impl Session<'_> {
@@ -195,8 +204,12 @@ impl Session<'_> {
         ask: &mut Ask<'_>,
     ) -> Result<Value, String> {
         let deadline = Instant::now() + self.answer_wait;
+        let mut message = json!({"action": action, "arguments": arguments});
+        if action != catalog::ANSWER_TOOL {
+            message["asker"] = json!(self.asker);
+        }
         loop {
-            let reply = ask(json!({"action": action, "arguments": arguments}))?;
+            let reply = ask(message.clone())?;
             let waiting = action == catalog::ANSWER_TOOL && reply["status"] == "answering";
             if !waiting || Instant::now() >= deadline {
                 return Ok(reply);

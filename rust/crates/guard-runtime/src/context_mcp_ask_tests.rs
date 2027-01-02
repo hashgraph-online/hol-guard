@@ -7,6 +7,7 @@ const QUESTION: &str = "0123456789abcdef0123456789abcdef0123456789abcdef01234567
 fn session(enabled: &dyn Fn() -> bool) -> Session<'_> {
     Session {
         clusters_enabled: Some(enabled),
+        asker: "process".to_owned(),
         ..Session::default()
     }
 }
@@ -51,8 +52,15 @@ fn a_question_sends_only_its_text_and_never_starts_a_pairing() {
     assert!(reply["text"].as_str().unwrap().contains(QUESTION));
     assert_eq!(
         sent,
-        [json!({"action":"ask_cluster","arguments":{"text":"Plan dinners"}})]
+        [json!({"action":"ask_cluster","arguments":{"text":"Plan dinners"},"asker":"process"})]
     );
+}
+
+#[test]
+fn each_process_asks_under_its_own_random_name() {
+    let (one, two) = (super::asker(), super::asker());
+    assert_eq!(one.len(), 32);
+    assert_ne!(one, two);
 }
 
 #[test]

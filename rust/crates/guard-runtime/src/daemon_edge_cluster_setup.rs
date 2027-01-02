@@ -10,6 +10,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// A person can take up to 15 minutes to approve on their phone. The binding
+/// still refuses a file or launcher that changed in the meantime.
+const REVIEW_LIFETIME: Duration = Duration::from_secs(16 * 60);
+
 struct Review {
     id: String,
     binding: [u8; 32],
@@ -234,7 +238,7 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     let matches_review = |review: &Review| {
         review.id == review_id
             && review.binding == binding
-            && review.created.elapsed() <= Duration::from_secs(120)
+            && review.created.elapsed() <= REVIEW_LIFETIME
     };
     if !REVIEW.lock().ok()?.as_ref().is_some_and(matches_review) {
         return None;
