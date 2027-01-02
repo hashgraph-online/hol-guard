@@ -1,0 +1,1049 @@
+{
+  "build": {
+    "base": "packaged",
+    "schema": "guard.command-extension-build.v1",
+    "sources": [
+      {
+        "extension": {
+          "action_classes": [
+            "vault_access"
+          ],
+          "aliases": [],
+          "conflicts": [],
+          "delegated_protection": null,
+          "dependencies": [],
+          "description": "Review key use and changes to the vault. Skip list, log, prove, and help.",
+          "ecosystem_ids": [],
+          "executables": [
+            "hushkey",
+            "hushkey.exe"
+          ],
+          "extension_id": "command.hushkey",
+          "homepage": "https://github.com/LgcY-v2/hushkey",
+          "icon": {
+            "kind": "none"
+          },
+          "license": "MIT",
+          "name": "Hushkey",
+          "permissions": [
+            {
+              "action_classes": [
+                "vault_access"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Review key use and changes to the vault. Skip list, log, prove, and help.",
+              "example_command": "hushkey forget sample",
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Use or change Hushkey keys",
+              "permission_id": "command.hushkey.permission.manage",
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+              ],
+              "typed_capabilities": []
+            }
+          ],
+          "project_markers": [],
+          "publisher": {
+            "display_name": "Community",
+            "id": "community.hushkey",
+            "url": "https://github.com/LgcY-v2/hushkey"
+          },
+          "reference_urls": [
+            "https://github.com/LgcY-v2/hushkey"
+          ],
+          "required": false,
+          "risk_classes": [
+            "high"
+          ],
+          "rules": [
+            {
+              "action_classes": [
+                "vault_access"
+              ],
+              "default_mode": "review",
+              "description": "Check the key, program, and destination before granting access or changing the vault.",
+              "matcher": {
+                "config": {
+                  "executables": [
+                    "hushkey",
+                    "hushkey.exe"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.hushkey.permission.manage",
+              "risk_classes": [
+                "high"
+              ],
+              "rule_id": "command.hushkey.manage",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "executables": [
+                        "hushkey",
+                        "hushkey.exe"
+                      ],
+                      "paths": [
+                        [
+                          "list"
+                        ],
+                        [
+                          "log"
+                        ],
+                        [
+                          "prove"
+                        ],
+                        [
+                          "help"
+                        ],
+                        [
+                          "-h"
+                        ],
+                        [
+                          "--help"
+                        ]
+                      ]
+                    },
+                    "op": "executable-path-set.v1"
+                  },
+                  "title": "List keys, read the log, run the local proof, or see help",
+                  "variant_id": "command.hushkey.manage.readonly"
+                }
+              ],
+              "safer_alternatives": [
+                "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+              ],
+              "severity": "high",
+              "title": "Hushkey key access"
+            }
+          ],
+          "safer_alternatives": [
+            "Check key names with hushkey list, read hushkey log, or try hushkey prove with fake keys."
+          ],
+          "source": "built-in",
+          "version": "1.0.0"
+        },
+        "schema": "guard.command-extension-source.v1"
+      }
+    ],
+    "trust": {
+      "classes": {
+        "external": [
+          "command.aether-vault",
+          "command.agent-gauntlet",
+          "command.agentbridge",
+          "command.agentburp",
+          "command.agenticjobs",
+          "command.agentsocks",
+          "command.agi-memory",
+          "command.ahp-devtunnel-cli",
+          "command.ai-dev",
+          "command.answerloops",
+          "command.aparta",
+          "command.apex",
+          "command.appimg",
+          "command.astrix",
+          "command.batterycontrol",
+          "command.blitcp",
+          "command.blkcp",
+          "command.ccx",
+          "command.claude-tmux",
+          "command.cloudg",
+          "command.codesage",
+          "command.codex-migrate",
+          "command.cogext",
+          "command.crisp-tui",
+          "command.cross-exam",
+          "command.cs",
+          "command.ctty",
+          "command.dataman",
+          "command.dearmour",
+          "command.digline",
+          "command.dispat",
+          "command.drip",
+          "command.envseal",
+          "command.errand",
+          "command.faf-cli",
+          "command.flashpilot",
+          "command.formicx",
+          "command.genclave",
+          "command.gitsync",
+          "command.givi",
+          "command.golive",
+          "command.google-workspace.gog",
+          "command.google-workspace.gws",
+          "command.hashdup",
+          "command.hcs-trace",
+          "command.heavens",
+          "command.hey-hi-hello",
+          "command.hushkey",
+          "command.iterlay",
+          "command.keibidrop",
+          "command.kelados",
+          "command.kim",
+          "command.kindling",
+          "command.kintsua",
+          "command.kranz",
+          "command.leaktap",
+          "command.librarybridge",
+          "command.llm-search-eval",
+          "command.llmrig",
+          "command.local-agent-tools",
+          "command.macscope",
+          "command.master-of",
+          "command.mcp-a7s-analytics",
+          "command.mcp-agent-inception",
+          "command.mcp-agent-nexus",
+          "command.mcp-agent-wire",
+          "command.mcp-agenthub",
+          "command.mcp-agentic-linkedin",
+          "command.mcp-agnt-hub",
+          "command.mcp-aifa-memory",
+          "command.mcp-aletheia-mem",
+          "command.mcp-apple-docs-2.0-mcp",
+          "command.mcp-arch",
+          "command.mcp-architecture-intelligence-platform",
+          "command.mcp-asdecided",
+          "command.mcp-aseprite",
+          "command.mcp-askjev",
+          "command.mcp-astrix",
+          "command.mcp-authscan-verify",
+          "command.mcp-authyouragent",
+          "command.mcp-authzloom",
+          "command.mcp-axpilot",
+          "command.mcp-azure-vm-pricing",
+          "command.mcp-beesum-mcp",
+          "command.mcp-belay",
+          "command.mcp-birkin-mnemosyne",
+          "command.mcp-borer",
+          "command.mcp-brickproof-adb",
+          "command.mcp-cairnmind",
+          "command.mcp-cappz-market",
+          "command.mcp-ccm",
+          "command.mcp-cf-mail-mcp",
+          "command.mcp-ci-guard",
+          "command.mcp-claude-faf-mcp",
+          "command.mcp-clipugc",
+          "command.mcp-co-review",
+          "command.mcp-codex-claude-bridge",
+          "command.mcp-compose-bridge",
+          "command.mcp-context-pill",
+          "command.mcp-contribos",
+          "command.mcp-creatoros-studio",
+          "command.mcp-daecore",
+          "command.mcp-dataranger",
+          "command.mcp-dchub",
+          "command.mcp-deadbolt",
+          "command.mcp-debuganything",
+          "command.mcp-deed-page",
+          "command.mcp-design-guard",
+          "command.mcp-designos-studio",
+          "command.mcp-dev-mcp",
+          "command.mcp-docusense",
+          "command.mcp-duckdb-vectors",
+          "command.mcp-enola",
+          "command.mcp-evernode-mcp",
+          "command.mcp-fablecut",
+          "command.mcp-ferraus",
+          "command.mcp-fetchsandbox",
+          "command.mcp-figlens",
+          "command.mcp-filesystem",
+          "command.mcp-floo",
+          "command.mcp-flowstate",
+          "command.mcp-forgeloopbridge",
+          "command.mcp-ftp",
+          "command.mcp-fynk",
+          "command.mcp-g-krusch",
+          "command.mcp-garmin-coach-mcp",
+          "command.mcp-genealogy-mcp",
+          "command.mcp-gigamail",
+          "command.mcp-gitferry",
+          "command.mcp-google-mcp-universal",
+          "command.mcp-google-workspace.gmail",
+          "command.mcp-graphite",
+          "command.mcp-halflife",
+          "command.mcp-health-vietnam",
+          "command.mcp-hydrascope",
+          "command.mcp-instapods",
+          "command.mcp-insumer",
+          "command.mcp-jd-church-website-audit",
+          "command.mcp-keepawake",
+          "command.mcp-kinetaios",
+          "command.mcp-knotlog",
+          "command.mcp-komodo-mcp",
+          "command.mcp-kranz",
+          "command.mcp-krusch",
+          "command.mcp-krusch-agentic-proxy",
+          "command.mcp-krusch-context-mcp",
+          "command.mcp-krusch-frontend-mcp",
+          "command.mcp-krusch-fs",
+          "command.mcp-krusch-git",
+          "command.mcp-krusch-grounded-harness",
+          "command.mcp-krusch-skylight",
+          "command.mcp-krusch-stack",
+          "command.mcp-kuuhaku",
+          "command.mcp-lattice-talk",
+          "command.mcp-leadline",
+          "command.mcp-legwork",
+          "command.mcp-lienzo-ui",
+          "command.mcp-litepod",
+          "command.mcp-localsites",
+          "command.mcp-logbear",
+          "command.mcp-loomdesk",
+          "command.mcp-mac-address-lookup",
+          "command.mcp-maidan",
+          "command.mcp-maidan-coordinator",
+          "command.mcp-maidan-reviewer",
+          "command.mcp-maidan-stdio",
+          "command.mcp-maidan-worker",
+          "command.mcp-mail-server",
+          "command.mcp-maplestats",
+          "command.mcp-mdpublish",
+          "command.mcp-melra",
+          "command.mcp-mercadopago-mcp",
+          "command.mcp-mizan",
+          "command.mcp-monomem",
+          "command.mcp-musiccontext",
+          "command.mcp-netatmo-energy-mcp",
+          "command.mcp-neuro-mcp-router",
+          "command.mcp-njc-chain-reads",
+          "command.mcp-nosis-bunker",
+          "command.mcp-nuvui",
+          "command.mcp-obscrawl",
+          "command.mcp-obsidian-kanban",
+          "command.mcp-oceanalt",
+          "command.mcp-oids",
+          "command.mcp-omniforge-launch-audit",
+          "command.mcp-openscreenshot",
+          "command.mcp-ops-brain",
+          "command.mcp-p6-mcp",
+          "command.mcp-padam-nocturne",
+          "command.mcp-pc-control",
+          "command.mcp-petasats",
+          "command.mcp-pineprompt",
+          "command.mcp-pinpoint",
+          "command.mcp-plim",
+          "command.mcp-plimsoll",
+          "command.mcp-pr-ui-compare",
+          "command.mcp-project-m",
+          "command.mcp-pumpkit",
+          "command.mcp-pursestring",
+          "command.mcp-quidli-connect",
+          "command.mcp-raw-browser",
+          "command.mcp-reaper",
+          "command.mcp-rei-skills",
+          "command.mcp-rel-time",
+          "command.mcp-relayvora",
+          "command.mcp-remote-pc-mcp",
+          "command.mcp-repo-notebook",
+          "command.mcp-roslyngate",
+          "command.mcp-run",
+          "command.mcp-sage50",
+          "command.mcp-seahorse",
+          "command.mcp-searchwala",
+          "command.mcp-secureinput",
+          "command.mcp-seminara",
+          "command.mcp-seq-mcp",
+          "command.mcp-setup-doctor",
+          "command.mcp-sidefx",
+          "command.mcp-siftwise",
+          "command.mcp-simplelogin-mcp",
+          "command.mcp-smithguard",
+          "command.mcp-sovereignlogos-scripture",
+          "command.mcp-spandelta",
+          "command.mcp-spechatch",
+          "command.mcp-spectra",
+          "command.mcp-sqlmigrationguard",
+          "command.mcp-stack-ai-flow",
+          "command.mcp-staticsave",
+          "command.mcp-switchbord",
+          "command.mcp-taskcarry",
+          "command.mcp-telemio",
+          "command.mcp-tether",
+          "command.mcp-thingery",
+          "command.mcp-tisty",
+          "command.mcp-toll",
+          "command.mcp-toolscript",
+          "command.mcp-tracetrim",
+          "command.mcp-trello-mcp",
+          "command.mcp-ulup-nexus",
+          "command.mcp-usecvislib",
+          "command.mcp-vericto-account",
+          "command.mcp-vericto-proxy",
+          "command.mcp-vicem",
+          "command.mcp-vome-home-assistant",
+          "command.mcp-voxai-mcp",
+          "command.mcp-vulnify",
+          "command.mcp-webcrawl",
+          "command.mcp-webmcp-gate",
+          "command.mcp-wever-labs",
+          "command.mcp-x-reader",
+          "command.mcp-xahau-mcp",
+          "command.mcp-xrpl-token-guard",
+          "command.mcp-xrpl-trading-lab",
+          "command.mcp-zambo",
+          "command.mcpguard",
+          "command.mori",
+          "command.netdoctor",
+          "command.noodle",
+          "command.ollama",
+          "command.omairc",
+          "command.opencomms",
+          "command.pithio",
+          "command.probe",
+          "command.procedural-memory",
+          "command.pyrig",
+          "command.recall",
+          "command.redpen",
+          "command.remote.essh",
+          "command.repo2nb",
+          "command.repopy",
+          "command.repro-surgeon",
+          "command.rls-saboteur",
+          "command.rota",
+          "command.routed",
+          "command.rozee",
+          "command.rungs",
+          "command.rupa",
+          "command.rwxmap",
+          "command.salesforce.sf",
+          "command.seatbelt-guard",
+          "command.secret-blast-radius",
+          "command.serverguardian",
+          "command.shellroute",
+          "command.shieldenv",
+          "command.showtime",
+          "command.simgit",
+          "command.skill-base",
+          "command.skill-sunset",
+          "command.skills-check-updates",
+          "command.snoboard",
+          "command.storage-clearer",
+          "command.syngraphe",
+          "command.theourgia",
+          "command.tui-runner",
+          "command.uivoid",
+          "command.unwreck",
+          "command.vaultsync",
+          "command.vttforge",
+          "command.where-are-we",
+          "command.x402shield",
+          "command.xcomm",
+          "command.xencode",
+          "command.xrpl-muse-skill",
+          "provider.examplevault"
+        ],
+        "first-party": [
+          "browser.browser-use",
+          "browser.browserbase",
+          "browser.browsermcp",
+          "browser.cdp-relay",
+          "browser.chrome-devtools-mcp",
+          "browser.computer-use",
+          "browser.harness-builtins",
+          "browser.playwright-mcp",
+          "browser.puppeteer-mcp",
+          "command.browser-automation",
+          "command.container-runtime",
+          "command.data-protection",
+          "command.encoded-execution",
+          "command.filesystem",
+          "command.git",
+          "command.guard-self-protection",
+          "command.kubernetes-secrets",
+          "command.package.go",
+          "command.package.jvm",
+          "command.package.node",
+          "command.package.php",
+          "command.package.python",
+          "command.package.ruby",
+          "command.package.rust",
+          "command.package.system",
+          "command.shell-mutations",
+          "command.system",
+          "command.windows"
+        ],
+        "trusted-library": [
+          "command.api-gateway",
+          "command.backup.borg",
+          "command.backup.rclone",
+          "command.backup.restic",
+          "command.backup.velero",
+          "command.cdn",
+          "command.cicd.circleci",
+          "command.cicd.github",
+          "command.cicd.gitlab",
+          "command.cloud.aws",
+          "command.cloud.azure",
+          "command.cloud.digitalocean",
+          "command.cloud.gcp",
+          "command.database.mongodb",
+          "command.database.mysql",
+          "command.database.postgresql",
+          "command.database.redis",
+          "command.database.sqlite",
+          "command.database.supabase",
+          "command.dns.aws",
+          "command.dns.azure",
+          "command.dns.gcp",
+          "command.email",
+          "command.feature-flags",
+          "command.framework.laravel",
+          "command.github",
+          "command.infrastructure-as-code",
+          "command.kubernetes-operations",
+          "command.load-balancer",
+          "command.messaging.kafka",
+          "command.messaging.nats",
+          "command.messaging.rabbitmq",
+          "command.monitoring",
+          "command.payment",
+          "command.platform.heroku",
+          "command.platform.netlify",
+          "command.platform.vercel",
+          "command.remote.rsync",
+          "command.remote.scp",
+          "command.remote.ssh",
+          "command.search.elasticsearch",
+          "command.storage.aws-s3",
+          "command.storage.azure-blob",
+          "command.storage.google-cloud",
+          "command.storage.minio"
+        ]
+      },
+      "publishers": {
+        "hol": {
+          "displayName": "HOL",
+          "id": "hol"
+        },
+        "hol-curated": {
+          "displayName": "HOL curated library",
+          "id": "hol-curated"
+        }
+      },
+      "schemaVersion": "guard.extension-trust-class-map.v1"
+    }
+  },
+  "cases": [
+    {
+      "command": "hushkey list",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_list",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey.exe list",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_windows_list",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_log",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey.exe log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_windows_log",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey prove",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_prove",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey.exe prove",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_windows_prove",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_help",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_help_long",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_help_short",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey scan",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_scan",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey add sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_add",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey run tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_run",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey undo",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_undo",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_forget",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey lock",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_lock",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey export sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_export",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey exec -- tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_exec",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey set sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_set",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey delete sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_delete",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey status",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_status",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey hello-check",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_hello_check",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey future sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_future",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey prove-agent run pipe tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_prove_agent",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey add sample --random",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_random",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey run -- tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_run_split",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey.exe run --with sample -- tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_windows",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "\"C:\\Program Files\\Hushkey\\hushkey.exe\" forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_full_path",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "\"C:\\Program Files\\Hushkey\\hushkey.exe\" list",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_full_path_list",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey run -- tool --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_child_help",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey run tool log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_child_log",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey --vault sample forget example",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_flag_first",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_incomplete",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_missing_child",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey list && hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "hushkey_compound",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey log | hushkey run tool",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "hushkey_piped",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey add sample && hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0,
+        1
+      ],
+      "id": "hushkey_two_effects",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "env hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_wrapper",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "cmd.exe /c hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_windows_wrapper",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey forget sample",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "hushkey_off",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "hushkey forget sample",
+      "disabled_permissions": [
+        "command.hushkey.permission.manage"
+      ],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "hushkey_disabled",
+      "rule_id": "command.hushkey.manage"
+    },
+    {
+      "command": "echo hushkey",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.hushkey"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "hushkey_unrelated",
+      "rule_id": "command.hushkey.manage"
+    }
+  ],
+  "schema": "guard.command-extension-fixtures.v1"
+}
