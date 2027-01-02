@@ -110,7 +110,7 @@ fn encode(
     while let Some(piece) = stack.pop() {
         match piece {
             Piece::Delimiter(c) => out.push(c),
-            Piece::Key(key) => out.push_str(&lexical_string(key, ascii)),
+            Piece::Key(key) => out.push_str(&super::pages::ascii_string(key)),
             Piece::Value(value) => {
                 let position = *index;
                 *index = index.checked_add(1)?;
@@ -139,7 +139,7 @@ fn encode(
                             out.push_str(if raw == "-0" { "0" } else { &raw });
                         }
                     }
-                    Value::String(text) => out.push_str(&lexical_string(text, ascii)),
+                    Value::String(text) => out.push_str(&super::pages::ascii_string(text)),
                     _ => out.push(children(value, &mut stack, true)?),
                 }
             }
