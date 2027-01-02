@@ -2,6 +2,9 @@ use super::*;
 /// Skill-loader values differ from Hermes: merge keys are refused, ordinary
 /// duplicate keys use PyYAML's last-value, first-position rule.
 pub(crate) fn construct_skill(node: &Node) -> Built<Value> {
+    if matches!(node, Node::RecursiveAlias) {
+        return Ok(Ok(Value::Foreign(Foreign::Pairs)));
+    }
     let tag = resolved_tag(node);
     match (node, tag.as_str()) {
         (Node::Map { pairs, .. }, "tag:yaml.org,2002:map") => {

@@ -19,6 +19,7 @@ pub(crate) fn resolved_tag(node: &Node) -> String {
                     TAG_STR.to_owned()
                 }
             }
+            Node::RecursiveAlias => format!("{TAG_PREFIX}recursive-alias"),
             Node::Seq { .. } => format!("{TAG_PREFIX}seq"),
             Node::Map { .. } => format!("{TAG_PREFIX}map"),
         },

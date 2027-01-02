@@ -87,6 +87,25 @@ mod tests {
         );
     }
     #[test]
+    fn recursive_unselected_metadata_is_ignored_but_selected_capability_refuses() {
+        let result =
+            parse_raw("---\nname: ok\nextra: &recur [*recur]\ntools: [read]\n---\n").unwrap();
+        assert_eq!(result.get("name").unwrap().as_str(), Some("ok"));
+        assert!(result.get("extra").is_none());
+        assert!(parse_raw("---\nname: ok\ntools: &recur [*recur]\n---\n").is_err());
+    }
+    #[test]
+    fn alias_scalar_bytes_are_bounded_before_cloning() {
+        let scalar = "𐀀".repeat(30000);
+        let mut text = format!("---\nname: ok\na0: &a0 {scalar}\n");
+        for i in 1..=12 {
+            let j = i - 1;
+            text.push_str(&format!("a{i}: &a{i} [*a{j}, *a{j}]\n"));
+        }
+        text.push_str("---\n");
+        assert!(parse_raw(&text).is_err());
+    }
+    #[test]
     fn undefined_alias_keeps_malformed_frontmatter_empty() {
         let result = parse_raw("---\nname: *missing\n---\n").unwrap();
         assert!(result.as_dict().unwrap().is_empty());

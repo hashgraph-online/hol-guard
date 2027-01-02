@@ -10,7 +10,6 @@ struct Shape(bool);
 // serde_json's arbitrary-precision numeric adapter emits a borrowed private
 // key; IoRead cannot borrow a real object key from its input buffer.
 struct Key {
-    text: String,
     numeric_token: bool,
 }
 impl<'de> Deserialize<'de> for Key {
@@ -21,15 +20,13 @@ impl<'de> Deserialize<'de> for Key {
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("a JSON object member")
             }
-            fn visit_str<E: de::Error>(self, s: &str) -> Result<Key, E> {
+            fn visit_str<E: de::Error>(self, _: &str) -> Result<Key, E> {
                 Ok(Key {
-                    text: s.to_owned(),
                     numeric_token: false,
                 })
             }
             fn visit_borrowed_str<E: de::Error>(self, s: &str) -> Result<Key, E> {
                 Ok(Key {
-                    text: s.to_owned(),
                     numeric_token: s == "$serde_json::private::Number",
                 })
             }

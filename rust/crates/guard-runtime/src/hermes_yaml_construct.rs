@@ -134,7 +134,7 @@ fn flatten(pairs: &[(Node, Node)]) -> Built<Vec<(&Node, &Node)>> {
                     merge.extend(group);
                 }
             }
-            Node::Scalar { .. } => return fail(Failure::Parse),
+            Node::Scalar { .. } | Node::RecursiveAlias => return fail(Failure::Parse),
         }
     }
     merge.extend(rest);

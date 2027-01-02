@@ -59,6 +59,7 @@ impl Failure {
 /// A node of the composed document.
 #[derive(Clone)]
 pub(crate) enum Node {
+    RecursiveAlias,
     Scalar {
         value: String,
         style: ScalarStyle,
@@ -77,6 +78,7 @@ pub(crate) enum Node {
 impl Node {
     pub(crate) fn tag(&self) -> Option<&str> {
         match self {
+            Node::RecursiveAlias => None,
             Node::Scalar { tag, .. } | Node::Seq { tag, .. } | Node::Map { tag, .. } => {
                 tag.as_deref()
             }
@@ -309,13 +311,36 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
     let mut expanded = 0usize;
     fn size(n: &Node) -> usize {
         match n {
-            Node::Scalar { .. } => 1,
+            Node::Scalar { .. } | Node::RecursiveAlias => 1,
             Node::Seq { items, .. } => 1 + items.iter().map(size).sum::<usize>(),
             Node::Map { pairs, .. } => {
                 1 + pairs.iter().map(|(k, v)| size(k) + size(v)).sum::<usize>()
             }
         }
     }
+    // Account for all copies retained by the anchor table and the expanded
+    // tree, not just node count: one scalar can contain many UTF-8 bytes.
+    let mut copied_bytes = 0usize;
+    fn bytes(n: &Node) -> usize {
+        match n {
+            Node::RecursiveAlias => 0,
+            Node::Scalar { value, tag, .. } => value.len() + tag.as_ref().map_or(0, String::len),
+            Node::Seq { items, tag } => {
+                tag.as_ref().map_or(0, String::len) + items.iter().map(bytes).sum::<usize>()
+            }
+            Node::Map { pairs, tag } => {
+                tag.as_ref().map_or(0, String::len)
+                    + pairs
+                        .iter()
+                        .map(|(k, v)| bytes(k) + bytes(v))
+                        .sum::<usize>()
+            }
+        }
+    }
+    let mut charge = |node: &Node| {
+        copied_bytes = copied_bytes.saturating_add(bytes(node));
+        copied_bytes <= 8 * 1024 * 1024
+    };
     for (position, (event, start)) in events.into_iter().enumerate() {
         match event {
             Event::Scalar(value, style, anchor, tag) => {
@@ -343,6 +368,9 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
                     tag: tag.map(|tag| tag_text(&tag)),
                 };
                 if skill && anchor != 0 {
+                    if !charge(&node) {
+                        return fail(Failure::Nodes);
+                    }
                     anchors.insert(anchor, node.clone());
                 }
                 attach(&mut stack, &mut root, node);
@@ -359,6 +387,9 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
                 if let Some(Open::Seq(items, tag)) = stack.pop() {
                     let node = Node::Seq { items, tag };
                     if let Some(anchor) = stack_anchors.pop().filter(|a| skill && *a != 0) {
+                        if !charge(&node) {
+                            return fail(Failure::Nodes);
+                        }
                         anchors.insert(anchor, node.clone());
                     }
                     attach(&mut stack, &mut root, node);
@@ -368,6 +399,9 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
                 if let Some(Open::Map(pairs, tag, _)) = stack.pop() {
                     let node = Node::Map { pairs, tag };
                     if let Some(anchor) = stack_anchors.pop().filter(|a| skill && *a != 0) {
+                        if !charge(&node) {
+                            return fail(Failure::Nodes);
+                        }
                         anchors.insert(anchor, node.clone());
                     }
                     attach(&mut stack, &mut root, node);
@@ -375,10 +409,14 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
             }
             Event::Alias(anchor) if skill => {
                 let Some(node) = anchors.get(&anchor) else {
+                    if stack_anchors.contains(&anchor) {
+                        attach(&mut stack, &mut root, Node::RecursiveAlias);
+                        continue;
+                    }
                     return fail(Failure::Alias);
                 };
                 expanded = expanded.saturating_add(size(node));
-                if expanded > MAX_NODES {
+                if expanded > MAX_NODES || !charge(node) {
                     return fail(Failure::Nodes);
                 }
                 attach(&mut stack, &mut root, node.clone());
