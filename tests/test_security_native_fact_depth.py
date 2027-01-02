@@ -177,3 +177,39 @@ def test_nested_distinct_dense_name_sets_do_not_expand_to_python_sets():
     assert sum(len(row["used_direct"]) for row in parser.functions.values()) == 10000
     assert sum(len(row["used_children"]) for row in parser.functions.values()) == depth - 1
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
+
+
+def test_function_boundary_ids_precede_descendants_in_decorators_and_defaults():
+    import ast
+
+    source = (
+        "import os\n"
+        "@decorator(lambda: decorator_load)\n"
+        "async def outer(arg=(lambda value=(lambda: default_load): value)):\n"
+        "    @nested_decorator(lambda: nested_decorator_load)\n"
+        "    def inner(arg=(lambda: nested_default_load)):\n"
+        "        return lambda: body_load\n"
+        "    return inner\n"
+        "os.getenv('SYNTHETIC_TOKEN')\n"
+    )
+    tree = ast.parse(source)
+    parser = python_facts.ParserFacts(tree)
+    boundaries = [
+        node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+    ]
+    assert len(boundaries) == 8
+    assert [parser.ids[id(node)] for node in boundaries] == list(range(1, len(boundaries) + 1))
+    parser.node(tree)
+
+    def expanded(identifier):
+        row = parser.functions[str(identifier)]
+        assert all(child > identifier for child in row["used_children"])
+        names = set(row["used_direct"])
+        for child in row["used_children"]:
+            names.update(expanded(child))
+        return names
+
+    for node in boundaries:
+        expected = {item.id for item in ast.walk(node) if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load)}
+        assert expanded(parser.ids[id(node)]) == expected
+    assert receipt(Path("synthetic.py"), source)["python_lines"] == [8]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+from collections import deque
 from pathlib import Path
 from typing import cast
 
@@ -101,21 +102,23 @@ class ParserFacts:
             for n in tree.body
         )
         self.functions = {}
-        self.ids = {
-            id(n): i + 1
-            for i, n in enumerate(
-                n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
-            )
-        }
-        # Each unique CPython parser node is visited once per fact family,
-        # rather than recursing through language nesting or repeated headers.
-        # Each structural traversal charges each distinct AST node at most
-        # once. The used-name walk charges each occurrence within its nearest
-        # enclosing function once, plus one extra pop per nested function:
-        # postorder guarantees its complete descendant set is cached before
-        # the enclosing walk reaches that boundary. ast.walk counts shared
-        # CPython operator/context occurrences, so 4N covers all three walks.
-        self.budget = 4 * sum(1 for _ in ast.walk(tree)) + 4
+        # Register every function boundary before projecting any facts.
+        # Explicit breadth-first order preserves the historical CPython walk
+        # while guaranteeing each descendant ID is greater than its ancestor.
+        self.ids = {}
+        pending = deque([tree])
+        count = 0
+        while pending:
+            node = pending.popleft()
+            count += 1
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                self.ids[id(node)] = len(self.ids) + 1
+            pending.extend(ast.iter_child_nodes(node))
+        # Each of the two structural fact traversals charges a unique node
+        # once. Direct-name observation visits each occurrence in its nearest
+        # enclosing function, plus one boundary pop for each nested function.
+        # Shared CPython operator/context occurrences count toward N.
+        self.budget = 4 * count + 4
         self._nodes_cache = {}
         self._locals_cache = {}
 
