@@ -33,6 +33,10 @@
 //!   suffix (`python3` to `python3.14`); a link that renames some other
 //!   program into `kubectl` does not.
 //!
+//! A cluster client is held to one more: it lies in no other project either.
+//! It is handed the user's cluster login, and a neighbouring checkout's `bin`
+//! holds what that project, or an earlier session in it, wrote.
+//!
 //! This proves only which file the word names. The basename still decides
 //! what the command may do with it, exactly as it does for a bare name.
 use std::path::Path;
@@ -107,9 +111,14 @@ pub(super) fn installed_program(
     ) {
         return false;
     }
-    let Ok(cwd) = std::fs::canonicalize(cwd) else {
+    let (Ok(cwd), Ok(home)) = (std::fs::canonicalize(cwd), std::fs::canonicalize(home)) else {
         return false;
     };
+    let name = program.to_string_lossy().to_ascii_lowercase();
+    let cluster_client = name.strip_suffix(".exe").unwrap_or(&name) == "kubectl";
+    if cluster_client && (in_a_project(&binaries, &home) || in_a_project(&resolved, &home)) {
+        return false;
+    }
     let workspace = nearest_checkout(&cwd).unwrap_or(cwd);
     !binaries.starts_with(&workspace) && !resolved.starts_with(&workspace)
 }
@@ -139,6 +148,28 @@ fn nearest_checkout(cwd: &Path) -> Option<std::path::PathBuf> {
     cwd.ancestors()
         .find(|directory| directory.join(".git").symlink_metadata().is_ok())
         .map(Path::to_path_buf)
+}
+
+/// Package managers whose own folder is a Git checkout.
+const PACKAGE_PREFIXES: [&str; 3] = ["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"];
+
+/// Whether a Git checkout that is somebody's project holds `path`. A home
+/// folder kept in Git is not one, and neither is a version manager cloned
+/// straight into it under a hidden name, such as `~/.asdf`.
+fn in_a_project(path: &Path, home: &Path) -> bool {
+    path.ancestors()
+        .filter(|folder| folder.join(".git").symlink_metadata().is_ok())
+        .any(|checkout| {
+            let hidden_in_home = checkout.parent() == Some(home)
+                && checkout
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+            checkout != home
+                && !hidden_in_home
+                && !PACKAGE_PREFIXES
+                    .iter()
+                    .any(|prefix| checkout == Path::new(prefix))
+        })
 }
 
 #[cfg(unix)]
