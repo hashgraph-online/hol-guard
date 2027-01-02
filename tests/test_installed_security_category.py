@@ -114,14 +114,19 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     actual_literals, actual_runtime = security.check_credential_access(tmp_path)
     actual_approval = security.check_no_approval_bypass_defaults(tmp_path)
-    assert not actual_literals.passed and actual_runtime.passed and not actual_approval.passed, (
-        [(command, names) for _, command, names in calls],
-        outcomes,
-        projection_errors,
-        actual_literals.completed,
-        actual_runtime.completed,
-        actual_approval.completed,
-    )
+    if actual_literals.passed or not actual_runtime.passed or actual_approval.passed:
+        pytest.fail(
+            json.dumps(
+                {
+                    "calls": [(command, names) for _, command, names in calls],
+                    "outcomes": outcomes,
+                    "projection_errors": projection_errors,
+                    "completed": [actual_literals.completed, actual_runtime.completed, actual_approval.completed],
+                },
+                indent=2,
+            ),
+            pytrace=False,
+        )
     assert {(f.file_path, f.line_number) for f in actual_literals.findings} == {
         ("config.toml", 1),
         ("large.txt", 2),
