@@ -108,10 +108,9 @@ pub fn kind(d: &Value) -> &'static str {
     }
     if !m.get("name").and_then(Value::as_str).is_some_and(kebab)
         || !m.get("version").and_then(Value::as_str).is_some_and(semver)
-        || !m
-            .get("description")
+        || m.get("description")
             .and_then(Value::as_str)
-            .is_some_and(|s| !s.is_empty())
+            .is_none_or(str::is_empty)
     {
         return "invalid";
     }

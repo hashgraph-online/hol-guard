@@ -110,7 +110,6 @@ pub fn run(d: &Value) -> Option<Value> {
     }
     let kind = d["kind"].as_str()?;
     let path = manifest_path(&root, &d["manifest"]);
-    let mcp = eco == "mcp";
     let main_limit = match eco {
         "mcp" => 2 * 1024 * 1024,
         "cursor" | "agent-plugins" => 1024 * 1024,

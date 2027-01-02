@@ -107,7 +107,7 @@ def project(body: dict[str, object]) -> object:
     data = bytearray()
     digest = None
     total = None
-    encoded = _json(body)
+    encoded = base64.b64encode(_json(body).encode("ascii")).decode("ascii")
     while True:
         frame = _json({"schema": _SCHEMA, "body": encoded, "offset": len(data)})
         if len(frame) > 3 * 1024 * 1024:

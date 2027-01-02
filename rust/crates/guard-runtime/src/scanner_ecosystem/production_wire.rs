@@ -30,7 +30,10 @@ pub fn answer(bytes: &[u8]) -> Value {
     if request.schema != SCHEMA {
         return fail();
     }
-    let Ok(body) = serde_json::from_str::<Value>(&request.body) else {
+    let Ok(decoded) = STANDARD.decode(&request.body) else {
+        return fail();
+    };
+    let Ok(body) = serde_json::from_slice::<Value>(&decoded) else {
         return fail();
     };
     if !body.is_object() {
@@ -85,4 +88,22 @@ pub fn answer(bytes: &[u8]) -> Value {
     let end = result.len().min(request.offset.saturating_add(PAGE));
     json!({"schema":SCHEMA,"result":"page","start":request.offset,"next":end,"total":result.len(),
         "request_sha256":format!("{:x}",Sha256::digest(bytes)),"result_sha256":format!("{:x}",Sha256::digest(&result)),"data":STANDARD.encode(&result[request.offset..end])})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn large_escaped_marketplace_entry_fits_bounded_wire() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let entry = json!({"name":"example","source":".","description":"\"".repeat(400_000)});
+        let body = json!({"op":"parse","root":super::super::path_codec::encode(root.as_os_str()),"ecosystem":"claude","kind":"single-plugin","entry_json":entry.to_string(),"overlay":false});
+        let frame = serde_json::to_vec(
+            &json!({"schema":SCHEMA,"body":STANDARD.encode(body.to_string()),"offset":0}),
+        )
+        .unwrap();
+        assert!(frame.len() < MAX_REQUEST);
+        assert_eq!(answer(&frame)["result"], "page");
+    }
 }

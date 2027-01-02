@@ -73,8 +73,8 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
     let overlay_unchecked = !m["extensions"]["com.openai"].is_object()
         && overlay_present
         && !overlay_manifest.is_object();
-    if !overlay_unchecked
-        && !(capped.iter().any(Value::is_string) && capped.iter().any(Value::is_object))
+    if !(overlay_unchecked
+        || capped.iter().any(Value::is_string) && capped.iter().any(Value::is_object))
     {
         config_refs.extend(capped.iter().filter_map(Value::as_str));
     }

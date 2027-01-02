@@ -198,12 +198,10 @@ pub fn run(d: &Value) -> Option<Value> {
                 p,
                 if matches!(n, "mcp.json" | ".mcp.json" | "server.json") {
                     LIMIT
+                } else if n == "package.json" && enabled("deepseek-harness") {
+                    32 * 1024 * 1024
                 } else {
-                    if n == "package.json" && enabled("deepseek-harness") {
-                        32 * 1024 * 1024
-                    } else {
-                        1024 * 1024
-                    }
+                    1024 * 1024
                 },
             );
             if n == "package.json"

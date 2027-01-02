@@ -90,8 +90,8 @@ pub fn dedupe(d: &Value) -> Value {
         .filter_map(|&i| {
             let c = &candidates[i];
             let eco = string(&c["ecosystem"]);
-            (!["agent-plugins", "cursor", "mcp", "skill"].contains(&eco)
-                && !(eco == "claude" && c["kind"] == "marketplace"))
+            (!(["agent-plugins", "cursor", "mcp", "skill"].contains(&eco)
+                || eco == "claude" && c["kind"] == "marketplace"))
                 .then_some(string(&c["resolved_root"]))
         })
         .collect();
