@@ -207,3 +207,184 @@ fn a_heredoc_body_is_copied_as_it_stands() {
     assert_eq!(rewrite(&format!("{body}n=$(wc -l out.log)")), None);
     assert_eq!(rewrite("n=$(wc -l < out.log); cat <<<\"$n\""), None);
 }
+
+/// This exercises only the projection decision seam. The mock's required
+/// containment is intentionally not launchable in an empty raw context.
+#[test]
+fn an_unlaunchable_projected_sandbox_keeps_the_raw_refusal() {
+    use std::cell::Cell;
+
+    use guard_contracts::{
+        PreToolActionTypeV1, PreToolActionV1, PreToolOperationV1, PreToolResultV1,
+        PRE_TOOL_ACTION_V1_SCHEMA, PRE_TOOL_RESULT_V1_SCHEMA,
+    };
+    use serde_json::json;
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"echo "$(wc -l < out.log)""#}
+    });
+    let raw = PreToolResultV1 {
+        schema: PRE_TOOL_RESULT_V1_SCHEMA.to_owned(),
+        version: 1,
+        authority: "rust".to_owned(),
+        action: PreToolActionV1 {
+            schema: PRE_TOOL_ACTION_V1_SCHEMA.to_owned(),
+            version: 1,
+            harness: "zcode".to_owned(),
+            event: "PreToolUse".to_owned(),
+            action_type: PreToolActionTypeV1::Command,
+            operation: PreToolOperationV1::Unknown,
+            bounded: false,
+            sensitive_target: false,
+        },
+        decision: "deny".to_owned(),
+        policy_action: "block".to_owned(),
+        minimum_action: "block".to_owned(),
+        reason_code: "native_command_extension_evaluation_failed".to_owned(),
+        reason: "synthetic raw refusal".to_owned(),
+        explicitly_benign: false,
+        command_extensions: None,
+        prompt_risk_classes: Vec::new(),
+    };
+    let projected = PreToolResultV1 {
+        minimum_action: "sandbox-required".to_owned(),
+        policy_action: "sandbox-required".to_owned(),
+        reason_code: crate::pretool::workspace_contained::REASON.to_owned(),
+        reason: "synthetic projected containment".to_owned(),
+        ..raw.clone()
+    };
+    let calls = Cell::new(0);
+    let result = super::rejudge(
+        raw.clone(),
+        &payload,
+        crate::pretool::PathContext::default(),
+        |rewritten| {
+            assert_ne!(rewritten, &payload);
+            assert_eq!(
+                rewritten.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&json!(true)),
+                calls.get() == 1,
+            );
+            calls.set(calls.get() + 1);
+            projected.clone()
+        },
+    );
+    assert_eq!(
+        calls.get(),
+        2,
+        "judge must check the mandatory floor without optional entry"
+    );
+    assert_eq!(
+        result, raw,
+        "unlaunchable containment must not become review"
+    );
+}
+
+#[test]
+fn a_box_only_optional_entry_keeps_the_plain_review_for_two_substitutions() {
+    use serde_json::json;
+    use std::cell::Cell;
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"s="$(wc -l < README.md) $(wc -c < README.md)"; echo "$s""#}
+    });
+    let mut raw = super::super::omp_bash_cwd_missing("claude-code", "PreToolUse");
+    raw.reason_code = "native_command_extension_evaluation_failed".into();
+    let mut reviewed = raw.clone();
+    reviewed.minimum_action = "review".into();
+    reviewed.policy_action = "review".into();
+    reviewed.decision = "deny".into();
+    reviewed.reason_code = "native_command_review_required".into();
+    reviewed.action.sensitive_target = false;
+    reviewed.explicitly_benign = false;
+    let mut boxed = reviewed.clone();
+    boxed.minimum_action = "sandbox-required".into();
+    boxed.policy_action = "sandbox-required".into();
+    boxed.reason_code = crate::pretool::workspace_contained::REASON.into();
+
+    for (second, expected) in [
+        (reviewed.clone(), reviewed.clone()),
+        (boxed.clone(), raw.clone()),
+        (
+            {
+                let mut value = reviewed.clone();
+                value.minimum_action = "allow".into();
+                value.policy_action = "allow".into();
+                value.decision = "allow".into();
+                value
+            },
+            raw.clone(),
+        ),
+        (
+            {
+                let mut value = reviewed.clone();
+                value.reason_code = "native_command_extension_evaluation_timed_out".into();
+                value
+            },
+            raw.clone(),
+        ),
+        (
+            {
+                let mut value = reviewed.clone();
+                value.action.sensitive_target = true;
+                value
+            },
+            raw.clone(),
+        ),
+    ] {
+        let calls = Cell::new(0);
+        let result = super::rejudge(
+            raw.clone(),
+            &payload,
+            crate::pretool::PathContext::default(),
+            |rewritten| {
+                let disabled =
+                    rewritten.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&json!(true));
+                assert_eq!(disabled, calls.get() == 1);
+                calls.set(calls.get() + 1);
+                if disabled {
+                    second.clone()
+                } else {
+                    boxed.clone()
+                }
+            },
+        );
+        assert_eq!(calls.get(), 2);
+        assert_eq!(result, expected);
+    }
+    for first in [
+        {
+            let mut value = boxed.clone();
+            value.action.sensitive_target = true;
+            value
+        },
+        {
+            let mut value = boxed.clone();
+            value.reason = crate::contained_entry::UNFINISHED_ENTRY_REASON.into();
+            value
+        },
+        {
+            let mut value = boxed.clone();
+            value.reason_code = "intrinsic-profile".into();
+            value
+        },
+    ] {
+        let calls = Cell::new(0);
+        let result = super::rejudge(
+            raw.clone(),
+            &payload,
+            crate::pretool::PathContext::default(),
+            |rewritten| {
+                assert_ne!(
+                    rewritten.get(crate::contained_entry::UNREACHABLE_FIELD),
+                    Some(&json!(true))
+                );
+                calls.set(calls.get() + 1);
+                first.clone()
+            },
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result, raw);
+    }
+}
