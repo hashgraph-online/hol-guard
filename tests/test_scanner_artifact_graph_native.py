@@ -129,10 +129,33 @@ def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.Mon
     def no_dispatch(*_args: object, **_kwargs: object) -> None:
         pytest.fail("a report outside the canonical transport bound must not dispatch")
 
-    monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size)
+    monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size - 1)
     monkeypatch.setattr(runtime_request, "runtime_answer", no_dispatch)
     with pytest.raises(artifact_graph.ArtifactGraphUnavailableError, match="bound"):
         artifact_graph._request(wire)
+
+    def at_limit(_feature, _command, raw, **_options):
+        assert len(raw.encode("utf-8")) == utf8_size
+        assert json.loads(raw) == json.loads(json.dumps(wire))
+        return {"schema": artifact_graph._SCHEMA, "result": "report"}
+
+    monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size)
+    monkeypatch.setattr(runtime_request, "runtime_answer", at_limit)
+    assert artifact_graph._request(wire)["result"] == "report"
+
+
+@pytest.mark.usefixtures("native_hook_force")
+def test_supplementary_unicode_package_fits_native_graph() -> None:
+    initial = _sample()
+    labels = tuple(f"tools:{'😀' * 170}:{index:03}" for index in range(512))
+    sample = replace(initial, packages=(replace(initial.packages[0], declared_capabilities=labels),))
+    wire = artifact_graph.graph_input(sample)
+    assert len(json.dumps(wire, ensure_ascii=True)) > artifact_graph._LIMIT
+    assert len(json.dumps(wire, ensure_ascii=False).encode("utf-8")) < artifact_graph._LIMIT
+    graph, _ = artifact_graph.project_artifact_graph(sample)
+    package = next(node for node in graph["nodes"] if node["kind"] == "package")
+    assert package["declaredCapabilities"] == sorted(labels)
+    assert graph["truncated"] is True
 
 
 @pytest.mark.parametrize(

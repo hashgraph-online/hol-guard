@@ -87,7 +87,8 @@ def _request(snapshot: object, evidence: object, artifact: object) -> str | None
         elif isinstance(entry, dict) and entry.keys() <= _PUBLIC_BEHAVIOR:
             receipts = entry.get("receipts")
             if isinstance(receipts, list) and any(
-                isinstance(receipt, dict) and not receipt.keys() <= _PUBLIC_RECEIPT for receipt in receipts
+                isinstance(receipt, dict) and (not receipt.keys() <= _PUBLIC_RECEIPT or receipt.get("name") is not None)
+                for receipt in receipts
             ):
                 return None
             records.append(entry)

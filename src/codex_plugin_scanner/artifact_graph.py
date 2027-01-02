@@ -78,14 +78,8 @@ def _request(args: dict[str, object], *, deadline: float | None = None) -> dict[
         request = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         if len(request.encode("utf-8")) > _LIMIT:
             raise _GraphCapacityError("Native artifact graph input exceeds its bound.")
-        if not request.isascii():
-            # Rust hashes a package's string identity with CPython ASCII escaping.
-            # Bounding the whole request in that encoding also bounds each identity.
-            request = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
     except (TypeError, ValueError) as exc:
         raise ArtifactGraphUnavailableError("Native artifact graph input is not representable.") from exc
-    if len(request) > _LIMIT:
-        raise _GraphCapacityError("Native artifact graph input exceeds its bound.")
 
     dispatched = False
 
@@ -197,11 +191,13 @@ def _graph(value: object, artifact_kind: str) -> dict[str, object]:
 
 def _take(rows: Sequence[object], start: int, base: Mapping[str, object], field: str) -> int:
     """Bound the actual encoded request, including the current native state."""
-    size = len(json.dumps({"schema": _SCHEMA, **base, field: []}, ensure_ascii=True, separators=(",", ":")))
+    size = len(
+        json.dumps({"schema": _SCHEMA, **base, field: []}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
     end = start
     # Leave half the direct budget for delta output and structural overhead.
     while end < len(rows):
-        item = len(json.dumps(rows[end], ensure_ascii=True, separators=(",", ":")))
+        item = len(json.dumps(rows[end], ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         if size + item + int(end > start) > _LIMIT // 2:
             if end == start:
                 # A single portable package may use the full native request.

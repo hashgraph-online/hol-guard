@@ -256,6 +256,15 @@ uv sync --extra dev --extra cisco --group cisco-mcp --python 3.13
 uv run plugin-scanner scan . --cisco-skill-scan on --cisco-mcp-scan on
 ```
 
+The published container includes the source-bound Linux native wheel. To build the
+image locally, place the matching Linux native wheel for the checkout in
+`native-dist/` (the release wheel build produces it), then run:
+
+```bash
+docker build --build-arg GUARD_SOURCE_SHA="$(git rev-parse HEAD)" \
+  --build-arg GUARD_VERSION="$(python scripts/sync_repo_version.py --check)" .
+```
+
 The published `cisco` extra provides skill scanning; the separate `cisco-mcp` group supplies the MCP scanner. Dependency versions and Python constraints are maintained in [`pyproject.toml`](pyproject.toml).
 
 ## Ecosystem Support

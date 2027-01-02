@@ -74,3 +74,16 @@ def test_installed_task_coverage_remains_exact_after_finding_batches(different, 
     assert json.dumps(actual) == json.dumps(expected)
     assert actual["status"] == ("changed" if different else "unknown")
     assert actual["reason"] == "task_coverage_unavailable"
+
+
+def test_private_receipt_name_never_crosses_native_boundary(monkeypatch):
+    from codex_plugin_scanner import task_coverage
+
+    from tests.test_task_coverage_comparison import _rehash, task_side
+
+    report = task_side("2025-11-25")["universal"]
+    evidence = report["evidence"]
+    evidence[0]["receipts"][0]["name"] = "synthetic-private-receipt"
+    _rehash(evidence[0])
+    monkeypatch.setattr(task_coverage, "runtime_answer", lambda *_a, **_k: pytest.fail("private name sent"))
+    assert not task_coverage.task_absence_measured(report["capabilitySnapshot"], evidence, report["artifact"])

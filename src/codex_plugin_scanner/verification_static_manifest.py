@@ -271,6 +271,7 @@ def _project_chunk(
         "scanner-static-verification",
         prepare,
         deadline=deadline,
+        status_timeout_seconds=20.0,
         output_limit=1024 * 1024,
         bounded_input=True,
         allow_bundled_helper=True,
@@ -363,13 +364,13 @@ def project_static_verification(root: Path, *, include_manifest: bool) -> list[V
         marketplace, label = market
         plugins = marketplace.get("plugins")
         if not isinstance(plugins, list) or len(plugins) <= _MAX_ROWS:
-            cases = _project_chunk(manifest, marketplace, 0, assets, label, time.monotonic() + 5.0)
+            cases = _project_chunk(manifest, marketplace, 0, assets, label, time.monotonic() + 25.0)
             return cases if cases is not None else unavailable()
 
         # Each native receipt carries global plugin indices. Merge only the
         # rendered report messages in their original order; no Python verdict
         # engine or fallback is consulted.
-        deadline = time.monotonic() + 30.0
+        deadline = time.monotonic() + 50.0
         combined: list[VerificationCase] | None = None
         issues: dict[str, list[str]] = {"discovery simulation": [], "policy metadata": []}
         for start in range(0, len(plugins), _MAX_ROWS):
