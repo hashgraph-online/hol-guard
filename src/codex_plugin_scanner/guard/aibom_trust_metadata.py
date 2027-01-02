@@ -8,18 +8,25 @@ authority.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
 from ..checks.manifest_native import NativeManifestValidationError
 from ..checks.skill_security import resolve_skill_security_context
-from ..models import ScanOptions, Severity
-from ..trust_instruction_scoring import InstructionTrustInput, instruction_trust_input, legacy_instruction_domain
+from ..models import ScanOptions
+from ..trust_instruction_scoring import (
+    InstructionTrustInput,
+    instruction_trust_input,
+    legacy_instruction_domain,
+)
 from ..trust_mcp_scoring import (
+    McpManifestFacts,
     McpSurfaceFacts,
-    build_mcp_domain,
+    build_mcp_manifest_domain_from_facts,
     build_mcp_surface_domain_from_facts,
+    mcp_manifest_facts,
     mcp_surface_facts,
 )
 from ..trust_models import TrustDomainScore
@@ -27,6 +34,7 @@ from ..trust_plugin_scoring import build_plugin_domain
 from ..trust_skill_scoring import build_skill_domain
 from .aibom_mcp_surface_runtime import (
     bounded_mcp_surface_label,
+    mcp_manifest_claims_home,
     mcp_surface_claims_home,
     native_mcp_surface_claims,
 )
@@ -35,10 +43,12 @@ from .aibom_scanner_attribution import (
     _MCP_ITEM_KINDS,
     _cisco_layer_requests,
     _cisco_run_target_path,
+    _finding_request,
     _local_mcp_security_findings,
     _local_skill_security_findings,
     _matches_mcp_cisco_run,
     _matches_skill_cisco_run,
+    _run_request,
     _trust_root_for_artifact,
 )
 from .native_aibom_attribution import (
@@ -51,6 +61,8 @@ from .native_aibom_attribution import (
 from .native_context import _native_runtime_status_memo
 from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 from .trust_metadata_boundary import separate_untrusted_adapter_trust_metadata
+
+_LOGGER = logging.getLogger(__name__)
 
 _INSTRUCTION_TRUST_FEATURE = "aibom-instruction-trust-claims-v2"
 _MAX_INSTRUCTION_BYTES = 256 * 1024
@@ -92,17 +104,6 @@ _LOCAL_BASELINE_ITEM_KINDS = frozenset(
         "skill",
     }
 )
-# The scanner metadata the claims read; paths and other keys stay here.
-_RUN_METADATA_KEYS = (
-    "analyzersUsed",
-    "findingsBySeverity",
-    "mode",
-    "policyName",
-    "scanMode",
-    "skillsScanned",
-    "skillsSkipped",
-    "targetsScanned",
-)
 
 
 def trust_resolution_from_domain(
@@ -134,13 +135,30 @@ def apply_local_trust_metadata(
     if item_kind in _LOCAL_BASELINE_ITEM_KINDS:
         try:
             domain = _local_trust_domain_for_artifact(
-                artifact, item_kind=item_kind, metadata=enriched, workspace_dir=workspace_dir, attribution=projection
+                artifact,
+                item_kind=item_kind,
+                metadata=enriched,
+                workspace_dir=workspace_dir,
+                attribution=projection,
             )
         except NativeManifestValidationError:
             domain = None
     instruction: InstructionTrustInput | None = None
-    mcp_surface: McpSurfaceFacts | None = None
+    mcp_surface: McpSurfaceFacts | McpManifestFacts | None = None
     mcp_surface_home: Path | None = None
+    if isinstance(domain, McpManifestFacts):
+        try:
+            mcp_surface_home = mcp_manifest_claims_home()
+        except NativeRunnerAuthorityError:
+            # Keep independent scanner/layer evidence; do not synthesize a
+            # legacy baseline when the current manifest selection is uncertain.
+            _LOGGER.warning("aibom_mcp_manifest_selection_unavailable")
+            domain = None
+        else:
+            if mcp_surface_home is None:
+                domain = build_mcp_manifest_domain_from_facts(domain)
+            else:
+                mcp_surface, domain = domain, None
     if isinstance(domain, McpSurfaceFacts):
         if bounded_mcp_surface_label(domain.name):
             mcp_surface_home = mcp_surface_claims_home()
@@ -197,8 +215,19 @@ def apply_local_trust_metadata(
             security=security,
         )
     except NativeRunnerAuthorityError:
-        # One item's claims never abort the inventory; it ships without them.
-        return enriched
+        if not isinstance(mcp_surface, McpManifestFacts):
+            return enriched
+        _LOGGER.warning("aibom_mcp_manifest_baseline_unavailable")
+        if not (cisco_layers or security is not None):
+            return enriched
+        # Preserve independent evidence without retrying the manifest baseline.
+        mcp_surface = None
+        try:
+            claims = _native_trust_claims(
+                captured_at=captured_at, domain=None, cisco_layers=cisco_layers, security=security
+            )
+        except NativeRunnerAuthorityError:
+            return enriched
     if (
         domain is not None
         or mcp_surface is not None
@@ -246,7 +275,7 @@ def _native_trust_claims(
     captured_at: str,
     domain: TrustDomainScore | None,
     instruction: InstructionTrustInput | None = None,
-    mcp_surface: McpSurfaceFacts | None = None,
+    mcp_surface: McpSurfaceFacts | McpManifestFacts | None = None,
     mcp_surface_home: Path | None = None,
     cisco_layers: list[dict[str, object]] | None = None,
     security: dict[str, object] | None = None,
@@ -275,7 +304,10 @@ def _native_trust_claims(
     }
     if instruction is not None:
         kind = "aibom_instruction_trust_claims"
-        args["instruction"] = {**asdict(instruction), "term_text": _instruction_term_text(instruction.text)}
+        args["instruction"] = {
+            **asdict(instruction),
+            "term_text": _instruction_term_text(instruction.text),
+        }
     answer = native_runner_authority(kind, args)
     if not isinstance(answer.get("layers"), list) or not all(key in answer for key in ("resolution", "local_security")):
         raise NativeRunnerAuthorityError("native_runner_authority_result_invalid")
@@ -308,42 +340,6 @@ def _domain_request(domain: TrustDomainScore) -> dict[str, object]:
             }
             for adapter in domain.adapters
         ],
-    }
-
-
-def _run_request(run: object) -> dict[str, object]:
-    raw_metadata = getattr(run, "metadata", None)
-    metadata = (
-        {key: raw_metadata[key] for key in _RUN_METADATA_KEYS if key in raw_metadata}
-        if isinstance(raw_metadata, dict)
-        else None
-    )
-    severities: list[str] = []
-    for finding in tuple(getattr(run, "findings", ()) or ()):
-        severity = getattr(getattr(finding, "severity", None), "value", getattr(finding, "severity", None))
-        if isinstance(severity, str):
-            severities.append(severity)
-    duration_ms = getattr(run, "duration_ms", None)
-    return {
-        "status": str(getattr(run, "status", "unknown")),
-        "message": str(getattr(run, "message", "")),
-        "source": str(getattr(run, "source", "unknown")),
-        "duration_ms": duration_ms if isinstance(duration_ms, int) else None,
-        "metadata": metadata,
-        "finding_severities": severities,
-    }
-
-
-def _finding_request(finding: object, *, file: str) -> dict[str, object]:
-    severity = getattr(finding, "severity", None)
-    description = getattr(finding, "description", None)
-    title = getattr(finding, "title", None)
-    return {
-        "rule_id": str(getattr(finding, "rule_id", "unknown")),
-        "severity": severity.value if isinstance(severity, Severity) else str(severity),
-        "file": file,
-        "description": description if isinstance(description, str) else None,
-        "title": title if isinstance(title, str) else None,
     }
 
 
@@ -383,7 +379,9 @@ def _local_skill_security_request(
         "entity_type": "skill",
         "run": _run_request(run),
         "findings": _local_skill_security_findings(
-            run, skill_root=trust_root, render_finding=lambda finding, file: _finding_request(finding, file=file)
+            run,
+            skill_root=trust_root,
+            render_finding=lambda finding, file: _finding_request(finding, file=file),
         ),
     }
 
@@ -437,7 +435,7 @@ def _local_trust_domain_for_artifact(
     metadata: dict[str, object],
     workspace_dir: Path | None,
     attribution: Attribution | None = None,
-) -> TrustDomainScore | InstructionTrustInput | McpSurfaceFacts | None:
+) -> TrustDomainScore | InstructionTrustInput | McpSurfaceFacts | McpManifestFacts | None:
     trust_root = (
         attribution.root
         if attribution is not None
@@ -460,10 +458,8 @@ def _local_trust_domain_for_artifact(
                     return instruction_trust_input(file_path, role="skill_file", item_kind="skill")
         return None
     if item_kind == "mcp_server":
-        # Inventory already delegates claim authority to the native AIBOM operation.
-        # Keep its manifest materialization local until that operation accepts the
-        # rubric facts directly; never introduce a second subprocess per server.
-        return build_mcp_domain(trust_root, (), native=False) or mcp_surface_facts(
+        # The selected resident derives manifest claims from finite facts.
+        return mcp_manifest_facts(trust_root) or mcp_surface_facts(
             name=getattr(artifact, "name", None),
             command=getattr(artifact, "command", None),
             url=getattr(artifact, "url", None),

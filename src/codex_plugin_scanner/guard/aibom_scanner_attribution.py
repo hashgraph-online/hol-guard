@@ -6,6 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..models import Severity
+
 if TYPE_CHECKING:
     from .aibom_trust_metadata import InventoryItemKind
 
@@ -214,3 +216,56 @@ def _local_skill_security_findings(
             relative_file = "SKILL.md"
         results.append(render_finding(finding, relative_file))
     return results
+
+
+# The scanner metadata the claims read; paths and other keys stay here.
+_RUN_METADATA_KEYS = (
+    "analyzersUsed",
+    "findingsBySeverity",
+    "mode",
+    "policyName",
+    "scanMode",
+    "skillsScanned",
+    "skillsSkipped",
+    "targetsScanned",
+)
+
+
+def _run_request(run: object) -> dict[str, object]:
+    raw_metadata = getattr(run, "metadata", None)
+    metadata = (
+        {key: raw_metadata[key] for key in _RUN_METADATA_KEYS if key in raw_metadata}
+        if isinstance(raw_metadata, dict)
+        else None
+    )
+    severities: list[str] = []
+    for finding in tuple(getattr(run, "findings", ()) or ()):
+        severity = getattr(
+            getattr(finding, "severity", None),
+            "value",
+            getattr(finding, "severity", None),
+        )
+        if isinstance(severity, str):
+            severities.append(severity)
+    duration_ms = getattr(run, "duration_ms", None)
+    return {
+        "status": str(getattr(run, "status", "unknown")),
+        "message": str(getattr(run, "message", "")),
+        "source": str(getattr(run, "source", "unknown")),
+        "duration_ms": duration_ms if isinstance(duration_ms, int) else None,
+        "metadata": metadata,
+        "finding_severities": severities,
+    }
+
+
+def _finding_request(finding: object, *, file: str) -> dict[str, object]:
+    severity = getattr(finding, "severity", None)
+    description = getattr(finding, "description", None)
+    title = getattr(finding, "title", None)
+    return {
+        "rule_id": str(getattr(finding, "rule_id", "unknown")),
+        "severity": severity.value if isinstance(severity, Severity) else str(severity),
+        "file": file,
+        "description": description if isinstance(description, str) else None,
+        "title": title if isinstance(title, str) else None,
+    }

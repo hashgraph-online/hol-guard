@@ -67,7 +67,11 @@ def _manifest_rubric() -> _ManifestRubric:
         raise ValueError("Packaged MCP baseline digest mismatch.")
     return cast(
         _ManifestRubric,
-        _read_mcp_rubric("mcp-manifest-rubric.v1.json", "guard.mcp-manifest-rubric.v1", _MANIFEST_RUBRIC_SHA256),
+        _read_mcp_rubric(
+            "mcp-manifest-rubric.v1.json",
+            "guard.mcp-manifest-rubric.v1",
+            _MANIFEST_RUBRIC_SHA256,
+        ),
     )
 
 
@@ -77,15 +81,28 @@ def _score_fact(value: bool | int) -> int | None:
     return value
 
 
-def build_mcp_domain(
-    plugin_dir: Path, categories: tuple[CategoryResult, ...], *, native: bool = True
-) -> TrustDomainScore | None:
+@dataclass(frozen=True, slots=True)
+class McpManifestFacts:
+    parse_valid: bool
+    named: bool
+    endpoint: bool
+    shape: bool
+
+    def to_wire(self) -> dict[str, bool]:
+        return {
+            "parse_valid": self.parse_valid,
+            "named": self.named,
+            "endpoint": self.endpoint,
+            "shape": self.shape,
+        }
+
+
+def mcp_manifest_facts(plugin_dir: Path) -> McpManifestFacts | None:
     payload_state = load_mcp_payload(plugin_dir)
     if payload_state is None:
         return None
 
     payload = payload_state.payload
-    security_checks = category_checks(categories, "Security")
     remotes = payload.get("remotes")
     servers = payload.get("mcpServers")
     remote_entries = remotes if isinstance(remotes, list) else []
@@ -113,13 +130,37 @@ def build_mcp_domain(
         (remotes is None or isinstance(remotes, list)) and (servers is None or isinstance(servers, dict))
     )
 
+    return McpManifestFacts(
+        payload_state.parse_valid,
+        has_named_surfaces,
+        has_named_surfaces and secure_remote_urls and local_commands_valid,
+        config_shape,
+    )
+
+
+def build_mcp_domain(
+    plugin_dir: Path, categories: tuple[CategoryResult, ...], *, native: bool = True
+) -> TrustDomainScore | None:
+    facts = mcp_manifest_facts(plugin_dir)
+    if facts is None:
+        return None
+    return build_mcp_manifest_domain_from_facts(facts, categories, native=native)
+
+
+def build_mcp_manifest_domain_from_facts(
+    manifest: McpManifestFacts,
+    categories: tuple[CategoryResult, ...] = (),
+    *,
+    native: bool = False,
+) -> TrustDomainScore:
+    security_checks = category_checks(categories, "Security")
     facts: dict[str, bool | int] = {
-        "parse_valid": payload_state.parse_valid,
+        "parse_valid": manifest.parse_valid,
         "execution_score": round(check_percent(security_checks, "No dangerous MCP commands") * 100),
         "transport_score": round(check_percent(security_checks, "MCP remote transports are hardened") * 100),
-        "named": has_named_surfaces,
-        "endpoint": has_named_surfaces and secure_remote_urls and local_commands_valid,
-        "shape": config_shape,
+        "named": manifest.named,
+        "endpoint": manifest.endpoint,
+        "shape": manifest.shape,
     }
     rows = _manifest_rubric()["adapters"]
     expected = [_score_fact(facts[row["fact"]]) for row in rows]
@@ -180,7 +221,13 @@ def mcp_surface_facts(
         classified = "other"
     else:
         classified = ""
-    return McpSurfaceFacts(normalized_name, bool(normalized_command), bool(normalized_url), secure_endpoint, classified)
+    return McpSurfaceFacts(
+        normalized_name,
+        bool(normalized_command),
+        bool(normalized_url),
+        secure_endpoint,
+        classified,
+    )
 
 
 def build_mcp_surface_domain(
@@ -213,7 +260,8 @@ _SURFACE_SHA256 = "b6fde2d54f330c7d10bd38356b51dbad10cf28206332a5645f21355925130
 @lru_cache(maxsize=1)
 def _surface_rubric() -> _SurfaceRubric:
     return cast(
-        _SurfaceRubric, _read_mcp_rubric("mcp-surface-rubric.v1.json", "guard.mcp-surface-rubric.v1", _SURFACE_SHA256)
+        _SurfaceRubric,
+        _read_mcp_rubric("mcp-surface-rubric.v1.json", "guard.mcp-surface-rubric.v1", _SURFACE_SHA256),
     )
 
 

@@ -135,7 +135,18 @@ if kind == "mixed":
     # A successful current finish beside the exact same older owner proves
     # both actual unknown-method/kind foreign-client projections worked.
     assert native_resident_client_ready(old.identity.path, home)
-    assert peer_identity() == old_peer
+    observed_peer = peer_identity()
+    changed_fields = tuple(
+        name
+        for name, before, after in zip(
+            ("runtime_sha256", "generation", "process_id", "process_start_marker"),
+            old_peer,
+            observed_peer,
+            strict=True,
+        )
+        if before != after
+    )
+    assert observed_peer == old_peer, f"mixed fleet peer identity changed: {changed_fields}"
 after = native_runtime_status()
 assert after.identity and (after.identity.path, after.identity.sha256) == (status.identity.path, status.identity.sha256)
 """
