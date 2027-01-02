@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import ast
 import re
-import sys
 from pathlib import Path
 from typing import cast
 
-from .python_fact_wire import IfChain, UsedNameMask, dense_names
+from .python_fact_wire import IfChain
 from .python_fact_wire import pack_facts as pack_facts
 
 MAX_RUNTIME_SOURCE = 128 * 1024
@@ -119,15 +118,6 @@ class ParserFacts:
         self.budget = 4 * sum(1 for _ in ast.walk(tree)) + 4
         self._nodes_cache = {}
         self._locals_cache = {}
-        self._used_cache: dict[int, UsedNameMask] = {}
-        self.used_name_table = sorted(
-            {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)}
-        )
-        self._name_ids = {name: index for index, name in enumerate(self.used_name_table)}
-        self._used_width = (len(self.used_name_table) + 7) // 8
-        self._used_intern: dict[UsedNameMask, UsedNameMask] = {}
-        # Charge unique compact masks, not the expanded transitive name sets.
-        self._used_memory = 16 * 1024 * 1024
 
     def spend(self):
         self.budget -= 1
@@ -208,40 +198,21 @@ class ParserFacts:
         return self._postorder(n, self._nodes_cache, self._node)
 
     def used_names(self, n):
-        # Each nested completed boundary contributes its shared sparse or
-        # dense membership, without retaining another expanded name set.
-        indices = set()
-        dense = 0
-        has_dense = False
+        # Observe only loads and immediate nested boundaries. Rust resolves
+        # transitive membership; no Python function keeps a copied child set.
+        names = set()
+        children = []
         pending = [n]
         while pending:
             item = pending.pop()
             self.spend()
-            if item is not n and id(item) in self._used_cache:
-                observed = self._used_cache[id(item)].bits
-                if isinstance(observed, tuple):
-                    indices.update(observed)
-                else:
-                    dense |= observed
-                    has_dense = True
+            if item is not n and id(item) in self.ids:
+                children.append(self.ids[id(item)])
                 continue
             if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
-                indices.add(self._name_ids[item.id])
+                names.add(item.id)
             pending.extend(ast.iter_child_nodes(item))
-        bits: int | tuple[int, ...]
-        if has_dense or len(indices) * 4 >= self._used_width:
-            bits = dense | dense_names(indices, self._used_width)
-        else:
-            bits = tuple(sorted(indices))
-        mask = UsedNameMask(bits)
-        result = self._used_intern.get(mask)
-        if result is None:
-            self._used_memory -= sys.getsizeof(mask) + sys.getsizeof(bits)
-            if self._used_memory < 0:
-                raise FactLimitError("Python used-name memory budget")
-            self._used_intern[mask] = result = mask
-        self._used_cache[id(n)] = result
-        return result
+        return {"used_direct": sorted(names), "used_children": sorted(children)}
 
     def _node(self, n):
         self.spend()
@@ -253,7 +224,7 @@ class ParserFacts:
                 "positional_only": [x.arg for x in args.posonlyargs],
                 "regular": [x.arg for x in args.args],
                 "keyword_only": [x.arg for x in args.kwonlyargs],
-                "used": self.used_names(n),
+                **self.used_names(n),
                 "parameters": _parameters(args),
                 "local_tree": [self.local(x) for x in body],
                 "body": self.nodes(body),
@@ -427,7 +398,7 @@ def collect(content):
         # A legitimate Python parse can exceed the transport's fact shape.
         # Preserve the incomplete state so the scanner refuses an unchecked result.
         return {"state": "native_fact_limit"}
-    return {"state": "parsed", "root": root, "functions": facts.functions, "used_name_table": facts.used_name_table}
+    return {"state": "parsed", "root": root, "functions": facts.functions}
 
 
 def python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:

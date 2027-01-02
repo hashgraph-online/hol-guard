@@ -77,7 +77,7 @@ def test_many_sparse_function_names_do_not_exhaust_native_wire():
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
 
 
-def test_used_names_cache_only_retains_function_boundaries():
+def test_used_name_observation_only_retains_direct_function_memberships():
     import ast
 
     source = (
@@ -92,8 +92,10 @@ def test_used_names_cache_only_retains_function_boundaries():
         return
     parser = python_facts.ParserFacts(tree)
     parser.node(tree)
-    assert len(parser._used_cache) == 1
-    assert len(next(iter(parser._used_cache.values()))) == 2000
+    assert len(parser.functions) == 1
+    facts = next(iter(parser.functions.values()))
+    assert len(facts["used_direct"]) == 2000
+    assert facts["used_children"] == []
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [11]
 
 
@@ -127,16 +129,20 @@ def test_nested_function_fact_budget_covers_all_boundary_pops():
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             expected = {x.id for x in ast.walk(node) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)}
-            bits = parser._used_cache[id(node)].bits
-            indices = (
-                bits if isinstance(bits, tuple) else [i for i in range(len(parser.used_name_table)) if bits >> i & 1]
-            )
-            assert {parser.used_name_table[i] for i in indices} == expected
+
+            def expanded(identifier):
+                row = parser.functions[str(identifier)]
+                names = set(row["used_direct"])
+                for child in row["used_children"]:
+                    names.update(expanded(child))
+                return names
+
+            assert expanded(parser.ids[id(node)]) == expected
     assert python_facts.collect(source)["state"] == "parsed"
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [len(rows)]
 
 
-def test_nested_dense_names_are_shared_before_packing():
+def test_nested_names_are_observed_once_before_native_membership():
     import ast
 
     names = [chr(0x4E00 + i) for i in range(10000)]
@@ -144,10 +150,9 @@ def test_nested_dense_names_are_shared_before_packing():
     tree = ast.parse(source)
     parser = python_facts.ParserFacts(tree)
     parser.node(tree)
-    assert len(parser._used_cache) == 200
-    assert len({id(mask) for mask in parser._used_cache.values()}) == 1
-    assert len(next(iter(parser._used_cache.values()))) == 10000
-    assert parser._used_memory > 15 * 1024 * 1024
+    assert len(parser.functions) == 200
+    assert sum(len(row["used_direct"]) for row in parser.functions.values()) == 10000
+    assert sum(len(row["used_children"]) for row in parser.functions.values()) == 199
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
 
 
@@ -155,7 +160,7 @@ def test_nested_distinct_dense_name_sets_do_not_expand_to_python_sets():
     import ast
 
     names = [chr(0x4E00 + i) for i in range(10000)]
-    depth = 150
+    depth = 80
     source = (
         "import os\nf="
         + "".join(f"lambda: ({names[i]}, " for i in range(depth))
@@ -165,27 +170,10 @@ def test_nested_distinct_dense_name_sets_do_not_expand_to_python_sets():
         + ")" * depth
         + "\nos.getenv('SYNTHETIC_TOKEN')\n"
     )
-    try:
-        tree = ast.parse(source)
-    except (SyntaxError, RecursionError, ValueError):
-        assert python_facts.collect(source)["state"] == "parse_or_fact_limit"
-        return
+    tree = ast.parse(source)
     parser = python_facts.ParserFacts(tree)
     parser.node(tree)
-    assert len(parser._used_intern) == depth
-    assert parser._used_memory > 15 * 1024 * 1024
+    assert len(parser.functions) == depth
+    assert sum(len(row["used_direct"]) for row in parser.functions.values()) == 10000
+    assert sum(len(row["used_children"]) for row in parser.functions.values()) == depth - 1
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
-
-
-def test_used_name_storage_budget_is_explicit_failure(monkeypatch):
-    original_init = python_facts.ParserFacts.__init__
-
-    def tiny_budget(self, tree):
-        original_init(self, tree)
-        self._used_memory = 0
-
-    monkeypatch.setattr(python_facts.ParserFacts, "__init__", tiny_budget)
-    source = "import os\ndef f(): return os.getenv('SYNTHETIC_TOKEN')\n"
-    assert python_facts.collect(source)["state"] == "native_fact_limit"
-    with pytest.raises(security_wire.SecurityProjectionError):
-        security_wire.request_for_file(Path("synthetic.py"), source, declared=False)

@@ -45,7 +45,8 @@ struct FlatFunctionWire {
     positional_only: Vec<String>,
     regular: Vec<String>,
     keyword_only: Vec<String>,
-    used_index: usize,
+    used_direct: Vec<String>,
+    used_children: Vec<usize>,
     parameters: Vec<String>,
     local_tree: Vec<LocalNode>,
     body: Vec<Node>,
@@ -58,12 +59,6 @@ struct FlatFacts {
     functions: BTreeMap<String, FlatFunctionWire>,
 }
 #[derive(Deserialize)]
-#[serde(untagged)]
-enum UsedMaskWire {
-    Dense(String),
-    Sparse(Vec<u32>),
-}
-#[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 enum PythonFacts {
     NotApplicable,
@@ -72,8 +67,6 @@ enum PythonFacts {
     FlatParsed {
         arena: Vec<(String, Value)>,
         strings: Vec<String>,
-        used_names: Vec<String>,
-        used_masks: Vec<UsedMaskWire>,
     },
     Parsed {
         root: Node,
@@ -273,87 +266,69 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
         PythonFacts::ParseOrFactLimit if applicable && n <= 128 * 1024 => {
             ("parse_or_fact_limit", BTreeSet::new(), true)
         }
-        PythonFacts::FlatParsed {
-            arena,
-            strings,
-            used_names,
-            used_masks,
-        } if complete && applicable && n <= 128 * 1024 => {
+        PythonFacts::FlatParsed { arena, strings } if complete && applicable && n <= 128 * 1024 => {
             let facts = super::python_fact_arena::decode(arena, strings, n)?;
             let parsed: FlatFacts = serde_json::from_value(facts).map_err(|_| INVALID)?;
             if parsed.state != "parsed"
                 || parsed.functions.len() > n
-                || used_names.len() > n
-                || used_masks.len() > parsed.functions.len()
-                || used_names.windows(2).any(|p| p[0] >= p[1])
+                || parsed
+                    .functions
+                    .values()
+                    .try_fold(0usize, |sum, f| {
+                        sum.checked_add(f.used_direct.len())?
+                            .checked_add(f.used_children.len())
+                    })
+                    .is_none_or(|count| count > n)
             {
                 return Err(INVALID.into());
             }
-            let names_budget = n.saturating_mul(64).saturating_add(1024 * 1024);
-            let remaining = used_names
-                .iter()
-                .try_fold(names_budget, |left, name| left.checked_sub(name.len()))
-                .ok_or(INVALID)?;
-            let width = used_names.len().div_ceil(8);
-            // Charge each function mask and name table against the wire bound.
-            use super::python_arguments::UsedMask;
-            let mut mask_budget = MAX_SINGLE_WIRE
-                .checked_sub(names_budget - remaining)
-                .ok_or(INVALID)?;
-            let encoded_width = width.div_ceil(3).checked_mul(4).ok_or(INVALID)?;
+            let names = parsed
+                .functions
+                .values()
+                .flat_map(|f| f.used_direct.iter())
+                .collect::<BTreeSet<_>>();
+            if names.len() > n {
+                return Err(INVALID.into());
+            }
             let used_map = Arc::new(
-                used_names
+                names
                     .into_iter()
                     .enumerate()
-                    .map(|(i, name)| (name, i))
+                    .map(|(i, name)| (name.clone(), i))
                     .collect::<BTreeMap<_, _>>(),
             );
-            // Charge storage before constructing any decoded membership set.
-            for wire in &used_masks {
-                let size = match wire {
-                    UsedMaskWire::Dense(encoded) if encoded.len() == encoded_width => width,
-                    UsedMaskWire::Dense(_) => return Err(INVALID.into()),
-                    UsedMaskWire::Sparse(indices) => {
-                        let size = indices.len().checked_mul(4).ok_or(INVALID)?;
-                        if size >= width
-                            || indices.windows(2).any(|w| w[0] >= w[1])
-                            || indices
-                                .last()
-                                .is_some_and(|&i| i as usize >= used_map.len())
-                        {
-                            return Err(INVALID.into());
-                        }
-                        size
-                    }
-                };
-                mask_budget = mask_budget.checked_sub(size).ok_or(INVALID)?;
-            }
-            let mut masks = Vec::with_capacity(used_masks.len());
-            for wire in used_masks {
-                let mask = match wire {
-                    UsedMaskWire::Sparse(indices) => UsedMask::Sparse(indices),
-                    UsedMaskWire::Dense(encoded) => {
-                        let mask = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
-                        if mask.len() != width
-                            || STANDARD.encode(&mask) != encoded
-                            || (used_map.len() % 8 != 0
-                                && mask
-                                    .last()
-                                    .is_some_and(|b| (*b >> (used_map.len() % 8)) != 0))
-                        {
-                            return Err(INVALID.into());
-                        }
-                        UsedMask::Dense(mask)
-                    }
-                };
-                masks.push(Arc::new(mask));
-            }
+            let graph = parsed
+                .functions
+                .iter()
+                .map(|(raw_id, f)| {
+                    let id = function_id(raw_id)?;
+                    let names = f
+                        .used_direct
+                        .iter()
+                        .map(|name| {
+                            u32::try_from(*used_map.get(name).ok_or(INVALID)?).map_err(|_| INVALID)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok((
+                        id,
+                        super::python_used_graph::DirectNames {
+                            names,
+                            children: f.used_children.clone(),
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, &'static str>>()?;
+            let masks = super::python_used_graph::build(
+                &graph,
+                used_map.len().div_ceil(8),
+                used_map.len(),
+            )?;
             let f = parsed
                 .functions
                 .into_iter()
                 .map(|(raw_id, x)| {
                     let id = function_id(&raw_id)?;
-                    let mask = masks.get(x.used_index).ok_or(INVALID)?.clone();
+                    let mask = masks.get(&id).ok_or(INVALID)?.clone();
                     Ok((
                         id,
                         Function {
@@ -369,7 +344,7 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
                         },
                     ))
                 })
-                .collect::<Result<BTreeMap<_, _>, &str>>()?;
+                .collect::<Result<BTreeMap<_, _>, &'static str>>()?;
             analyze_facts(&parsed.root, &f, n)?
         }
         PythonFacts::Parsed { root, functions }

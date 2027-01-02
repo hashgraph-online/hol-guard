@@ -12,6 +12,7 @@ mod python_fact_arena;
 mod python_literals;
 mod python_locals;
 mod python_scope;
+mod python_used_graph;
 mod python_word_table;
 pub(super) mod script_lex;
 mod secret_candidates;
