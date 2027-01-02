@@ -263,7 +263,7 @@ fn copy_root(
         meter.in_time()?;
         copy_file(source, file, &copy.join(file), &bytes, meter)
     })?;
-    meter.spend(bytes);
+    meter.spend(bytes)?;
     source.verify()?;
     for (file, copied) in files.into_iter().zip(copied) {
         match copied {

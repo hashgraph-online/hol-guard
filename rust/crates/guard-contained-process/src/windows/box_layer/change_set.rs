@@ -52,9 +52,11 @@ impl Meter {
         Bytes::new(0, usize::try_from(self.bytes).unwrap_or(usize::MAX))
     }
 
-    /// Counts what those threads read.
-    pub(super) fn spend(&mut self, bytes: Bytes) {
+    /// Counts what those threads read. Each looks at the time only before a
+    /// file, so files that were slow to read are noticed here.
+    pub(super) fn spend(&mut self, bytes: Bytes) -> Result<()> {
         self.bytes = self.bytes.saturating_sub(bytes.used() as u64);
+        self.in_time()
     }
 
     pub(super) fn entries_left(&self) -> usize {
@@ -148,7 +150,7 @@ pub(super) fn survey(copy: &Path, meter: &mut Meter) -> Result<Tree> {
             Err(error) => Err(Hold::Io(error)),
         }
     })?;
-    meter.spend(bytes);
+    meter.spend(bytes)?;
     root.verify()?;
     for (file, (len, digest)) in files.into_iter().zip(read) {
         tree.file(file, len, digest)?;
@@ -209,5 +211,34 @@ pub(super) fn changes(before: &Tree, after: &Tree, withhold: Withhold<'_>) -> Re
     {
         Some(change) => Err(Hold::WithheldName(change.path.clone())),
         None => Ok(changes),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn files_that_were_slow_to_read_run_out_of_time() {
+        let meter = |time| {
+            Meter::new(&Budget {
+                entries: 10,
+                bytes: 10,
+                time,
+            })
+        };
+        let mut slow = meter(Duration::from_millis(1));
+        let bytes = slow.bytes();
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(matches!(
+            slow.spend(bytes),
+            Err(Hold::OverBudget(Limit::Time))
+        ));
+        let mut quick = meter(Duration::from_secs(600));
+        let bytes = quick.bytes();
+        assert!(bytes.take(4));
+        assert!(quick.spend(bytes).is_ok());
+        assert_eq!(quick.bytes, 6);
     }
 }
