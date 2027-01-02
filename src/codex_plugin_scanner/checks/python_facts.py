@@ -109,7 +109,9 @@ class ParserFacts:
         }
         # Each unique CPython parser node is visited once per fact family,
         # rather than recursing through language nesting or repeated headers.
-        self.budget = 2 * sum(1 for _ in ast.walk(tree)) + 2
+        # Two structural fact traversals plus the used-name walk. Cached
+        # nested function boundaries are visited at most twice by that walk.
+        self.budget = 4 * sum(1 for _ in ast.walk(tree)) + 4
         self._nodes_cache = {}
         self._locals_cache = {}
         self._used_cache = {}
@@ -200,6 +202,7 @@ class ParserFacts:
         pending = [n]
         while pending:
             item = pending.pop()
+            self.spend()
             if item is not n and id(item) in self._used_cache:
                 names.update(self._used_cache[id(item)])
                 continue

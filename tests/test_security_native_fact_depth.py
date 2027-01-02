@@ -48,15 +48,18 @@ def test_native_lexer_spans_are_not_supplied_from_host():
     assert "lexical_text_spans" not in facts and "tsx_code_limit" not in facts
 
 
-def test_deep_lambda_defaults_are_flattened_before_native_dispatch():
+@pytest.mark.parametrize("depth", [80, 700])
+def test_deep_lambda_defaults_are_flattened_before_native_dispatch(depth):
     import ast
 
-    source = "import os\nf=" + "lambda x=" * 700 + "0" + ":0" * 700 + '\nos.getenv("SYNTHETIC_TOKEN")\n'
+    source = "import os\nf=" + "lambda x=" * depth + "0" + ":0" * depth + '\nos.getenv("SYNTHETIC_TOKEN")\n'
     try:
         ast.parse(source)
     except (SyntaxError, RecursionError, ValueError):
         assert python_facts.collect(source)["state"] == "parse_or_fact_limit"
-        return
+        if depth == 80:
+            pytest.fail("Supported CPython must parse the baseline lambda-default fixture.")
+        pytest.skip("This CPython parser rejects the deeper historical input before observation.")
     assert python_facts.collect(source)["state"] == "parsed"
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
 
