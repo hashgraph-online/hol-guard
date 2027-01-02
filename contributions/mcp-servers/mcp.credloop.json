@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.credloop",
+  "version": "1.0.0",
+  "name": "CredLoop",
+  "description": "Check local CredLoop references and vault status. Review app configuration changes and connection checks, which can contact a provider. Off by default.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.kentnguyen02",
+    "displayName": "kentnguyen02",
+    "url": "https://github.com/kentnguyen02"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://github.com/kentnguyen02/credloop",
+  "license": "GPL-3.0-only",
+  "launch": {
+    "kind": "direct-command",
+    "command": "credloop"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "external-network-read"
+  ],
+  "tools": [
+    {
+      "name": "classify_reference",
+      "state": "inherit"
+    },
+    {
+      "name": "cloak_lookup_reference",
+      "state": "inherit"
+    },
+    {
+      "name": "cloak_vault_status",
+      "state": "inherit"
+    },
+    {
+      "name": "cloak_install_consumer",
+      "state": "review"
+    },
+    {
+      "name": "cloak_verify_consumer",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/kentnguyen02/credloop/blob/main/src/mcp/server.js",
+    "https://www.npmjs.com/package/credloop"
+  ],
+  "saferAlternatives": [
+    "Use a reference for lookups. Review the target apps in the dashboard before installation and leave the optional provider probe off for metadata-only verification."
+  ]
+}
