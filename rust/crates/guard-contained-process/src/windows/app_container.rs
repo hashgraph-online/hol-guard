@@ -160,7 +160,14 @@ impl AppContainer {
         } else {
             FILE_READ_EXECUTE
         };
-        self.grant_rights(path, rights, writable, directory)
+        let inherited = directory && writable;
+        self.grant_rights(path, rights, inherited, directory)
+    }
+
+    /// Lets the run read and start everything that is put into the empty
+    /// folder `path` from now on, and change none of it.
+    pub fn grant_tree(&self, path: &Path) -> io::Result<()> {
+        self.grant_rights(path, FILE_READ_EXECUTE, true, true)
     }
 
     /// Lets the run add to the file `path` and do nothing else with it: not
@@ -169,14 +176,14 @@ impl AppContainer {
         // What a program asks for when it opens a file to add to it: every
         // generic write right but the one to write over what is there, and
         // the one to read attributes.
-        self.grant_rights(path, 0x0012_0194, true, false)
+        self.grant_rights(path, 0x0012_0194, false, false)
     }
 
     fn grant_rights(
         &self,
         path: &Path,
         rights: u32,
-        writable: bool,
+        inherited: bool,
         directory: bool,
     ) -> io::Result<()> {
         use std::os::windows::fs::OpenOptionsExt;
@@ -225,7 +232,7 @@ impl AppContainer {
         ]) {
             entry.grfAccessPermissions = rights;
             entry.grfAccessMode = SET_ACCESS;
-            entry.grfInheritance = if directory && writable { 3 } else { 0 };
+            entry.grfInheritance = if inherited { 3 } else { 0 };
             entry.Trustee.pMultipleTrustee = null_mut();
             entry.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
             entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;

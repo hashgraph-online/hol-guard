@@ -4,7 +4,7 @@
 //! is never granted to it, so a per-user Python is copied beside the snapshot
 //! and started from there. It has a folder of its own next to a staged virtual
 //! environment, because a pytest run can need both.
-use super::{copy_tree, grant_snapshot, AppContainer, Budget, Limits, Linked};
+use super::{copy_tree, AppContainer, Budget, Limits, Linked};
 use crate::bound_fs::{self, Directory};
 use std::fs;
 use std::io;
@@ -46,6 +46,7 @@ pub(super) fn stage(
     bound_fs::relative_components(python.program)?;
     let target = folder(staging);
     fs::create_dir(&target)?;
+    container.grant_tree(&target)?;
     let source = Directory::open(python.source)?;
     copy_tree(
         &source,
@@ -59,7 +60,6 @@ pub(super) fn stage(
         },
         &mut Budget::default(),
     )?;
-    grant_snapshot(container, &target)?;
     Ok(target.join(python.program))
 }
 

@@ -13,7 +13,9 @@
 use guard_command::contained_argv::{
     inline_eval, node_runtime_args, node_script_index, python_runtime_args,
 };
+use guard_command::contained_stage_clock::{self as clock, Stage};
 use guard_command::restricted_command::{normalized_command, RestrictedPytestError};
+use guard_contained_process::ReadonlyStep;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -808,6 +810,17 @@ fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + 
     }
 }
 
+/// The stage a step of the run is timed as. The program's own time is none.
+fn timed_stage(step: ReadonlyStep) -> Option<Stage> {
+    match step {
+        ReadonlyStep::Workspace => Some(Stage::BoxWorkspaceIndex),
+        ReadonlyStep::Program => Some(Stage::BoxPrograms),
+        ReadonlyStep::Launch => Some(Stage::Spawn),
+        ReadonlyStep::Running => None,
+        ReadonlyStep::Ended => Some(Stage::Teardown),
+    }
+}
+
 /// Runs a parsed launch and returns what it printed. A workspace-contained
 /// run publishes its changes into `launch.workspace`; with `refuse_withheld`
 /// one that left a withheld name publishes nothing and is an error.
@@ -1004,7 +1017,16 @@ fn capture(
         node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
         errors_to_output,
     };
-    guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
+    let stage = std::cell::RefCell::new(None);
+    let note = |step| {
+        if step == ReadonlyStep::Running {
+            started.set(true);
+        }
+        // The step before ends first, so neither is timed inside the other.
+        drop(stage.take());
+        *stage.borrow_mut() = timed_stage(step).map(clock::start);
+    };
+    guard_contained_process::run_readonly_snapshot_noted(run, &note).map_err(|failure| {
         error(
             UNAVAILABLE,
             &crate::windows_box::refusal::program_failure(&failure.to_string()),
