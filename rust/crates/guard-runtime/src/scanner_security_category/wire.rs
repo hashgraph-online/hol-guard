@@ -283,11 +283,27 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
             {
                 return Err(INVALID.into());
             }
-            let mut remaining = n.saturating_mul(64).saturating_add(1024 * 1024);
-            for name in &used_names {
-                remaining = remaining.checked_sub(name.len()).ok_or(INVALID)?;
-            }
+            let names_budget = n.saturating_mul(64).saturating_add(1024 * 1024);
+            let remaining = used_names
+                .iter()
+                .try_fold(names_budget, |left, name| left.checked_sub(name.len()))
+                .ok_or(INVALID)?;
             let width = used_names.len().div_ceil(8);
+            // At most one mask per source-local function. Check the total
+            // decoded storage before allocating any mask and charge both
+            // tables against the existing wire bound.
+            let mask_bytes = width.checked_mul(used_masks.len()).ok_or(INVALID)?;
+            let source_mask_budget = n
+                .checked_mul(width)
+                .and_then(|size| size.checked_add(remaining))
+                .ok_or(INVALID)?;
+            let combined_budget = MAX_SINGLE_WIRE
+                .checked_sub(names_budget - remaining)
+                .ok_or(INVALID)?;
+            if mask_bytes > source_mask_budget.min(combined_budget) {
+                return Err(INVALID.into());
+            }
+            let encoded_width = width.div_ceil(3).checked_mul(4).ok_or(INVALID)?;
             let used_map = Arc::new(
                 used_names
                     .into_iter()
@@ -296,8 +312,11 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
                     .collect::<BTreeMap<_, _>>(),
             );
             let mut masks = Vec::with_capacity(used_masks.len());
-            let mut mask_budget = MAX_SINGLE_WIRE;
+            let mut mask_budget = mask_bytes;
             for encoded in used_masks {
+                if encoded.len() != encoded_width {
+                    return Err(INVALID.into());
+                }
                 let mask = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
                 mask_budget = mask_budget.checked_sub(mask.len()).ok_or(INVALID)?;
                 if mask.len() != width

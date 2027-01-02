@@ -135,3 +135,11 @@ def test_nested_lambda_observations_use_shared_membership(depth: int, long_names
     result = receipt(Path("fixture.py"), content)
     assert result["python_lines"] == [3]
     assert not result["python_incomplete"]
+
+
+@pytest.mark.parametrize(
+    "value", [{}, {"functions": None}, {"functions": {"1": None}}, {"functions": {"1": {"used": []}}}]
+)
+def test_invalid_function_observations_raise_value_error(value: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="Invalid parser observation functions"):
+        python_facts.pack_facts(value)
