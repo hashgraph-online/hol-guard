@@ -73,6 +73,9 @@ _PYTHON_REUSABLE_GLOBS = (re.compile(r"^(src|tests)/.+\.py$"),)
 # files exercise native/sandbox behavior that the focused provider cannot model.
 _PYTHON_PLATFORM_REQUIRED_GLOBS = (
     re.compile(r"^src/codex_plugin_scanner/guard/(cli|native|policy|runtime|store)([_./]|$)"),
+    # Approval adapters and these suites provision native stores or MCP identity digests.
+    re.compile(r"^src/codex_plugin_scanner/guard/approvals\.py$"),
+    re.compile(r"^tests/test_guard_(approvals|approvals_list_command|temporary_mcp_approvals)\.py$"),
     re.compile(r"^tests/test_native_[^/]+\.py$"),
     re.compile(r"^tests/test_codex_install_transaction\.py$"),
     re.compile(r"^tests/test_guard_(benign_false_positive_gate|cli_hook_rpc_budget|gauntlet_replay_gate|shell_command_wrappers)\.py$"),

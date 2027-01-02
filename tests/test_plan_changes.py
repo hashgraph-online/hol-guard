@@ -310,6 +310,10 @@ def test_native_behavior_python_change_keeps_platform_validation(repo: Path) -> 
     "path",
     [
         "src/codex_plugin_scanner/guard/native_runtime.py",
+        "src/codex_plugin_scanner/guard/approvals.py",
+        "tests/test_guard_approvals.py",
+        "tests/test_guard_approvals_list_command.py",
+        "tests/test_guard_temporary_mcp_approvals.py",
         "tests/test_codex_install_transaction.py",
         "src/codex_plugin_scanner/guard/store_policy.py",
     ],
@@ -364,5 +368,17 @@ def test_python_fast_proof_change_is_ordinary_python(repo: Path) -> None:
     result = plan(base, head, root=repo)
     assert result.lanes == [LANE_FULL]
     assert result.data_only is False
+    assert result.platform_required is False
+    assert result.contract_only is False
+
+
+def test_pure_cloud_plan_change_reuses_platform_validation(repo: Path) -> None:
+    source = "src/codex_plugin_scanner/guard/cloud_plan.py"
+    _write(repo, source)
+    _write(repo, "tests/test_guard_cloud_plan.py")
+    base = _commit(repo, "base")
+    _write(repo, source, "updated")
+    result = plan(base, _commit(repo, "display change"), root=repo)
+    assert result.lanes == [LANE_FULL]
     assert result.platform_required is False
     assert result.contract_only is False
