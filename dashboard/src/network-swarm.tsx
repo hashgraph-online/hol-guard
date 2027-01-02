@@ -54,7 +54,7 @@ export function LinkedInboxes({ recipients, open, ask, network }: {
               onClick={() => ask(r)}>Ask <bdi>{label(r.key_id, r.uaid)}</bdi></button>
           : <span className="text-slate-600">{r.owner_questions && "Questions and "}Notes</span>}
         {r.confirmation && <CloudConfirmation resume name={label(r.key_id, r.uaid)} invite={r.confirmation} />}
-        {ask && r.local_label && r.owner_questions && <InboxChecks key={network} network={network} />}
+        {ask && r.local_label && r.owner_questions && <InboxChecks key={network} network={network} device={r.key_id} />}
       </li>)}
     </ul>
   </section>;

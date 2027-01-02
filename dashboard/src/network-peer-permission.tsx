@@ -192,7 +192,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
       </label>
       <p>Use two agents linked to your Guard account. They’ll see each other’s name. Your draft stays here.</p>
       <p>Send the invitations first, then confirm the other agent in each private chat.</p>
-      <InboxChecks network={network} direct />
+      {routes.map(route => <InboxChecks key={route.key_id} network={network} device={route.key_id} direct label={route.local_label} />)}
       {expired ? <p>Permission ended.</p> : pending && <p>Ends at {new Date(pending.expires_at).toLocaleTimeString()}.</p>}
       {status && !expired && <p role="status">{status}</p>}
       {error && <p role="alert">{error}</p>}

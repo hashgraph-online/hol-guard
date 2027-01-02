@@ -51,6 +51,7 @@ export function useTranscript(network: string, busy: boolean) {
 export type Thread = {
   previous_inboxes?: { epoch: number; routes: { key_id: string; uaid: string; local_label: string }[] };
   inbox_names?: string[];
+  next_inbox_key?: string;
   inbox_until?: string;
   project_brief?: "save" | "recall";
   brief_unavailable?: boolean;
@@ -206,7 +207,7 @@ export function Transcript({
             {thread.relayed && <>
               <p>Sent. If your agent doesn’t check automatically, use “How to get replies” to ask it to check now.
                 {thread.project_brief && " Enable project notes for this check."}</p>
-              <InboxChecks key={thread.thread_id + asked} network={network} />
+              <InboxChecks key={thread.thread_id + asked} network={network} device={thread.next_inbox_key} />
             </>}
           </> : <p>
             {thread.participants.length > 1 && `${asked} of ${thread.participants.length} have answered. `}

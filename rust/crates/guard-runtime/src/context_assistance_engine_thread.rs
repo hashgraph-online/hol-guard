@@ -103,6 +103,11 @@ impl Conversation {
         let mut view = self.view();
         if let Some(round) = &self.inbox {
             round.describe(&mut view, saving);
+            if !saving {
+                if let Some((session, _)) = self.participants.get(self.replies.len()) {
+                    view["next_inbox_key"] = json!(session.strip_prefix("inbox:"));
+                }
+            }
         }
         // Received material remains revocable. Never persist it in the transcript.
         if saving && self.has_received_note() {

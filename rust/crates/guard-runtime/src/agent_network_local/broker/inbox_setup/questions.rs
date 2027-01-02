@@ -1,6 +1,5 @@
-//! A scheduled recipient can only read explicit questions from the signed
-//! invitation route. Each question permits one encrypted return to that route.
-//! No local project, general message send, or execution permission is implied.
+//! Each signed invitation permits one encrypted reply per question on its route.
+//! It grants no project access, general messaging or execution permission.
 use super::*;
 use crate::agent_network_local::{
     context, context_workspace,
@@ -232,6 +231,34 @@ fn refresh(home: &Path, owner: &Owner, grant: &PairedGrant) -> Result<(), (u16, 
     owner.verify(home)
 }
 
+pub(super) fn check_inbox(
+    home: &Path,
+    owner: &Owner,
+    network: &str,
+    device: Option<&str>,
+) -> Reply {
+    let _lock = read();
+    let state = load_pruned(home)?;
+    if let Some(key) = device {
+        match_inbox_field(&state.device_key_id, key)?;
+    }
+    let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
+    let endpoint = Endpoint::current(&state, &profiles::scope(owner), &grant)?;
+    match_inbox_field(&endpoint.network, network)?;
+    owner.verify(home)?;
+    Ok(json!({"state":"matched"}))
+}
+
+fn load_pruned(home: &Path) -> Result<State, (u16, Value)> {
+    let mut state = core::load(home);
+    if state.inbox_endpoint.as_mut().is_some_and(|e| {
+        project_brief::prune(&mut e.briefs, None) | project_brief::prune(&mut e.peer_notes, None)
+    }) {
+        core::save(home, &state).map_err(|_| changed())?;
+    }
+    Ok(state)
+}
+
 pub(super) fn process(
     home: &Path,
     owner: &Owner,
@@ -243,14 +270,7 @@ pub(super) fn process(
     let scope = profiles::scope(owner);
     let grant = {
         let _lock = read();
-        let mut state = core::load(home);
-        // Expiry is local even when delivery is paused or the relay is offline.
-        if state.inbox_endpoint.as_mut().is_some_and(|e| {
-            project_brief::prune(&mut e.briefs, None)
-                | project_brief::prune(&mut e.peer_notes, None)
-        }) {
-            core::save(home, &state).map_err(|_| changed())?;
-        }
+        let state = load_pruned(home)?;
         permission?;
         let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
         let endpoint = Endpoint::current(&state, &scope, &grant)?;
