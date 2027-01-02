@@ -136,6 +136,26 @@ mod tests {
         );
     }
     #[test]
+    fn non_json_capabilities_have_a_typed_receipt_instead_of_erasing_metadata() {
+        let result = parse_raw(
+            "---\nname: demo\ntools: 2026-01-01\nenv: {1: x}\npermissions: {on: push}\n---\n",
+        )
+        .unwrap();
+        assert_eq!(result.get("name").unwrap().as_str(), Some("demo"));
+        assert!(result.get("tools").is_none());
+        let typed = result.get("__hol_skill_typed_v1").unwrap();
+        assert_eq!(
+            typed.get("tools").unwrap().as_list().unwrap()[0].as_str(),
+            Some("timestamp")
+        );
+        for key in ["env", "permissions"] {
+            assert_eq!(
+                typed.get(key).unwrap().as_list().unwrap()[0].as_str(),
+                Some("dict")
+            );
+        }
+    }
+    #[test]
     fn unused_yaml_fields_and_markers_preserve_selected_values() {
         let text="---\nname: a\u{f0800}b\ndescription: good\n1: unused\nupdated: 2026-01-01\ntools: [read]\n---\n";
         let result = parse_raw(text).unwrap();

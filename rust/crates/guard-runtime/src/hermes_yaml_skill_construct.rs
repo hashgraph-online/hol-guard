@@ -72,11 +72,17 @@ pub(crate) fn construct_skill(node: &Node) -> Built<Value> {
         _ => construct(node),
     }
 }
+const TYPED_KEY: &str = "__hol_skill_typed_v1";
+
+#[path = "hermes_yaml_skill_values.rs"]
+mod typed;
+
 pub(crate) fn skill_pyval(v: Value, selected: &[&str]) -> Built<PyVal> {
     let Value::Dict(fields) = v else {
         return Ok(Ok(PyVal::Null));
     };
     let mut projected = Vec::new();
+    let mut typed_fields = Vec::new();
     for (key, val) in fields {
         let Value::Str(key) = key else {
             continue;
@@ -87,18 +93,25 @@ pub(crate) fn skill_pyval(v: Value, selected: &[&str]) -> Built<PyVal> {
             {
                 continue;
             }
-            projected.push((key, step!(skill_value(val))));
+            match skill_value(&val) {
+                Ok(Ok(v)) => projected.push((key, v)),
+                Ok(Err(error)) => return fail(error),
+                Err(_) => typed_fields.push((key, step!(typed::encode(&val)))),
+            }
         }
+    }
+    if !typed_fields.is_empty() {
+        projected.push((TYPED_KEY.into(), PyVal::Dict(typed_fields)));
     }
     Ok(Ok(PyVal::Dict(projected)))
 }
-fn skill_value(v: Value) -> Built<PyVal> {
+fn skill_value(v: &Value) -> Built<PyVal> {
     let p = match v {
         Value::Null => PyVal::Null,
-        Value::Bool(b) => PyVal::Bool(b),
-        Value::Int(s) => PyVal::Int(s),
-        Value::Float(f) => PyVal::Float(f),
-        Value::Str(s) => PyVal::Str(s),
+        Value::Bool(b) => PyVal::Bool(*b),
+        Value::Int(s) => PyVal::Int(s.clone()),
+        Value::Float(f) => PyVal::Float(*f),
+        Value::Str(s) => PyVal::Str(s.clone()),
         Value::List(a) => {
             let mut values = Vec::new();
             for v in a {
@@ -112,7 +125,7 @@ fn skill_value(v: Value) -> Built<PyVal> {
                 let Value::Str(k) = k else {
                     return Err(ERR_UNREPRESENTABLE);
                 };
-                values.push((k, step!(skill_value(v))))
+                values.push((k.clone(), step!(skill_value(v))))
             }
             PyVal::Dict(values)
         }

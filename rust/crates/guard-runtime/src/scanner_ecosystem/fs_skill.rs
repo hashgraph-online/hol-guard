@@ -9,6 +9,8 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+const TYPED_KEY: &str = "__hol_skill_typed_v1";
+
 fn meta(root: &Path, path: &Path) -> Option<PyVal> {
     // Ordinary malformed/missing UTF-8 skill frontmatter has no metadata;
     // unrepresentable alias/budget errors are not mistaken for no declarations.
@@ -47,6 +49,9 @@ pub fn standalone(root: &Path, d: &Value) -> Option<Value> {
         }
     }
     result["raw_manifest_json"] = json!(raw_value::serialize(&PyVal::Dict(fields)));
+    if let Some(typed) = m.get(TYPED_KEY) {
+        result["typed_skill_manifest_json"] = json!(raw_value::serialize(typed));
+    }
     Some(result)
 }
 pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
@@ -151,6 +156,25 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
         &portable,
     );
     result["component_manifests_json"] = json!(components);
+    // Raw components emit the portable skill declarations last, in the same
+    // bounded order as this observation. Identify by distance from the end;
+    // never interpret marker-looking keys in arbitrary JSON declarations.
+    let typed_components = portable
+        .iter()
+        .enumerate()
+        .filter_map(|(index, meta)| {
+            meta.get(TYPED_KEY).map(|typed| {
+                PyVal::List(vec![
+                    PyVal::Int((portable.len() - index).to_string()),
+                    typed.clone(),
+                ])
+            })
+        })
+        .collect::<Vec<_>>();
+    if !typed_components.is_empty() {
+        result["typed_skill_components_json"] =
+            json!(raw_value::serialize(&PyVal::List(typed_components)));
+    }
     Some(result)
 }
 
@@ -244,6 +268,31 @@ mod tests {
         let (paths, unsafe_entries) = portable_skill_observation(&root);
         assert!(unsafe_entries);
         assert_eq!(paths, [root.join("skills/safe/SKILL.md")]);
+    }
+    #[test]
+    fn portable_typed_receipts_are_bound_to_their_component_positions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        for (name, declaration) in [("a", "tools: 2026-01-01"), ("b", "tools: [read]")] {
+            let p = root.join("skills").join(name);
+            fs::create_dir_all(&p).unwrap();
+            fs::write(
+                p.join("SKILL.md"),
+                format!("---\nname: {name}\n{declaration}\n---\n"),
+            )
+            .unwrap();
+        }
+        let manifest = json!({"name":"fixture"});
+        let result = agent(&root, &manifest, &manifest.to_string()).unwrap();
+        let typed: Value =
+            serde_json::from_str(result["typed_skill_components_json"].as_str().unwrap()).unwrap();
+        assert_eq!(typed[0][0], 2);
+        let components: Value =
+            serde_json::from_str(result["component_manifests_json"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            components[components.as_array().unwrap().len() - 1]["tools"],
+            json!(["read"])
+        );
     }
     #[test]
     fn hook_json_named_skill_markdown_and_real_source_limit() {

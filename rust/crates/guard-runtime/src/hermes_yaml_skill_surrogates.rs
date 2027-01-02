@@ -1,7 +1,7 @@
 //! Retain PyYAML's lone UTF-16 surrogates without interpreting YAML syntax
 //! ourselves. A length-preserving probe lets the parser identify actual
 //! double-quoted scalar spans, then only those escapes are rewritten.
-use super::{fail, Built, Failure, ERR_UNREPRESENTABLE, MAX_NODES};
+use super::{fail, Built, Failure, ERR_UNREPRESENTABLE, MAX_DEPTH, MAX_NODES};
 use crate::pyjson::{SURROGATE_ESCAPE, SURROGATE_PLANE_BASE};
 use saphyr_parser::{Event, Parser, ScalarStyle};
 use std::{borrow::Cow, collections::HashSet};
@@ -46,6 +46,7 @@ pub(super) fn prepare(content: &str) -> Built<(Cow<'_, str>, Option<char>)> {
     let mut spans = Vec::new();
     let mut occupied = HashSet::new();
     let mut nodes = 0usize;
+    let mut depth = 0usize;
     for next in Parser::new_from_str(&probe) {
         let Ok((event, span)) = next else {
             return fail(Failure::Parse);
@@ -62,7 +63,15 @@ pub(super) fn prepare(content: &str) -> Built<(Cow<'_, str>, Option<char>)> {
                     spans.push((span.start.index(), span.end.index()));
                 }
             }
-            Event::Alias(_) | Event::SequenceStart(_, _) | Event::MappingStart(_, _) => nodes += 1,
+            Event::Alias(_) => nodes += 1,
+            Event::SequenceStart(_, _) | Event::MappingStart(_, _) => {
+                nodes += 1;
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return fail(Failure::Depth);
+                }
+            }
+            Event::SequenceEnd | Event::MappingEnd => depth = depth.saturating_sub(1),
             _ => {}
         }
         if nodes > MAX_NODES {

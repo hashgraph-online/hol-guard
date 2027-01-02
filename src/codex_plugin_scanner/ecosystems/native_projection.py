@@ -81,7 +81,15 @@ def _decode_tree(value: object) -> object:
     if isinstance(value, dict):
         return {
             _decode(str(k)): (
-                v if k in {"raw_manifest_json", "entry_json", "component_manifests_json"} else _decode_tree(v)
+                v
+                if k in {
+                    "raw_manifest_json",
+                    "entry_json",
+                    "component_manifests_json",
+                    "typed_skill_manifest_json",
+                    "typed_skill_components_json",
+                }
+                else _decode_tree(v)
             )
             for k, v in value.items()
         }
@@ -337,6 +345,14 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
         _hydrate_codex_manifest_strings(answer)
     if "component_manifests_json" in answer:
         answer["component_manifests"] = json.loads(answer.pop("component_manifests_json"))
+    if "typed_skill_manifest_json" in answer or "typed_skill_components_json" in answer:
+        from .native_skill_values import hydrate
+
+        hydrate(
+            answer,
+            skill=candidate.ecosystem is Ecosystem.SKILL,
+            agent=candidate.ecosystem is Ecosystem.AGENT_PLUGINS,
+        )
     answer["components"] = {k: tuple(v) for k, v in answer["components"].items()}
     if candidate.ecosystem in (Ecosystem.GEMINI, Ecosystem.OPENCODE) and "commands" in answer["components"]:
         answer["components"]["commands"] = tuple(str(Path(p)) for p in answer["components"]["commands"])
