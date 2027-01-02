@@ -21,7 +21,7 @@ from .cisco_skill_tree import skill_directories, verify_skill_directories
 from .method_eval import review_method_evals
 from .process_evidence import review_processes
 from .scanner_subprocess import MAX_SCANNER_OUTPUT_BYTES, run_bounded_scanner_process, scrubbed_scanner_env
-from .yara_review import drop_yara_exclusion_matches
+from .yara_review import review_yara_findings
 
 DEFAULT_CISCO_SKILL_TIMEOUT_SECONDS = 30.0
 
@@ -478,7 +478,7 @@ def run_cisco_skill_scan(
         analyzer_gaps = (*analyzer_gaps, "invalid-report-counts")
     elif not analyzer_gaps and not skills_skipped and skills_scanned:
         # Verify the original counts before applying local adjustments.
-        findings = drop_yara_exclusion_matches(findings, [raw for _, raw in rows])
+        findings = review_yara_findings(plugin_dir, findings, [raw for _, raw in rows])
         findings = review_method_evals(plugin_dir, review_processes(plugin_dir, findings))
         counts = _severity_counts(findings)
 
