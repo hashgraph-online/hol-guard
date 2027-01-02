@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -108,3 +109,33 @@ def test_installed_layout_can_traverse_without_listing_ancestors(
             capture_output=True,
             timeout=30,
         )
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS filename spelling regression")
+def test_installed_resource_directory_case_spelling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    root = tmp_path.resolve()
+    scripts = root / "Scripts"
+    scripts.mkdir()
+    (scripts / "fixture.txt").write_text("synthetic", encoding="utf-8")
+    requested = root / "scripts"
+    if not requested.exists():
+        pytest.skip("case-sensitive filesystem")
+    assert requested.samefile(scripts)
+    with monkeypatch.context() as prior:
+        prior.setattr(layout, "_native_layout_available", lambda: False)
+        expected = layout.check_skill_resources(root, "fixture")
+    assert expected[0].completed and expected[1] is None
+    original = native_runtime._run_native_process
+    calls = []
+
+    def observe(path, args, **kwargs):
+        if args == ("scanner-skill-resource-layout", "--stdin"):
+            assert Path(path).resolve() == selected[0]
+            calls.append(args)
+        return original(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    assert layout.check_skill_resources(root, "fixture") == expected
+    assert len(calls) == (1 if kind == "current" else 0)

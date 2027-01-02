@@ -68,13 +68,30 @@ fn sort_key(name: &OsStr) -> Vec<u32> {
 }
 
 fn verify_path(path: &Path, expected: Identity) -> Result<(), Issue> {
-    let canonical = path.canonicalize().map_err(|_| Issue::Unavailable)?;
-    if canonical.as_os_str() != path.as_os_str() {
+    // Python Path.resolve retains the requested spelling for an ordinary
+    // macOS directory, even on a case-insensitive or normalizing filesystem.
+    // Reject lexical aliases and actual links, not alternate spellings of
+    // the same directory. Keep the descriptor identity checks below.
+    use std::path::{Component, PathBuf};
+    let normalized: PathBuf = path.components().collect();
+    if !path.is_absolute()
+        || normalized.as_os_str() != path.as_os_str()
+        || path.components().any(|part| part == Component::ParentDir)
+    {
         return Err(Issue::DirectoryLink);
     }
-    let stat = fs::symlink_metadata(path).map_err(|_| Issue::Unavailable)?;
-    if !stat.is_dir() || metadata_identity(&stat) != expected {
-        return Err(Issue::Unavailable);
+    let ancestors: Vec<_> = path.ancestors().collect();
+    for ancestor in ancestors.iter().rev() {
+        let stat = fs::symlink_metadata(ancestor).map_err(|_| Issue::Unavailable)?;
+        if stat.file_type().is_symlink() {
+            return Err(Issue::DirectoryLink);
+        }
+        if !stat.is_dir() {
+            return Err(Issue::Unavailable);
+        }
+        if *ancestor == path && metadata_identity(&stat) != expected {
+            return Err(Issue::Unavailable);
+        }
     }
     Ok(())
 }
@@ -157,6 +174,48 @@ fn walk(
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn case_insensitive_resource_lookup_is_not_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let actual = path.join("Scripts");
+        fs::create_dir(&actual).unwrap();
+        fs::write(actual.join("fixture.txt"), b"synthetic").unwrap();
+        let alternate = path.join("scripts");
+        match fs::symlink_metadata(&alternate) {
+            Ok(meta) => {
+                assert!(
+                    metadata_identity(&meta) == metadata_identity(&fs::metadata(&actual).unwrap())
+                );
+                assert_eq!(inspect(&alternate, true), None);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A case-sensitive volume cannot exercise this alias.
+                assert_eq!(inspect(&actual, true), None);
+            }
+            Err(error) => panic!("unexpected fixture lookup failure: {error}"),
+        }
+    }
+
+    #[test]
+    fn ancestor_symlinks_and_parent_components_are_still_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let actual = path.join("actual");
+        fs::create_dir_all(actual.join("scripts")).unwrap();
+        let alias = path.join("alias");
+        symlink(&actual, &alias).unwrap();
+        assert_eq!(
+            inspect(&alias.join("scripts"), true),
+            Some(Issue::DirectoryLink)
+        );
+        assert_eq!(
+            inspect(&actual.join("..").join("actual").join("scripts"), true),
+            Some(Issue::DirectoryLink)
+        );
+    }
 
     #[test]
     fn replaced_directory_cannot_be_enumerated_through_a_new_path() {
