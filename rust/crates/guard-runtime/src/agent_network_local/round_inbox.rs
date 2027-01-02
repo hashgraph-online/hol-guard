@@ -145,20 +145,24 @@ pub(crate) fn introductions(
         let project = hex::encode(Sha256::digest(
             json!(["peer-project-v1", network, epoch, scope, target.key_id]).to_string(),
         ));
-        let mut description = json!({
+        let description = json!({
             "link":link, "name":other.local_label, "project":project, "task_coordination":task_coordination,
             "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
         });
-        if task_introductions {
-            description["task_introductions"] = json!(true);
-        }
+        // Older inboxes strictly decode the body. Bind the opt-in to the
+        // authenticated document name so they retain their original access.
+        let permission = if task_introductions {
+            "permission-with-introductions"
+        } else {
+            "permission"
+        };
         let (200, mut packet) = mls_lifecycle::introduce(
             home,
             &json!({
                 "network_id":network,
                 "context_documents":{"package_id":uuid(),"recipient_key_id":target.key_id,
                     "disclosure_class":"cluster-peer-v1","expires_at":expiry,
-                    "documents":[{"id":"permission","text":description.to_string(),"start_line":1}]}
+                    "documents":[{"id":permission,"text":description.to_string(),"start_line":1}]}
             }),
         ) else {
             return Err(RuntimeError::ContextStale);

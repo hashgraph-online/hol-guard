@@ -78,19 +78,28 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   const retry = currentAttempt(pairKey);
   const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
-  const detail = coordinate
-    ? names + " can check progress, ask for help and request a review for one hour. "
-      + (retry?.introduce === false ? "Only tasks shared with both agents are included. " : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ")
-      + "No chat text or files are sent."
-    : names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
+  let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
+  if (coordinate) {
+    const scope = retry?.introduce === false
+      ? "Only tasks shared with both agents are included. "
+      : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ";
+    detail = names + " can check progress, ask for help and request a review for one hour. "
+      + scope + "No chat text or files are sent.";
+  }
 
   async function connect(proof?: ContextProof) {
     if (busy || !scope || epoch == null) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
+    if (retry?.id !== attempt?.id || (attempt && attempt.until <= Date.now())) {
+      setGate(undefined);
+      setCoordinate(attempt?.coordinate ?? false);
+      setError("The invitation changed or expired. Review the permissions and try again.");
+      return;
+    }
     if (attempt && attempt.coordinate !== coordinate) { setCoordinate(attempt.coordinate); return; }
     if (!attempt) {
-      attempt = { coordinate, introduce: coordinate, id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempt = { coordinate, introduce: coordinate && retry?.introduce !== false, id: crypto.randomUUID(), until: Date.now() + 3600000 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;

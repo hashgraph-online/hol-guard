@@ -1,33 +1,20 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
-// Generate the same reference before binding the return route, including on
-// retry after a lost receipt. A follow-up to another peer supplies it directly.
-pub(super) fn prepare_task(action: &mut Step, grant: &PairedGrant) {
-    if let Step::AskTeammate {
-        task,
-        handle,
-        project,
-        conversation,
-        request_id,
-        text,
-    } = action
-    {
-        if text == "invite_help" && task.is_none() {
-            let mut bytes = Sha256::digest(
-                json!([
-                    "cluster-task-v1",
-                    grant.grant_id,
-                    handle,
-                    project,
-                    conversation,
-                    request_id
-                ])
-                .to_string(),
-            );
-            *task = Some(delivery::message_uuid(&mut bytes));
-        }
-    }
+// Only a peer send and a stop share this fence. Never hold the journal or
+// state mutex across transport. Contention is reported before claiming a stop.
+pub(super) fn ordered<T>(
+    home: &Path,
+    operation: impl FnOnce() -> Result<T, (u16, Value)>,
+) -> Result<T, (u16, Value)> {
+    let lock =
+        crate::resident_state::private_lock_file(&home.join(".cluster-peer-send.lock"), home)
+            .map_err(|_| changed())?;
+    #[cfg(windows)]
+    let (lock, _directory_binding) = lock;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)
+        .map_err(|_| (409, json!({"error":"peer_delivery_busy"})))?;
+    operation()
 }
 
 // Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
@@ -123,7 +110,10 @@ pub(super) fn return_route(
             project,
             ..
         } => {
-            if !is_uuid(conversation) || !delivery::is_digest(project) {
+            if !is_uuid(conversation)
+                || !delivery::is_digest(project)
+                || task.as_ref() == Some(conversation)
+            {
                 return Err(changed());
             }
             let original = hex::encode(Sha256::digest(

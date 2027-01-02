@@ -41,7 +41,7 @@ impl Drop for ContextDocumentDraft {
 pub(super) struct Introduction {
     #[serde(default)]
     pub(super) task_coordination: bool,
-    #[serde(default)]
+    #[serde(skip)]
     pub(super) task_introductions: bool,
     pub(super) link: String,
     pub(super) can_ask: bool,

@@ -7,7 +7,7 @@ use crate::agent_network_local::{
     context_documents::{self, Introduction},
     round_inbox,
 };
-use dispatch::{status_value, Dispatch};
+use dispatch::{ordered, status_value, Dispatch};
 
 // Retain replay protection until expiry without retaining a completed packet.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,26 +61,10 @@ pub(super) struct Exchange {
     packet: AgentNetworkCiphertextEnvelopeV1,
 }
 
-// Only a peer send and a stop share this fence. Never hold the journal or
-// state mutex across transport. Contention is reported before claiming a stop.
-fn ordered<T>(
-    home: &Path,
-    operation: impl FnOnce() -> Result<T, (u16, Value)>,
-) -> Result<T, (u16, Value)> {
-    let lock =
-        crate::resident_state::private_lock_file(&home.join(".cluster-peer-send.lock"), home)
-            .map_err(|_| changed())?;
-    #[cfg(windows)]
-    let (lock, _directory_binding) = lock;
-    crate::resident_state::try_lock_exclusive_briefly(&lock)
-        .map_err(|_| (409, json!({"error":"peer_delivery_busy"})))?;
-    operation()
-}
-
 pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     home: &Path,
     owner: &Owner,
-    mut action: Step,
+    action: Step,
 ) -> Reply {
     if let Step::SetTeammateAccess {
         handle,
@@ -155,7 +139,6 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         return Err(changed());
     }
     let group = mls_lifecycle::restore_group(&state, &endpoint.network)?;
-    dispatch::prepare_task(&mut action, &grant);
     let origin = dispatch::return_route(&action, &grant, endpoint)?;
     let mut peers = Vec::new();
     for proposal in &state.context_proposals {
@@ -193,8 +176,12 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         if preview["ciphertext_digest"] != source.ciphertext_digest {
             return Err(changed());
         }
-        let peer: Introduction = serde_json::from_str(doc["text"].as_str().ok_or_else(changed)?)
-            .map_err(|_| changed())?;
+        let mut peer: Introduction =
+            serde_json::from_str(doc["text"].as_str().ok_or_else(changed)?)
+                .map_err(|_| changed())?;
+        let namespace = context_documents::workspace_source(&endpoint.network, &package.package_id);
+        peer.task_introductions = doc["id"]
+            == context_documents::document_id(&namespace, "permission-with-introductions");
         if !not_expired(&package.expires_at)
             || !is_uuid(&peer.link)
             || !(peer.can_ask || peer.can_receive)
