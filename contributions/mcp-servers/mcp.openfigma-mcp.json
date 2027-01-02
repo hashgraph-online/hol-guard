@@ -1,0 +1,343 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.openfigma-mcp",
+  "version": "1.0.0",
+  "name": "OpenFigma MCP",
+  "description": "Claude Code, Cursor or any AI agent reads and edits your Figma files. It works in the files open in the Figma desktop app, through its own plugin there, over 127.0.0.1. Reading and single edits keep the usual handling. Deleting layers, scripts the agent writes, files written to disk, imported websites and bringing Figma to the front pause for review. External and off until a local administrator enables it.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.mishafyi",
+    "displayName": "MishaFYI",
+    "url": "https://github.com/mishafyi"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/mishafyi/OpenFigma-MCP",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@mishafyi/openfigma-mcp@0.10.0"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-content-overwrite",
+    "local-data-deletion",
+    "external-script-execution",
+    "local-file-write",
+    "external-network-read",
+    "external-content-ingestion",
+    "external-desktop-control",
+    "localhost-listener",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "get_document_info",
+      "state": "inherit"
+    },
+    {
+      "name": "get_selection",
+      "state": "inherit"
+    },
+    {
+      "name": "read_my_design",
+      "state": "inherit"
+    },
+    {
+      "name": "get_outline",
+      "state": "inherit"
+    },
+    {
+      "name": "get_node_info",
+      "state": "inherit"
+    },
+    {
+      "name": "get_nodes_info",
+      "state": "inherit"
+    },
+    {
+      "name": "create_rectangle",
+      "state": "inherit"
+    },
+    {
+      "name": "create_frame",
+      "state": "inherit"
+    },
+    {
+      "name": "create_text",
+      "state": "inherit"
+    },
+    {
+      "name": "set_fill_color",
+      "state": "inherit"
+    },
+    {
+      "name": "set_stroke_color",
+      "state": "inherit"
+    },
+    {
+      "name": "move_node",
+      "state": "inherit"
+    },
+    {
+      "name": "clone_node",
+      "state": "inherit"
+    },
+    {
+      "name": "resize_node",
+      "state": "inherit"
+    },
+    {
+      "name": "delete_node",
+      "state": "review"
+    },
+    {
+      "name": "delete_multiple_nodes",
+      "state": "review"
+    },
+    {
+      "name": "export_node_as_image",
+      "state": "inherit"
+    },
+    {
+      "name": "set_text_content",
+      "state": "inherit"
+    },
+    {
+      "name": "get_styles",
+      "state": "inherit"
+    },
+    {
+      "name": "set_current_page",
+      "state": "inherit"
+    },
+    {
+      "name": "get_variables",
+      "state": "inherit"
+    },
+    {
+      "name": "get_local_components",
+      "state": "inherit"
+    },
+    {
+      "name": "get_components_by_page",
+      "state": "inherit"
+    },
+    {
+      "name": "set_documentation_links",
+      "state": "inherit"
+    },
+    {
+      "name": "get_annotations",
+      "state": "inherit"
+    },
+    {
+      "name": "set_annotation",
+      "state": "inherit"
+    },
+    {
+      "name": "set_multiple_annotations",
+      "state": "inherit"
+    },
+    {
+      "name": "create_component_instance",
+      "state": "inherit"
+    },
+    {
+      "name": "get_instance_overrides",
+      "state": "inherit"
+    },
+    {
+      "name": "set_instance_overrides",
+      "state": "inherit"
+    },
+    {
+      "name": "set_corner_radius",
+      "state": "inherit"
+    },
+    {
+      "name": "scan_text_nodes",
+      "state": "inherit"
+    },
+    {
+      "name": "scan_nodes_by_types",
+      "state": "inherit"
+    },
+    {
+      "name": "set_multiple_text_contents",
+      "state": "inherit"
+    },
+    {
+      "name": "set_layout_mode",
+      "state": "inherit"
+    },
+    {
+      "name": "set_padding",
+      "state": "inherit"
+    },
+    {
+      "name": "set_axis_align",
+      "state": "inherit"
+    },
+    {
+      "name": "set_layout_sizing",
+      "state": "inherit"
+    },
+    {
+      "name": "set_item_spacing",
+      "state": "inherit"
+    },
+    {
+      "name": "get_reactions",
+      "state": "inherit"
+    },
+    {
+      "name": "set_default_connector",
+      "state": "inherit"
+    },
+    {
+      "name": "create_connections",
+      "state": "inherit"
+    },
+    {
+      "name": "set_focus",
+      "state": "inherit"
+    },
+    {
+      "name": "set_selections",
+      "state": "inherit"
+    },
+    {
+      "name": "set_image_fill",
+      "state": "review"
+    },
+    {
+      "name": "rename_node",
+      "state": "inherit"
+    },
+    {
+      "name": "create_section",
+      "state": "inherit"
+    },
+    {
+      "name": "set_parent",
+      "state": "inherit"
+    },
+    {
+      "name": "create_page",
+      "state": "inherit"
+    },
+    {
+      "name": "create_ellipse",
+      "state": "inherit"
+    },
+    {
+      "name": "create_svg",
+      "state": "inherit"
+    },
+    {
+      "name": "set_text_style",
+      "state": "inherit"
+    },
+    {
+      "name": "set_node_properties",
+      "state": "inherit"
+    },
+    {
+      "name": "set_effects",
+      "state": "inherit"
+    },
+    {
+      "name": "set_gradient_fill",
+      "state": "inherit"
+    },
+    {
+      "name": "create_slice",
+      "state": "inherit"
+    },
+    {
+      "name": "get_instance_properties",
+      "state": "inherit"
+    },
+    {
+      "name": "set_instance_properties",
+      "state": "inherit"
+    },
+    {
+      "name": "detach_instance",
+      "state": "review"
+    },
+    {
+      "name": "group_nodes",
+      "state": "inherit"
+    },
+    {
+      "name": "ungroup_node",
+      "state": "inherit"
+    },
+    {
+      "name": "boolean_operation",
+      "state": "inherit"
+    },
+    {
+      "name": "create_component_from_node",
+      "state": "inherit"
+    },
+    {
+      "name": "apply_style",
+      "state": "inherit"
+    },
+    {
+      "name": "bind_color_variable",
+      "state": "inherit"
+    },
+    {
+      "name": "export_node_to_file",
+      "state": "review"
+    },
+    {
+      "name": "export_variables",
+      "state": "review"
+    },
+    {
+      "name": "run_script",
+      "state": "review"
+    },
+    {
+      "name": "check_design",
+      "state": "inherit"
+    },
+    {
+      "name": "import_website",
+      "state": "review"
+    },
+    {
+      "name": "open_file",
+      "state": "review"
+    },
+    {
+      "name": "join_channel",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/mishafyi/OpenFigma-MCP",
+    "https://www.npmjs.com/package/@mishafyi/openfigma-mcp"
+  ],
+  "saferAlternatives": [
+    "Use the reviewed launcher npx -y @mishafyi/openfigma-mcp@0.10.0. Review a new version before changing the pin.",
+    "Work in a copy of a file that matters. Figma also keeps a version history, and Undo takes back what the plugin did.",
+    "get_outline and get_node_info read a screen without changing it.",
+    "The plugin works only in the files where a person starts it.",
+    "DO_NOT_TRACK=1 in the environment turns the anonymous usage events of the server off. The plugin counts its openings, with a switch in its About tab."
+  ]
+}
