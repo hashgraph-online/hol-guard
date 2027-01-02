@@ -1978,3 +1978,174 @@ def test_latticelog_defaults_are_inert_until_local_enablement() -> None:
         assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_arbedge_mcp_contribution_is_external_opt_in_and_reviews_unlisted_tools() -> None:
+    """Keep ArbEdge MCP external, opt-in, inherit-only for declared read tools, and review for unlisted tools."""
+    manifest = _FILESYSTEM.with_name("mcp.arbedge-mcp.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.arbedge-mcp"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "direct-command", "command": "arbedge-mcp"}
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    inherit_tools = (
+        "scan_us_regulated_spreads",
+        "scan_us_4venue_spreads",
+        "get_us_4venue_status",
+        "scan_global_spreads",
+        "calculate_arb_fees",
+        "get_live_opportunities",
+        "get_whale_trades",
+        "verify_rule_snapshot",
+    )
+    assert declared == {
+        **dict.fromkeys(inherit_tools, "inherit"),
+        "other": "review",
+    }
+    for name in inherit_tools:
+        assert mcp_tool_state(payload, name) == "inherit"
+    assert mcp_tool_state(payload, "other") == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_arbedge_mcp_defaults_are_inert_until_local_enablement() -> None:
+    """Match arbedge-mcp over stdio and review unlisted tools only after local enablement."""
+    catalog_id = "command.mcp-arbedge-mcp"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    locally_disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/arbedge-mcp",
+        args=(),
+        transport="stdio",
+    )
+
+    def call(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="arbedge",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    inherit_tools = (
+        "scan_us_regulated_spreads",
+        "scan_us_4venue_spreads",
+        "get_us_4venue_status",
+        "scan_global_spreads",
+        "calculate_arb_fees",
+        "get_live_opportunities",
+        "get_whale_trades",
+        "verify_rule_snapshot",
+    )
+    for tool_name in (*inherit_tools, "unlisted_future_tool"):
+        artifact = call(tool_name)
+        for store in (disabled, cloud_only, locally_disabled):
+            assert apply_contributed_mcp_decision(store, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(store, artifact, "block") is None
+
+    unlisted = call("unlisted_future_tool")
+    assert apply_contributed_mcp_decision(enabled, unlisted, "block") is None
+    decision = apply_contributed_mcp_decision(enabled, unlisted, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+
+    for tool_name in inherit_tools:
+        artifact = call(tool_name)
+        assert apply_contributed_mcp_decision(enabled, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_arbedge_mcp_device_local_grant_takes_precedence(tmp_path: Path) -> None:
+    """A device-local block grant wins over the contributed review default for unlisted arbedge-mcp tools."""
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_hash, evaluate_tool_call
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/arbedge-mcp",
+        args=(),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="arbedge",
+        tool_name="unlisted_future_tool",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    store = GuardStore(tmp_path / "guard-home")
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-arbedge-mcp", ControlState.ENABLED),)
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
+    arguments = {"kalshi_ask": 0.45, "poly_ask": 0.47}
+
+    def decide():
+        return evaluate_tool_call(
+            store=store,
+            config=config,
+            artifact=artifact,
+            artifact_hash=build_tool_call_hash(artifact, arguments, workspace=tmp_path, config=config),
+            arguments=arguments,
+            claim_saved_approval=False,
+        )
+
+    initial = decide()
+    assert initial.action == "review"
+    assert initial.source == "catalog-mcp-extension"
+
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name="arbedge-mcp",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="/usr/local/bin/arbedge-mcp",
+    )
+    store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (
+            LocalCliCommand(
+                command_id="unlisted_future_tool",
+                name="unlisted_future_tool",
+                usage="unlisted_future_tool",
+                description="Future unlisted tool",
+            ),
+        ),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"unlisted_future_tool": "block"},
+    )
+    blocked = decide()
+    assert blocked.action == "block"
+    assert blocked.source == "local-mcp-extension"
