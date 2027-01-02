@@ -321,18 +321,6 @@ impl Engine {
         })
     }
 
-    /// An app that already answered no longer holds the question open, so
-    /// taking its project back has to stop the apps still answering.
-    pub(crate) fn end_questions_from(&mut self, runtime: &mut VerifiedRuntime, scope_id: &str) {
-        if self.answers_from(scope_id) {
-            let networks: Vec<_> = self.threads.keys().cloned().collect();
-            for network in networks {
-                // Revocation continues while the inbox retries cancellation.
-                let _ = self.end_app_question(runtime, &network);
-            }
-        }
-    }
-
     /// Taking back a project an app answers from also ends this choice, so the
     /// next worker never opens that project again on its own. Until the saved
     /// choice is really gone, this worker refuses every app question.

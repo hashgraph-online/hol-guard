@@ -88,6 +88,19 @@ pub(super) fn check_outgoing(text: &str) -> Result<(), (u16, Value)> {
     Ok(())
 }
 
+impl Endpoint {
+    // A queued fact may already have reached the Broker. Keep a tombstone
+    // for its request and never retry the old packet after a correction.
+    pub(super) fn withdraw_fact(&mut self, handle: &str, task: &str) {
+        for index in (0..self.exchanges.len()).rev() {
+            let e = &self.exchanges[index];
+            if e.reply && e.handle == handle && e.kind.as_deref() == Some(task) {
+                self.complete_exchange(index, "withdrawn");
+            }
+        }
+    }
+}
+
 impl Dispatch<'_> {
     pub(super) fn fact(&self, slot: &str, task: &str) -> String {
         self.brief(slot, task)
@@ -167,7 +180,31 @@ impl Dispatch<'_> {
         )))
     }
 
-    pub(super) fn save_brief(
+    pub(super) fn replace_brief(
+        &self,
+        slot: String,
+        task: &str,
+        expiry: &str,
+        text: &str,
+    ) -> Reply {
+        let (updated, result) = self.save_brief(slot, task, expiry, text)?;
+        access::ordered(self.home, || {
+            self.owner.verify(self.home)?;
+            let _lock = read();
+            let mut state = core::load(self.home);
+            let scope = profiles::scope(self.owner);
+            if Endpoint::current(&state, &scope, self.grant)? != self.endpoint
+                || !not_expired(expiry)
+            {
+                return Err(changed());
+            }
+            state.inbox_endpoint = Some(updated);
+            core::save(self.home, &state).map_err(|_| changed())?;
+            Ok(result)
+        })
+    }
+
+    fn save_brief(
         &self,
         slot: String,
         task: &str,
@@ -193,6 +230,7 @@ impl Dispatch<'_> {
             expiry,
             text,
         )?;
+        updated.withdraw_fact(self.handle, task);
         Ok((updated, result))
     }
 }

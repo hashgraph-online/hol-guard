@@ -42,11 +42,12 @@ pub(super) fn forget(home: &Path, owner: &Owner, handle: &str, project: &str, ta
         .find(|a| a.handle == handle && a.project == project)
         .ok_or_else(changed)?;
     project_brief::forget_task(&mut endpoint.peer_briefs, &a.slot, task);
+    endpoint.withdraw_fact(handle, task);
     core::save(home, &state).map_err(|_| changed())?;
     Ok(json!({"state":"forgotten"}))
 }
 
-// Only a peer send and a stop share this fence. Never hold the journal or
+// Serialize peer sends with changes to what the owner shares. Never hold the journal or
 // state mutex across transport. Contention is reported before claiming a stop.
 pub(super) fn ordered<T>(
     home: &Path,

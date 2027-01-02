@@ -47,6 +47,28 @@ impl Grant {
 }
 
 impl Engine {
+    /// An app that already answered no longer holds the question open, so
+    /// taking its project back has to stop the apps still answering.
+    pub(crate) fn end_questions_from(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        scope_id: &str,
+    ) -> Result<(), RuntimeError> {
+        if !self.answers_from(scope_id) {
+            return Ok(());
+        }
+        if let Ok(Some(choice)) = saved(&self.home) {
+            return self.end_app_question(runtime, &choice.network);
+        }
+        // An unreadable choice could cover any active app question.
+        let networks: Vec<_> = self.threads.keys().cloned().collect();
+        let mut result = Ok(());
+        for network in networks {
+            result = result.and(self.end_app_question(runtime, &network));
+        }
+        result
+    }
+
     pub(crate) fn live_inbox_sender(&self, id: &str) -> Result<bool, RuntimeError> {
         let Some(c) = saved(&self.home)? else {
             return Ok(false);
@@ -123,13 +145,10 @@ impl Engine {
         consent: Consent,
     ) -> Result<Value, RuntimeError> {
         let before = saved(&self.home)?;
-        // Keep the round available for cancellation retries. A prior Stop
-        // may have withdrawn the choice before the journal became writable.
-        if before.as_ref() != Some(&consent) {
-            let networks: Vec<_> = self.threads.keys().cloned().collect();
-            for network in networks {
-                self.end_app_question(runtime, &network)?;
-            }
+        if let Some(previous) = before.as_ref().filter(|c| **c != consent) {
+            self.end_app_question(runtime, &previous.network)?;
+        } else if before.is_none() {
+            self.end_app_question(runtime, &consent.network)?;
         }
         save(&self.home, Some(&consent))?;
         self.ask_withheld = false;

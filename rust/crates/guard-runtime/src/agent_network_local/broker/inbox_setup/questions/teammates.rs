@@ -35,7 +35,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     } = &action
     {
         if text.is_empty() {
-            return access::forget(home, owner, handle, project, task);
+            return access::ordered(home, || access::forget(home, owner, handle, project, task));
         }
     }
     unattended(home)?;
@@ -232,11 +232,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 let Some(text) = text else {
                     return Ok(json!({"state":"local", "approved_brief":route.brief(&slot,task)?}));
                 };
-                let (updated, result) = route.save_brief(slot, task, expiry, text)?;
-                let mut next = state;
-                next.inbox_endpoint = Some(updated);
-                core::save(home, &next).map_err(|_| changed())?;
-                return Ok(result);
+                drop(lock);
+                return route.replace_brief(slot, task, expiry, text);
             }
             Step::ResolveTeammateTask {
                 handle: target,
@@ -412,7 +409,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             }
                             let fact = route.fact(&slot, task.ok_or_else(changed)?);
                             drop(lock);
-                            return route.send(id, &fact, expiry, None);
+                            return route.queue(id, &fact, expiry, None, task);
                         }
                         if kind == "collaborate" {
                             let (task, message) =

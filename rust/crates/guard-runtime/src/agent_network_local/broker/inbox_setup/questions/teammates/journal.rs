@@ -55,3 +55,90 @@ pub(in crate::agent_network_local::broker::inbox_setup::questions) struct Exchan
     pub(super) finished: bool,
     pub(super) packet: AgentNetworkCiphertextEnvelopeV1,
 }
+
+impl Dispatch<'_> {
+    pub(super) fn submit(&self, packet: &AgentNetworkCiphertextEnvelopeV1) -> Reply {
+        let Self {
+            home,
+            owner,
+            grant,
+            endpoint,
+            peer,
+            handle,
+            epoch,
+        } = *self;
+        let scope = profiles::scope(owner);
+        let effect = AgentNetworkHookEffectV1::Submit(AgentNetworkApprovalBindingV1 {
+            schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
+            network_id: endpoint.network.clone(),
+            recipient_key_id: peer.key_id.clone(),
+            capability_digest: hex::encode(Sha256::digest(
+                json!([grant.grant_id, handle, peer.link]).to_string(),
+            )),
+            content_class: "encrypted_peer_message".into(),
+            policy_generation: owner_access::generation(home)?,
+            effect_digest: hex::encode(Sha256::digest(
+                json!(["cluster-peer-message-v1", scope, packet]).to_string(),
+            )),
+        });
+        if guard_hook_core::review_agent_network_effect(&effect).decision != "allow" {
+            return Err(changed());
+        }
+        owner.verify(home)?;
+        let status = match membership_outbox::retained_ciphertext_receipt(home, grant, packet)? {
+            Some(receipt) => receipt.state,
+            None => access::ordered(home, || {
+                owner.verify(home)?;
+                unattended(home)?;
+                {
+                    let _lock = read();
+                    let state = core::load(home);
+                    let active = Endpoint::current(&state, &profiles::scope(owner), grant)?;
+                    if active.network != endpoint.network
+                        || !active
+                            .teammate_access
+                            .iter()
+                            .any(|a| a.allowed && a.handle == handle)
+                        || packet.network_id != active.network
+                        || packet.sender_key_id != state.device_key_id
+                        || packet.epoch != epoch
+                        || packet.recipient_key_id != peer.key_id
+                        || mls_lifecycle::restore_group(&state, &active.network)?.current_epoch()
+                            != epoch
+                        || !active
+                            .exchanges
+                            .iter()
+                            .any(|e| !e.finished && e.handle == handle && e.packet == *packet)
+                        || !state.context_proposals.iter().any(|p| {
+                            p.package.package_id == handle
+                                && p.state == "quarantined"
+                                && not_expired(&p.package.expires_at)
+                        })
+                    {
+                        return Err(changed());
+                    }
+                }
+                membership_outbox::send_retained_ciphertext(home, grant, &peer.address, packet)?
+                    .ok_or_else(changed)
+            })?,
+        };
+        let _lock = read();
+        let mut state = core::load(home);
+        Endpoint::current(&state, &scope, grant)?;
+        let active = state.inbox_endpoint.as_mut().ok_or_else(changed)?;
+        let index = active
+            .exchanges
+            .iter()
+            .position(|e| e.packet == *packet && e.handle == handle)
+            .ok_or_else(changed)?;
+        let entry = &mut active.exchanges[index];
+        entry.submitted = true;
+        let response = json!({"state":status,"request_id":entry.request});
+        if entry.reply || entry.kind.as_deref() == Some(writing::READY) {
+            active.complete_exchange(index, &status);
+        }
+        audit_event(&mut state, "peer_message", &packet.message_id, &status);
+        core::save(home, &state).map_err(|_| changed())?;
+        Ok(response)
+    }
+}
