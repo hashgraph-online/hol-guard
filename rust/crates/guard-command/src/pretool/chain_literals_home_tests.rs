@@ -50,7 +50,7 @@ fn home_uses_before_any_assignment_take_the_home_directory() {
         ),
     ] {
         assert_eq!(
-            project(&command, h, None).as_deref(),
+            project(&command, h).as_deref(),
             Some(expected.as_str()),
             "{command}"
         );
@@ -104,11 +104,11 @@ fn a_possible_home_change_before_a_use_keeps_it_opaque() {
         "p=HO s=ME; zgetattr /etc attr $p$s; cat $HOME/passwd",
         "p=HO s=ME; compgen -V $p$s -W /etc; cat $HOME/passwd",
     ] {
-        assert_eq!(project(command, h, None), None, "{command}");
+        assert_eq!(project(command, h), None, "{command}");
     }
     // A change after the last use leaves the earlier uses exact.
     if cfg!(unix) {
-        assert!(project("ls $HOME/.nvm && source env.sh", h, None).is_some());
+        assert!(project("ls $HOME/.nvm && source env.sh", h).is_some());
     }
 }
 
@@ -127,53 +127,35 @@ fn other_home_expansions_and_shapes_keep_the_command_opaque() {
         "ls # $HOME",
         "ls ~/.nvm",
     ] {
-        assert_eq!(project(command, h, None), None, "{command}");
+        assert_eq!(project(command, h), None, "{command}");
     }
 }
 
 #[test]
 fn a_home_the_shell_would_rewrite_is_never_substituted() {
     let spaced = directory("home dir");
-    assert_eq!(project("ls $HOME", spaced.to_str().unwrap(), None), None);
-    assert_eq!(project("ls $HOME", "relative/home", None), None);
-    assert_eq!(project("ls $HOME", "/nonexistent-guard-home/x", None), None);
+    assert_eq!(project("ls $HOME", spaced.to_str().unwrap()), None);
+    assert_eq!(project("ls $HOME", "relative/home"), None);
+    assert_eq!(project("ls $HOME", "/nonexistent-guard-home/x"), None);
 }
 
 #[test]
 #[cfg(unix)]
-fn a_cluster_file_beside_a_step_that_could_make_or_leave_a_folder_keeps_its_tilde() {
+fn an_exported_cluster_file_is_followed_only_where_every_shell_expands_it() {
     let home = directory("cluster-home");
-    let folder = directory("cluster-folder");
-    let (h, cwd) = (home.to_str().unwrap(), folder.to_str());
-    for before in ["", "export WEB=1; ", "echo start; ", "rg '(a|b)' log; "] {
+    let h = home.to_str().unwrap();
+    for before in ["", "export WEB=1; ", "cd sub; ", "rg '(a|b)' log; "] {
         let command = format!("{before}export KUBECONFIG=~/web.yaml; kubectl get pods");
-        assert_eq!(
-            project(&command, h, cwd),
-            Some(command.replace('~', h)),
-            "{command}"
-        );
+        let followed = cfg!(target_os = "macos").then(|| command.replace('~', h));
+        assert_eq!(project(&command, h), followed, "{command}");
     }
-    for before in [
-        "export WEB=$(mkdir '~'); ",
-        "export WEB=`mkdir '~'`; ",
-        "export WEB=$(mkdir '~') ",
-        "echo 'a'$(mkdir '~')'b'; ",
-        "mkdir '~'; ",
-        "cd /tmp; ",
+    for command in [
+        "export KUBECONFIG='~/web.yaml'; kubectl get pods",
+        "export KUBECONFIG=\\~/web.yaml; kubectl get pods",
+        "export KUBECONFIG=~root/web.yaml; kubectl get pods",
+        "echo KUBECONFIG=~/web.yaml; kubectl get pods",
+        "export HOME=/srv; export KUBECONFIG=~/web.yaml; kubectl get pods",
     ] {
-        let setting = if before.ends_with("; ") {
-            "export KUBECONFIG=~/web.yaml"
-        } else {
-            "KUBECONFIG=~/web.yaml"
-        };
-        let command = format!("{before}{setting}; kubectl get pods");
-        assert_eq!(project(&command, h, cwd), None, "{command}");
-    }
-    for after in [
-        "cd sub; kubectl get pods",
-        "cp -R src/. .; kubectl get pods",
-    ] {
-        let command = format!("export KUBECONFIG=~/web.yaml; {after}");
-        assert_eq!(project(&command, h, cwd), None, "{command}");
+        assert_eq!(project(command, h), None, "{command}");
     }
 }

@@ -128,9 +128,11 @@ fn reads_status(command: &str) -> bool {
         command[at..].starts_with("$((")
             || command[at..].starts_with("$[")
             || rest.starts_with('?')
-            || ["status", "pipestatus", "PIPESTATUS"]
-                .iter()
-                .any(|name| rest.starts_with(name))
+            || ["status", "pipestatus", "PIPESTATUS"].iter().any(|name| {
+                rest.strip_prefix(name).is_some_and(|after| {
+                    !after.starts_with(|c: char| c == '_' || c.is_ascii_alphanumeric())
+                })
+            })
     })
 }
 

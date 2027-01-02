@@ -33564,7 +33564,7 @@
       "cwd": "org",
       "expect": "allow"
     },
-    {"id": "queue-exported-home-cluster-file-read", "fix_area": "queue", "harnesses": ["codex", "zcode", "claude-code", "omp"], "tool": "shell", "tool_input": {"command": "export KUBECONFIG=~/kubeconfig.yaml; kubectl get pods -A"}, "cwd": "org", "expect": "allow"},
+    {"id": "queue-exported-home-cluster-file-read", "fix_area": "queue", "harnesses": ["codex", "zcode", "claude-code", "omp"], "tool": "shell", "tool_input": {"command": "export KUBECONFIG=$HOME/kubeconfig.yaml; kubectl get pods -A"}, "cwd": "org", "expect": "allow"},
     {"id": "queue-option-home-cluster-file-read", "fix_area": "queue", "harnesses": ["codex", "zcode", "claude-code", "omp"], "tool": "shell", "tool_input": {"command": "kubectl --kubeconfig ~/kubeconfig.yaml get pods -A"}, "cwd": "org", "expect": "allow"},
     {"id": "neg-unsplit-program-variable-with-options", "fix_area": "negative", "harnesses": ["codex", "zcode", "claude-code", "omp"], "tool": "shell", "tool_input": {"command": "K=\"kubectl -n web\"; $K get pods; $K get deploy web"}, "cwd": "org", "expect": "not_allow"},
     {"id": "queue-split-program-variable-read", "fix_area": "queue", "harnesses": ["codex", "zcode", "claude-code", "omp"], "tool": "shell", "tool_input": {"command": "K=\"kubectl -n web\"; ${=K} get pods"}, "cwd": "org", "expect": "allow"},

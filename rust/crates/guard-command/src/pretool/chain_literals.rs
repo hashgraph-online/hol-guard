@@ -243,7 +243,7 @@ fn project(
     let homed = context
         .home_dir
         .filter(|_| context.shell_home_matches && !git_floor)
-        .and_then(|home| home::project(base, home, context.cwd));
+        .and_then(|home| home::project(base, home));
     let base = homed.as_deref().unwrap_or(base);
     // `$$` and `$PPID` after the `-p` of `ps` each select one process.
     let pid = inert::shell_pid::project(base);

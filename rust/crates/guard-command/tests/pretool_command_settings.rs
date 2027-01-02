@@ -128,10 +128,7 @@ fn a_cluster_file_named_from_the_home_directory_is_followed() {
     each(
         &f,
         &[
-            "export KUBECONFIG=~/clusters/web.yaml; kubectl get pods -A",
-            "export KUBECONFIG=~/clusters/web.yaml && kubectl -n web get pods",
             "export KUBECONFIG=$HOME/clusters/web.yaml; kubectl get pods -A",
-            "export KUBECONFIG=~/clusters/web.yaml; kubectl logs web-1 | rg '(a|b)' | tail -5",
             "export KUBECONFIG=\"$HOME/clusters/web.yaml\" && kubectl get pods -A | head -5",
             "kubectl --kubeconfig ~/clusters/web.yaml get pods -A",
         ],
@@ -153,8 +150,6 @@ fn a_cluster_file_setting_does_not_hide_a_change_or_an_untrusted_file() {
             "export KUBECONFIG=~/clusters/plugin.yaml; kubectl get pods",
             "export KUBECONFIG=$HOME/clusters/plugin.yaml; kubectl get pods",
             "kubectl --kubeconfig ~/clusters/plugin.yaml get pods",
-            // The quoted program runs another that could make the folder.
-            "awk 'BEGIN{system(\"mkdir ./~\")}'; export KUBECONFIG=~/clusters/web.yaml; kubectl get pods",
             // HOME no longer names the declared home.
             "export HOME=/srv; export KUBECONFIG=$HOME/clusters/web.yaml; kubectl get pods",
             "export KUBECONFIG=~/clusters/web.yaml HOME=/srv; kubectl --kubeconfig ~/clusters/web.yaml get pods",
@@ -164,22 +159,15 @@ fn a_cluster_file_setting_does_not_hide_a_change_or_an_untrusted_file() {
         ],
         false,
     );
-    // An older shell looks for a folder named `~` where `kubectl` runs.
-    write(f.project.join("sub/~/clusters/web.yaml"), RUNS);
+    // Elsewhere an older shell keeps the exported tilde, so the review stays.
     each(
         &f,
         &[
-            "export KUBECONFIG=~/clusters/web.yaml; cd sub && kubectl get pods",
-            "export KUBECONFIG=~/clusters/web.yaml; cp -R sub/. .; kubectl get pods",
+            "export KUBECONFIG=~/clusters/web.yaml; kubectl get pods -A",
+            "export KUBECONFIG=~/clusters/web.yaml && kubectl -n web get pods",
+            "export KUBECONFIG=~/clusters/web.yaml; kubectl logs web-1 | rg '(a|b)' | tail -5",
         ],
-        false,
-    );
-    // So does a working directory that already holds one.
-    write(f.project.join("~/clusters/web.yaml"), RUNS);
-    each(
-        &f,
-        &["export KUBECONFIG=~/clusters/web.yaml; kubectl get pods"],
-        false,
+        cfg!(target_os = "macos"),
     );
 }
 
@@ -194,6 +182,7 @@ fn a_program_kept_with_its_options_is_written_out() {
             "K=\"kubectl --kubeconfig $HOME/clusters/web.yaml -n web\"; ${=K} get pods",
             "K='kubectl -n web' && ${=K} get deploy web",
             "date; K=\"kubectl -n web\"; ${=K} rollout status deploy/web",
+            "date; statusline=web; K=\"kubectl -n web\"; echo $statusline; ${=K} get pods",
             "K=\"kubectl -n web\"; for p in web-1 web-2; do ${=K} get pod $p; done",
         ],
         true,
