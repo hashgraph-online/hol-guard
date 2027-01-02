@@ -11,7 +11,7 @@
 //! with the launcher's own files before it is used again. It sits in a folder
 //! that follows the privacy rules of the kept runtime copy. Launchers take
 //! turns in that folder, so none removes a copy another has just handed to
-//! its daemon. Every failure leaves the launch as it was.
+//! its daemon; one that waits too long writes a copy of its own. Every failure leaves the launch as it was.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -43,13 +43,18 @@ pub(crate) fn keep_dashboard(home: &Path, source: &Path) -> Option<PathBuf> {
     let root = private_root(home, PRIVATE_ROOT_NAME)?;
     let name = digest(&files);
     let kept = root.join(&name);
-    // A copy just marked as used is not idle, so no other launcher removes it.
-    let reusable = || holds(&kept, &files) && mark_used(&kept).is_ok();
-    let Some(_turn) = take_turn(&root) else {
-        // Another launcher is still busy here; a copy in place needs no turn.
-        return reusable().then_some(kept);
+    let _turn = match take_turn(&root) {
+        Ok(turn) => turn,
+        Err(error) if is_lock_contention(&error) => {
+            // Another launcher is still busy here and may replace or remove
+            // the shared copy. No launcher replaces a copy under a name of
+            // its own, and one this new is not idle.
+            let own = root.join(format!("{name}-{}", super::random_hex(8)));
+            return place(&root, &own, &files).ok().map(|()| own);
+        }
+        Err(_) => return None,
     };
-    if !reusable() {
+    if !holds(&kept, &files) || mark_used(&kept).is_err() {
         // It is missing, it differs, or its page cannot be marked as used.
         place(&root, &kept, &files).ok()?;
     }
@@ -58,21 +63,20 @@ pub(crate) fn keep_dashboard(home: &Path, source: &Path) -> Option<PathBuf> {
 }
 
 /// The folder's lock, held until the file is dropped.
-fn take_turn(root: &Path) -> Option<File> {
+fn take_turn(root: &Path) -> io::Result<File> {
     let lock = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .private_mode()
         .no_follow()
-        .open(root.join(LOCK_NAME))
-        .ok()?;
+        .open(root.join(LOCK_NAME))?;
     let deadline = Instant::now() + LOCK_LIMIT;
     loop {
         match fs2::FileExt::try_lock_exclusive(&lock) {
-            Ok(()) => return Some(lock),
+            Ok(()) => return Ok(lock),
             Err(error) if is_lock_contention(&error) && pause_for_lock_contention(deadline) => {}
-            Err(_) => return None,
+            Err(error) => return Err(error),
         }
     }
 }

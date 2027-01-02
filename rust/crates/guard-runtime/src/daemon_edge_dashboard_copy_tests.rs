@@ -135,21 +135,34 @@ fn a_copy_whose_page_cannot_be_marked_is_replaced() {
 }
 
 #[test]
-fn a_busy_folder_still_hands_out_a_copy_in_place() {
+fn a_launcher_that_waits_too_long_gets_a_copy_of_its_own() {
     let (_base, home, source) = fixture();
-    let kept = keep_dashboard(&home, &source).unwrap();
-    age(&kept.join(LAST_USE), IDLE_LIMIT * 2);
-    let turn = take_turn(&home.join(PRIVATE_ROOT_NAME)).unwrap();
+    let files = served_dashboard_files(&source);
+    let root = home.join(PRIVATE_ROOT_NAME);
+    let shared = keep_dashboard(&home, &source).unwrap();
+    let turn = take_turn(&root).unwrap();
 
-    assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
-    let used = fs::metadata(kept.join(LAST_USE)).unwrap().modified();
-    assert!(used.unwrap().elapsed().unwrap() < IDLE_LIMIT);
-
-    // Writing a new copy needs the turn.
-    fs::write(source.join("index.html"), "<head>next</head>").unwrap();
-    assert_eq!(keep_dashboard(&home, &source), None);
+    let own = keep_dashboard(&home, &source).unwrap();
+    assert_ne!(own, shared);
+    // The launcher whose turn it is may replace the shared copy and clean up.
+    fs::remove_dir_all(&shared).unwrap();
+    remove_idle(&root, "");
+    assert_eq!(served_dashboard_files(&own), files);
     drop(turn);
-    assert!(keep_dashboard(&home, &source).is_some());
+
+    age(&own.join(LAST_USE), IDLE_LIMIT * 2);
+    assert_eq!(keep_dashboard(&home, &source), Some(shared));
+    assert!(!own.exists());
+}
+
+#[test]
+fn a_folder_that_cannot_be_locked_keeps_no_copy() {
+    let (_base, home, source) = fixture();
+    let root = home.join(PRIVATE_ROOT_NAME);
+    create_private_directory(&root).unwrap();
+    fs::create_dir(root.join(LOCK_NAME)).unwrap();
+    assert_eq!(keep_dashboard(&home, &source), None);
+    assert!(names(&home).is_empty());
 }
 
 #[test]
