@@ -5,12 +5,13 @@
 | Version | Supported |
 |---------|-----------|
 | 3.x     | Yes       |
-| 2.x     | No        |
-| 1.x     | No        |
+| < 3.0   | No        |
+
+Security fixes ship in the latest 3.x release. Run `hol-guard update` for HOL Guard, or `pipx upgrade plugin-scanner` for a separate pipx scanner installation. For other installations, upgrade the corresponding `hol-guard` or `plugin-scanner` package from PyPI.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in `hol-guard`, please report it privately:
+If you discover a security vulnerability in HOL Guard (`hol-guard`) or `plugin-scanner`, please report it privately:
 
 1. Do not open a public issue for the vulnerability.
 2. Email `security@hol.org`.
