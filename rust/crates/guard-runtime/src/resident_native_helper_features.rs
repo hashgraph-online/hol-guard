@@ -291,6 +291,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_score_dimensions::FEATURE,
     crate::scanner_score_dimensions::DECISION_FEATURE,
     crate::scanner_static_verification::FEATURE,
+    crate::scanner_security_category::wire::FEATURE,
     crate::runtime_cli::plugin_release_evidence::FEATURE,
     crate::policy_examples_op::FEATURE,
     crate::dependency_declarations::FEATURE,
