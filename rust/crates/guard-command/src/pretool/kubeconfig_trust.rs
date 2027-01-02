@@ -56,10 +56,11 @@ pub(super) fn trusted_kubeconfig(value: &str, context: crate::pretool::PathConte
 }
 
 /// Whether the file runs nothing, reads no other credential file and routes
-/// nothing. A YAML or JSON escape can spell a field name these terms would
-/// miss, so a file that holds a backslash is not read here.
+/// nothing. A YAML or JSON escape, a tag such as `!!binary` or a letter that
+/// folds to an ASCII one can spell a field name these terms would miss, so a
+/// file that holds any of them is not read here.
 fn only_selects_a_server(text: &str) -> bool {
-    if text.contains('\\') {
+    if !text.is_ascii() || text.contains(['\\', '!']) {
         return false;
     }
     let lowered = text.to_ascii_lowercase();

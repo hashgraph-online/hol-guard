@@ -263,6 +263,8 @@ mod files {
             "token: abc",
             "client-certificate-data: QUJD\n    client-key-data: REVG",
             "\"\\x65xec\":\n      command: ./refresh.sh",
+            "!!binary ZXhlYw==:\n      command: ./refresh.sh",
+            "to\u{212a}en: abc",
         ]
         .into_iter()
         .enumerate()
