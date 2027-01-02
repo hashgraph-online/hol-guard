@@ -197,6 +197,17 @@ pub(crate) fn run_page(reader: impl Read) -> io::Result<Vec<u8>> {
             request.slot_count,
             MAX_PAGE_FACTS,
         ),
+        "claude-shared-chunk" => claude::shared_chunk(
+            compact_claude::expand(request.facts).map_err(invalid)?,
+            request.slot_count,
+        ),
+        "claude-shared-summary" => {
+            claude::shared_summary(request.facts).map(|row| json!([{"summary":row,"findings":[]}]))
+        }
+        "claude-package-chunk" => {
+            claude::package_chunk(request.facts, request.slot_count).map(|row| json!([row]))
+        }
+        "claude-package-summary" => claude::package_summary(request.facts).map(|row| json!([row])),
         "gemini-chunk" => gemini::chunk(request.facts, request.slot_count).map(|row| json!([row])),
         "gemini-summary" => {
             gemini::summary(request.facts, request.slot_count).map(|row| json!([row]))
@@ -217,6 +228,55 @@ pub(crate) fn run_page(reader: impl Read) -> io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_dispatcher_routes_all_claude_slices_and_summaries() {
+        let package = json!({"manifest_location":0,"marketplace_location":1,"marketplace":false,
+            "exists":true,"name_nonempty_text":true,"version_shape":"absent","entry_suffix":null,"entry":null,
+            "root_strict_present":false,"plugins_strict":null,"paths":[],"components":null});
+        let compact = json!({"shared":true,"packages":[{
+            "paths":"","manifest_location":0,"marketplace_location":1,"marketplace":false,
+            "exists":true,"name_nonempty_text":true,"version_shape":"absent","entry_suffix":null,
+            "entry":null,"root_strict_present":false,"plugins_strict":null,"components":null
+        }]});
+        let page = |category: &str, facts: Value, slots: usize| {
+            let bytes=serde_json::to_vec(&json!({"schema":PAGE_REQUEST_SCHEMA,"category":category,"slot_count":slots,"facts":facts,"start":0})).unwrap();
+            let answer: Value =
+                serde_json::from_slice(&run_page(bytes.as_slice()).unwrap()).unwrap();
+            assert_eq!(answer["category"], category);
+            answer
+        };
+        let shared = page("claude-shared-chunk", compact, 2);
+        assert_eq!(shared["headers"][0]["fields"]["chunk_count"], 1);
+        let shared_summary = page(
+            "claude-shared-summary",
+            json!([{"count":1,"failures":0,
+            "header":{"name":"Claude manifest exists","passed":true,"points":4,"max_points":4,
+            "message":"Claude manifest found","completed":true,"applicable":true}}]),
+            0,
+        );
+        assert_eq!(
+            shared_summary["headers"][0]["fields"]["summary"]["count"],
+            1
+        );
+        let single = page(
+            "claude-package-chunk",
+            json!({"section":"paths","offset":0,
+            "input":{"shared":false,"packages":[package]}}),
+            2,
+        );
+        assert_eq!(
+            single["headers"][0]["fields"]["name"],
+            "Claude custom paths are relative"
+        );
+        let summary = page(
+            "claude-package-summary",
+            json!({"section":"paths","findings":0,"completed":true,
+            "sample":[],"plugins_present":false}),
+            0,
+        );
+        assert_eq!(summary["headers"][0]["fields"]["points"], 4);
+    }
 
     #[test]
     fn category_reply_binds_exact_wire_bytes_and_category() {

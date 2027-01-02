@@ -296,9 +296,6 @@ fn transport_at(hardened: &[bool], offset: usize) -> Value {
     check(name, 4, &message, findings)
 }
 
-fn evaluate_facts(facts: &Facts) -> io::Result<Vec<Value>> {
-    evaluate_bounded_facts(facts, MAX_FACTS, MAX_VERSION)
-}
 fn evaluate_bounded_facts(
     facts: &Facts,
     max_facts: usize,

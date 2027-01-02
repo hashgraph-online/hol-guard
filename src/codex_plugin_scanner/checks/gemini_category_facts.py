@@ -28,7 +28,12 @@ class GeminiObservation:
         if self.version is not None:
             chars: list[str] = []
             for char in self.version:
-                kind = "0" if char.isdecimal() else char if char in ".\n" else "x"
+                if char.isdecimal():
+                    kind = "0"
+                elif char in ".\n":
+                    kind = char
+                else:
+                    kind = "x"
                 # The parser's decimal-run length does not affect the native
                 # syntax predicate. Preserve enough shape to prove any
                 # longer normalized sequence invalid without sending the value.

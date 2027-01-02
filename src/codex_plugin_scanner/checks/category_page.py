@@ -149,7 +149,7 @@ def _pack(values) -> str:
     return base64.b64encode(bytes(values)).decode("ascii")
 
 
-def compact_facts(category: str, facts: dict) -> dict:
+def compact_facts(category: str, facts: dict[str, Any]) -> dict[str, Any]:
     if category == "claude":
         packages = []
         for pkg in facts["packages"]:
@@ -280,7 +280,9 @@ def category_transport():
     return project
 
 
-def run_paged_category(category: str, facts: dict, slots: Sequence[str], contracts: tuple[CheckContract, ...]):
+def run_paged_category(
+    category: str, facts: dict[str, Any], slots: Sequence[str], contracts: tuple[CheckContract, ...]
+):
     rows = category_transport()(category, compact_facts(category, facts), slots)
     if len(rows) != len(contracts):
         raise NativeCategoryValidationError("Native category check count mismatch.")

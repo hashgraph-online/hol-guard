@@ -16,7 +16,6 @@ from urllib.request import Request
 
 import pytest
 import yaml
-
 from codex_plugin_scanner import action_native_bootstrap as bootstrap
 from codex_plugin_scanner.guard.cli import native_wheel_sources as sources
 from codex_plugin_scanner.guard.cli import update_native_wheel as native
@@ -59,6 +58,7 @@ def wheels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, bytes
     runtime = root / PAYLOAD
     monkeypatch.setattr(native, "_bundled_runtime_candidate", lambda: runtime)
     monkeypatch.setattr(native, "_platform_tags", lambda: [TAG])
+    monkeypatch.setattr(bootstrap, "runtime_offers", lambda *_args, **_kwargs: runtime.is_file())
 
     def no_discovery(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Action must use the archived manifest without remote discovery")
@@ -79,7 +79,7 @@ def wheels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, bytes
         ("managed_denial", [RELEASE]),
     ],
 )
-def test_verified_payload_is_installed_atomically_or_pure_scanner_is_preserved(
+def test_verified_payload_is_installed_atomically_or_native_setup_fails(
     outcome: str, expected_urls: list[str], wheels: tuple[Path, bytes, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pure, payload, runtime = wheels
@@ -144,9 +144,7 @@ def test_no_network_when_provisioning_is_inapplicable(
         monkeypatch.setattr(native, "_platform_tags", lambda: ["linux_armv7l"])
     else:
         environ[failure.upper()] = "true"
-    assert bootstrap.install_action_runtime(pure, version, environ) is (
-        failure in {"already_present", "pip_no_index", "uv_offline"}
-    )
+    assert bootstrap.install_action_runtime(pure, version, environ) is (failure == "already_present")
 
 
 class _ActionRuns(TypedDict):
@@ -174,7 +172,7 @@ def test_action_setup_runs_only_once_after_verified_pypi_install() -> None:
     assert install.index('"$ACTUAL_GUARD_SHA256" != "$EXPECTED_GUARD_SHA256"') < bootstrap_call
     assert install.rindex("pypi_attestations verify pypi") < bootstrap_call
     assert install.index('pip install --no-deps "$WHEEL_PATH"') < bootstrap_call
-    assert "scan|lint|submit)" in install
+    assert "scan|lint|submit|verify)" in install
     assert sum(step.get("run", "").count("action_native_bootstrap") for step in steps) == 1
     assert not any("ci_report_native_bootstrap" in step.get("run", "") for step in steps)
 

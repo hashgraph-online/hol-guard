@@ -255,7 +255,8 @@ def native_marketplace_checks(root: Path) -> tuple[CheckResult, ...]:
         )
     sections = (("json", "plugins"), ("policy", "plugins"), ("sources", "issues"))
     oversized = any(
-        isinstance(rows := facts[section].get(field), list) and len(rows) > _MAX_ROWS for section, field in sections
+        isinstance(rows := snapshot.facts[section].get(field), list) and len(rows) > _MAX_ROWS
+        for section, field in sections
     )
     checks = (
         project_chunked(facts, slots, snapshot.contracts())

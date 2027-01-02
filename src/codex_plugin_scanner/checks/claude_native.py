@@ -51,7 +51,12 @@ def _path_shapes(value: object) -> list[dict[str, object]]:
             active.remove(id(item))
             continue
         if key in _PATH_FIELDS and isinstance(item, str):
-            shape = "empty" if not item else "relative" if item.startswith("./") else "other"
+            if not item:
+                shape = "empty"
+            elif item.startswith("./"):
+                shape = "relative"
+            else:
+                shape = "other"
             rows.append({"field": key, "shape": shape})
         if isinstance(item, (dict, list)):
             identity = id(item)
@@ -216,12 +221,11 @@ def native_claude_checks(
     facts, slots = prepared
     package_facts = cast(list[dict[str, object]], facts["packages"])
     oversized = len(package_facts) > _GROUPS or sum(_fact_count(row) for row in package_facts) > _FACTS
-    result = (
-        project_shared(facts, slots, contracts)
-        if shared and oversized
-        else project_package(package_facts[0], slots, contracts)
-        if oversized
-        else run_paged_category("claude", facts, slots, contracts)
-    )
+    if shared and oversized:
+        result = project_shared(facts, slots, contracts)
+    elif oversized:
+        result = project_package(package_facts[0], slots, contracts)
+    else:
+        result = run_paged_category("claude", facts, slots, contracts)
     require_observed_checks(result, claude_bindings(facts, slots))
     return result
