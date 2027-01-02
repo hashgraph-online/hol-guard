@@ -214,7 +214,7 @@
     },
     {
       "name": "set_image_fill",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "rename_node",
