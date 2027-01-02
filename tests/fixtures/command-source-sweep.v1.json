@@ -1,0 +1,846 @@
+{
+  "build": {
+    "base": "packaged",
+    "schema": "guard.command-extension-build.v1",
+    "sources": [
+      {
+        "extension": {
+          "action_classes": [
+            "sweep clean apply",
+            "sweep quarantine purge"
+          ],
+          "aliases": [],
+          "conflicts": [],
+          "delegated_protection": null,
+          "dependencies": [],
+          "description": "Reviews the two sweep commands that free disk space: `clean --apply`, which runs tool cleaners, removes linked git worktrees and moves files to sweep's quarantine, and `purge`, which permanently deletes quarantined items. `scan`, the `clean` dry run and the other commands add no match from this extension and may still require Guard review. Checked against sweep v1.3.0.",
+          "ecosystem_ids": [],
+          "executables": [
+            "sweep",
+            "sweep.cmd",
+            "sweep.exe"
+          ],
+          "extension_id": "command.sweep",
+          "homepage": "https://sweep.byjrmy.dev",
+          "icon": {
+            "kind": "none"
+          },
+          "license": "MIT OR Apache-2.0",
+          "name": "sweep",
+          "permissions": [
+            {
+              "action_classes": [
+                "sweep clean apply"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Reviews `sweep clean --apply`, which acts on every candidate with a `safe` verdict and on the `review` candidates named with `--approve`: it runs the owning tools' cleaners, removes linked git worktrees with `git worktree remove` and moves the rest to sweep's quarantine. Without `--apply` the command only prints the plan.",
+              "example_command": "sweep clean --apply",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Clean with sweep",
+              "permission_id": "command.sweep.permission.clean-apply",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Run `sweep clean` without `--apply` first: it prints the plan and changes nothing."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "sweep quarantine purge"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Reviews `sweep purge`, which permanently deletes quarantined items: those older than `--days` (by default the `quarantine_days` setting), or every item of one run with `--run`. Purged items cannot be restored with `sweep undo`.",
+              "example_command": "sweep purge --days 0",
+              "family": null,
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "Purge the sweep quarantine",
+              "permission_id": "command.sweep.permission.purge",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Run `sweep history` to see which runs the quarantine holds, and `sweep undo RUN_ID` to put a run back instead of deleting it."
+              ],
+              "typed_capabilities": []
+            }
+          ],
+          "project_markers": [],
+          "publisher": {
+            "display_name": "jrmy-dev",
+            "id": "io.github.jrmy-dev",
+            "url": "https://github.com/jrmy-dev/sweep"
+          },
+          "reference_urls": [
+            "https://github.com/jrmy-dev/sweep/blob/v1.3.0/crates/sweep-cli/src/main.rs",
+            "https://github.com/jrmy-dev/sweep/blob/v1.3.0/README.md"
+          ],
+          "required": false,
+          "risk_classes": [
+            "destructive_shell"
+          ],
+          "rules": [
+            {
+              "action_classes": [
+                "sweep clean apply"
+              ],
+              "default_mode": "review",
+              "description": "Reviews `sweep clean --apply`, which acts on every candidate with a `safe` verdict and on the `review` candidates named with `--approve`: it runs the owning tools' cleaners, removes linked git worktrees with `git worktree remove` and moves the rest to sweep's quarantine. Without `--apply` the command only prints the plan.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "sweep",
+                    "sweep.cmd",
+                    "sweep.exe"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [
+                    "--help",
+                    "-h"
+                  ],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [
+                    "--approve"
+                  ],
+                  "required_flags": [
+                    "--apply"
+                  ],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "clean"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "permission_id": "command.sweep.permission.clean-apply",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "rule_id": "command.sweep.clean-apply",
+              "rule_version": "1.0.0",
+              "safe_variants": [],
+              "safer_alternatives": [
+                "Run `sweep clean` without `--apply` first: it prints the plan and changes nothing."
+              ],
+              "severity": "high",
+              "title": "Clean with sweep"
+            },
+            {
+              "action_classes": [
+                "sweep quarantine purge"
+              ],
+              "default_mode": "review",
+              "description": "Reviews `sweep purge`, which permanently deletes quarantined items: those older than `--days` (by default the `quarantine_days` setting), or every item of one run with `--run`. Purged items cannot be restored with `sweep undo`.",
+              "family": null,
+              "matcher": {
+                "config": {
+                  "allow_leading_options": false,
+                  "executables": [
+                    "sweep",
+                    "sweep.cmd",
+                    "sweep.exe"
+                  ],
+                  "fail_secure_unknown_options": false,
+                  "forbidden_flags": [
+                    "--help",
+                    "-h"
+                  ],
+                  "interspersed_flags": [],
+                  "interspersed_options_with_values": [],
+                  "inverse_flag_pairs": [],
+                  "leading_options_with_values": [],
+                  "options_with_values": [
+                    "--days",
+                    "--run"
+                  ],
+                  "required_flags": [],
+                  "required_flags_in_all_arguments": false,
+                  "required_option_values": [],
+                  "subcommands": [
+                    "purge"
+                  ]
+                },
+                "op": "executable.v1"
+              },
+              "permission_id": "command.sweep.permission.purge",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "rule_id": "command.sweep.purge",
+              "rule_version": "1.0.0",
+              "safe_variants": [],
+              "safer_alternatives": [
+                "Run `sweep history` to see which runs the quarantine holds, and `sweep undo RUN_ID` to put a run back instead of deleting it."
+              ],
+              "severity": "high",
+              "title": "Purge the sweep quarantine"
+            }
+          ],
+          "safer_alternatives": [
+            "Run `sweep clean` without `--apply` to see the plan before cleaning."
+          ],
+          "source": "built-in",
+          "version": "1.0.0"
+        },
+        "schema": "guard.command-extension-source.v1"
+      }
+    ],
+    "trust": {
+      "classes": {
+        "external": [
+          "command.sweep"
+        ],
+        "first-party": [],
+        "trusted-library": []
+      },
+      "publishers": {
+        "hol": {
+          "displayName": "Hashgraph Online",
+          "id": "hol"
+        },
+        "hol-curated": {
+          "displayName": "HOL curated library",
+          "id": "hol-curated"
+        }
+      },
+      "schemaVersion": "guard.extension-trust-class-map.v1"
+    }
+  },
+  "cases": [
+    {
+      "command": "sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply --approve 'npm cache'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-approve-after",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --approve 'npm cache' --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-approve-before",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --approve=npm-cache --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-approve-equals",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --approve a --approve b --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-approve-repeated",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep.exe clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-windows",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "/usr/local/bin/sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-full-path",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "\"/opt/my tools/sweep\" clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-quoted-path",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "SWEEP_STATE_DIR=/tmp/state sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-env-prefix",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "env sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-env",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sudo sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "require-reapproval",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-sudo",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sh -c 'sweep clean --apply'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-sh-c",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan && sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "clean-apply-after-scan",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan || sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "clean-apply-or",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan; sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "clean-apply-semicolon",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply | tee clean.log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-piped",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "clean-apply-permission-off",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-apply-extension-off",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "scan-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan --fresh --json",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "scan-fresh-json-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-dry-run-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --approve 'npm cache'",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-dry-run-approve-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --approve --apply",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-approve-value-apply-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply --help",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-help-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep clean --apply -h",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "clean-short-help-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep history --limit 5",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "history-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep ps --json",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ps-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep config",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "config-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep install",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "install-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep scan --apply",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "apply-on-scan-not-clean",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "sweep purge",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge --days 0",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-days",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge --days=7",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-days-equals",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge --run 2027-01-01T10-00-00",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-run",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep.exe purge --days 0",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-windows",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "env sweep purge",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-env",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep history && sweep purge --days 0",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "purge-after-history",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge",
+      "disabled_permissions": [
+        "command.sweep.permission.purge"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "purge-permission-off",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "purge-extension-off",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge --help",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "purge-help-not-purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep purge -h",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "purge-short-help-not-purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep undo 2027-01-01T10-00-00",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "undo-not-purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep scan",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "scan-not-purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep clean --apply",
+      "disabled_permissions": [
+        "command.sweep.permission.clean-apply"
+      ],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "clean-apply-not-purge",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "echo \"sweep clean --apply\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "quoted-text",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "echo 'sweep purge --days 0'",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "echo-text",
+      "rule_id": "command.sweep.purge"
+    },
+    {
+      "command": "sweep clean --apply \"unterminated",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "malformed-quote",
+      "rule_id": "command.sweep.clean-apply"
+    },
+    {
+      "command": "pwd",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.sweep"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "unrelated",
+      "rule_id": "command.sweep.clean-apply"
+    }
+  ],
+  "schema": "guard.command-extension-fixtures.v1"
+}

@@ -1,0 +1,203 @@
+{
+ "extension": {
+  "action_classes": [
+   "sweep clean apply",
+   "sweep quarantine purge"
+  ],
+  "aliases": [],
+  "conflicts": [],
+  "delegated_protection": null,
+  "dependencies": [],
+  "description": "Reviews the two sweep commands that free disk space: `clean --apply`, which runs tool cleaners, removes linked git worktrees and moves files to sweep's quarantine, and `purge`, which permanently deletes quarantined items. `scan`, the `clean` dry run and the other commands add no match from this extension and may still require Guard review. Checked against sweep v1.3.0.",
+  "ecosystem_ids": [],
+  "executables": [
+   "sweep",
+   "sweep.cmd",
+   "sweep.exe"
+  ],
+  "extension_id": "command.sweep",
+  "homepage": "https://sweep.byjrmy.dev",
+  "icon": {
+   "kind": "none"
+  },
+  "license": "MIT OR Apache-2.0",
+  "name": "sweep",
+  "permissions": [
+   {
+    "action_classes": [
+     "sweep clean apply"
+    ],
+    "baseline_floor": "review",
+    "configurable": true,
+    "conflicts": [],
+    "default_enabled": true,
+    "dependencies": [],
+    "deprecated": false,
+    "description": "Reviews `sweep clean --apply`, which acts on every candidate with a `safe` verdict and on the `review` candidates named with `--approve`: it runs the owning tools' cleaners, removes linked git worktrees with `git worktree remove` and moves the rest to sweep's quarantine. Without `--apply` the command only prints the plan.",
+    "example_command": "sweep clean --apply",
+    "family": null,
+    "fixed_reason": null,
+    "implementation_version": "1.0.0",
+    "implied_permissions": [],
+    "introduced_version": "1.0.0",
+    "label": "Clean with sweep",
+    "permission_id": "command.sweep.permission.clean-apply",
+    "replacement_permission_id": null,
+    "risk_tier": "high",
+    "safer_guidance": [
+     "Run `sweep clean` without `--apply` first: it prints the plan and changes nothing."
+    ],
+    "typed_capabilities": []
+   },
+   {
+    "action_classes": [
+     "sweep quarantine purge"
+    ],
+    "baseline_floor": "review",
+    "configurable": true,
+    "conflicts": [],
+    "default_enabled": true,
+    "dependencies": [],
+    "deprecated": false,
+    "description": "Reviews `sweep purge`, which permanently deletes quarantined items: those older than `--days` (by default the `quarantine_days` setting), or every item of one run with `--run`. Purged items cannot be restored with `sweep undo`.",
+    "example_command": "sweep purge --days 0",
+    "family": null,
+    "fixed_reason": null,
+    "implementation_version": "1.0.0",
+    "implied_permissions": [],
+    "introduced_version": "1.0.0",
+    "label": "Purge the sweep quarantine",
+    "permission_id": "command.sweep.permission.purge",
+    "replacement_permission_id": null,
+    "risk_tier": "high",
+    "safer_guidance": [
+     "Run `sweep history` to see which runs the quarantine holds, and `sweep undo RUN_ID` to put a run back instead of deleting it."
+    ],
+    "typed_capabilities": []
+   }
+  ],
+  "project_markers": [],
+  "publisher": {
+   "display_name": "jrmy-dev",
+   "id": "io.github.jrmy-dev",
+   "url": "https://github.com/jrmy-dev/sweep"
+  },
+  "reference_urls": [
+   "https://github.com/jrmy-dev/sweep/blob/v1.3.0/crates/sweep-cli/src/main.rs",
+   "https://github.com/jrmy-dev/sweep/blob/v1.3.0/README.md"
+  ],
+  "required": false,
+  "risk_classes": [
+   "destructive_shell"
+  ],
+  "rules": [
+   {
+    "action_classes": [
+     "sweep clean apply"
+    ],
+    "default_mode": "review",
+    "description": "Reviews `sweep clean --apply`, which acts on every candidate with a `safe` verdict and on the `review` candidates named with `--approve`: it runs the owning tools' cleaners, removes linked git worktrees with `git worktree remove` and moves the rest to sweep's quarantine. Without `--apply` the command only prints the plan.",
+    "family": null,
+    "matcher": {
+     "config": {
+      "allow_leading_options": false,
+      "executables": [
+       "sweep",
+       "sweep.cmd",
+       "sweep.exe"
+      ],
+      "fail_secure_unknown_options": false,
+      "forbidden_flags": [
+       "--help",
+       "-h"
+      ],
+      "interspersed_flags": [],
+      "interspersed_options_with_values": [],
+      "inverse_flag_pairs": [],
+      "leading_options_with_values": [],
+      "options_with_values": [
+       "--approve"
+      ],
+      "required_flags": [
+       "--apply"
+      ],
+      "required_flags_in_all_arguments": false,
+      "required_option_values": [],
+      "subcommands": [
+       "clean"
+      ]
+     },
+     "op": "executable.v1"
+    },
+    "permission_id": "command.sweep.permission.clean-apply",
+    "risk_classes": [
+     "destructive_shell"
+    ],
+    "rule_id": "command.sweep.clean-apply",
+    "rule_version": "1.0.0",
+    "safe_variants": [],
+    "safer_alternatives": [
+     "Run `sweep clean` without `--apply` first: it prints the plan and changes nothing."
+    ],
+    "severity": "high",
+    "title": "Clean with sweep"
+   },
+   {
+    "action_classes": [
+     "sweep quarantine purge"
+    ],
+    "default_mode": "review",
+    "description": "Reviews `sweep purge`, which permanently deletes quarantined items: those older than `--days` (by default the `quarantine_days` setting), or every item of one run with `--run`. Purged items cannot be restored with `sweep undo`.",
+    "family": null,
+    "matcher": {
+     "config": {
+      "allow_leading_options": false,
+      "executables": [
+       "sweep",
+       "sweep.cmd",
+       "sweep.exe"
+      ],
+      "fail_secure_unknown_options": false,
+      "forbidden_flags": [
+       "--help",
+       "-h"
+      ],
+      "interspersed_flags": [],
+      "interspersed_options_with_values": [],
+      "inverse_flag_pairs": [],
+      "leading_options_with_values": [],
+      "options_with_values": [
+       "--days",
+       "--run"
+      ],
+      "required_flags": [],
+      "required_flags_in_all_arguments": false,
+      "required_option_values": [],
+      "subcommands": [
+       "purge"
+      ]
+     },
+     "op": "executable.v1"
+    },
+    "permission_id": "command.sweep.permission.purge",
+    "risk_classes": [
+     "destructive_shell"
+    ],
+    "rule_id": "command.sweep.purge",
+    "rule_version": "1.0.0",
+    "safe_variants": [],
+    "safer_alternatives": [
+     "Run `sweep history` to see which runs the quarantine holds, and `sweep undo RUN_ID` to put a run back instead of deleting it."
+    ],
+    "severity": "high",
+    "title": "Purge the sweep quarantine"
+   }
+  ],
+  "safer_alternatives": [
+   "Run `sweep clean` without `--apply` to see the plan before cleaning."
+  ],
+  "source": "built-in",
+  "version": "1.0.0"
+ },
+ "schema": "guard.command-extension-source.v1"
+}
