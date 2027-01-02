@@ -267,7 +267,7 @@ fn a_repository_reaches_only_origin_when_nothing_else_names_a_remote() {
             ("remote.pushdefault", "origin"),
         ],
     ] {
-        assert!(only_origin_remote(&config(entries)), "{entries:?}");
+        assert!(only_origin_remote(&config(entries), || None), "{entries:?}");
     }
 }
 
@@ -323,6 +323,65 @@ fn another_remote_or_another_branch_remote_reaches_past_origin() {
             ("remote.Origin.url", "https://example.invalid/app.git"),
         ],
     ] {
-        assert!(!only_origin_remote(&config(entries)), "{entries:?}");
+        assert!(
+            !only_origin_remote(&config(entries), || Some("main".into())),
+            "{entries:?}"
+        );
+    }
+}
+
+/// Checking out a contributor's pull request saves the address of their fork
+/// as that branch's remote. Git reads it only while that branch is checked
+/// out, so it says nothing about a plain `git fetch` from another one.
+#[test]
+fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
+    let repository = |remote: &'static str| {
+        config(&[
+            (
+                "remote.origin.url",
+                "https://github.com/example-org/app.git",
+            ),
+            ("branch.main.remote", "origin"),
+            ("branch.fork/topic.remote", remote),
+        ])
+    };
+    let on = |branch: &'static str| move || Some(branch.to_owned());
+    for remote in [
+        "https://github.com/contributor/app.git",
+        "git@github.com:contributor/app.git",
+        ".",
+    ] {
+        assert!(
+            only_origin_remote(&repository(remote), on("main")),
+            "{remote}"
+        );
+        // A branch with no setting of its own fetches `origin`.
+        assert!(
+            only_origin_remote(&repository(remote), on("new")),
+            "{remote}"
+        );
+        // The checked-out branch is the one Git reads, and a checkout on no
+        // branch is not answered for.
+        assert!(
+            !only_origin_remote(&repository(remote), on("fork/topic")),
+            "{remote}"
+        );
+        assert!(
+            !only_origin_remote(&repository(remote), || None),
+            "{remote}"
+        );
+    }
+    for remote in [
+        "https://example.invalid/app.git",
+        "ext::sh -c id",
+        "/srv/app.git",
+        "../app.git",
+        "upstream",
+        "",
+    ] {
+        assert!(
+            !only_origin_remote(&repository(remote), on("main")),
+            "{remote}"
+        );
     }
 }

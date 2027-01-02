@@ -23,6 +23,11 @@ names no helper, so removing a scratch file there is contained too.
 Two more clones carry a one-branch fetch refspec. ``git clone --single-branch``
 writes the first, which moves only ``origin/main``; the second was edited to
 overwrite the local ``release`` branch, so a refresh there stays reviewed.
+
+Three more clones hold a branch checked out from a contributor's fork, whose
+remote is the fork's own address. In the first ``main`` is checked out, so a
+plain ``git fetch`` reaches ``origin``. In the second the fork's branch is
+checked out, and in the third the address is not on GitHub; both stay reviewed.
 """
 
 from __future__ import annotations
@@ -53,6 +58,9 @@ def hooked_cwds(org: Path) -> dict[str, Path]:
         "org_worktree_config": org.parent / "app-portal-worktree-config",
         "org_single_branch": org.parent / "app-portal-single-branch",
         "org_branch_overwrite": org.parent / "app-portal-branch-overwrite",
+        "org_fork_branch": org.parent / "app-portal-fork-branch",
+        "org_on_fork_branch": org.parent / "app-portal-on-fork-branch",
+        "org_other_host_branch": org.parent / "app-portal-other-host-branch",
         # Folders that hold Git's own data, where an agent may also start.
         "git_folder": org.parent / "app-portal-git-data" / ".git",
         "git_hooks_folder": org.parent / "app-portal-git-data" / ".git" / "hooks",
@@ -112,6 +120,18 @@ def write_hooked_clone(org: Path, home: Path, git: Callable[..., str]) -> None:
         git(home, "clone", "--quiet", str(org / "app-portal"), str(one_branch), home=home)
         git(one_branch, "remote", "set-url", "origin", ORIGIN_URL, home=home)
         git(one_branch, "config", "--replace-all", "remote.origin.fetch", refspec, home=home)
+    for name, remote in (
+        ("org_fork_branch", "https://github.com/example-contributor/app-portal.git"),
+        ("org_on_fork_branch", "https://github.com/example-contributor/app-portal.git"),
+        ("org_other_host_branch", "https://example.invalid/app-portal.git"),
+    ):
+        forked = hooked_cwds(org)[name]
+        git(home, "clone", "--quiet", str(org / "app-portal"), str(forked), home=home)
+        git(forked, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+        git(forked, "branch", "--quiet", "fork-topic", home=home)
+        git(forked, "config", "branch.fork-topic.remote", remote, home=home)
+        git(forked, "config", "branch.fork-topic.merge", "refs/heads/topic", home=home)
+    git(hooked_cwds(org)["org_on_fork_branch"], "checkout", "--quiet", "fork-topic", home=home)
     git_data = hooked_cwds(org)["git_folder"].parent
     store = hooked_cwds(org)["bare_hooks_folder"].parent
     git(home, "clone", "--quiet", str(org / "app-portal"), str(git_data), home=home)
