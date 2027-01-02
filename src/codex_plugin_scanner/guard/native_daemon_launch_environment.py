@@ -22,6 +22,7 @@ LAUNCHER_ENV_KEYS = frozenset(
         "COMSPEC",
         "GUARD_DAEMON_IDLE_TIMEOUT_SECONDS",
         "HOME",
+        "HOL_GUARD_NATIVE_CONTAINED_SINK",
         *DESKTOP_ENV_KEYS,
         "LANG",
         "LC_ALL",

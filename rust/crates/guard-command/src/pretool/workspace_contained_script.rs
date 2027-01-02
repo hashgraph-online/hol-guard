@@ -44,13 +44,13 @@ thread_local! {
 /// Whether the runtime's sink is switched off. Guard's own launcher then runs
 /// every sandbox call, and of the files outside the workspace it takes one
 /// Python or JavaScript script, so a shell script or a data file is not
-/// granted and the command keeps its review.
+/// granted and the command keeps its review. The Windows launcher takes both.
 pub(super) fn runtime_sink_off() -> bool {
     #[cfg(test)]
     if SINK_OFF.with(std::cell::Cell::get) {
         return true;
     }
-    crate::contained_entry::runtime_sink_off(
+    crate::contained_entry::entry_needs_runtime_sink(
         std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
     )
 }

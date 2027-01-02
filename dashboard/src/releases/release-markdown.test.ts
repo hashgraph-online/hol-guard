@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { parseReleaseMarkdown, releaseMarkdownToText, safeHref } from "./release-markdown";
+import { parseReleaseMarkdown, safeHref } from "./release-markdown";
+import { releaseMarkdownToText } from "./release-markdown-text";
 import type { ReleaseBlock, ReleaseInline, ReleaseListItem } from "./release-markdown";
 
 function flatten(nodes: readonly ReleaseInline[]): string {
@@ -218,6 +219,45 @@ const PUBLISHED_NOTES = [
   const blocks = parseReleaseMarkdown(line);
   assert.ok(Date.now() - started < 4_000, "unclosed inline markup must not scan quadratically");
   assert.ok(blocks.length >= 1);
+}
+
+// A table keeps every cell, and only a row of dashes under a row of names makes one.
+{
+  const blocks = parseReleaseMarkdown(
+    "Dinners:\n| Day | Dinner | Time |\n|:---|---|---:|\n| Mon | **Tacos** \\| salsa | 20 |\n| Tue | Pasta |\n| Wed | Soup | 10 | late |\nDone.",
+    true,
+  );
+  assert.deepEqual(blocks.map((block) => block.kind), ["paragraph", "table", "paragraph"]);
+  const [table] = only(blocks, "table");
+  assert.deepEqual(table.header.map(flatten), ["Day", "Dinner", "Time"]);
+  assert.deepEqual(table.rows.map((row) => row.map(flatten)), [
+    ["Mon", "Tacos | salsa", "20"],
+    ["Tue", "Pasta", ""],
+    ["Wed", "Soup", "10 | late"],
+  ]);
+  assert.equal(releaseMarkdownToText("| A | B |\n|---|---|\n| 1 | 2 |"), "A B 1 2");
+}
+for (const text of ["a | b", "ls | wc\n---", "| a | b |\n|---|", "x || y\n--||--", "|\n|", "|\n|\na | b"]) {
+  assert.equal(only(parseReleaseMarkdown(text, true), "table").length, 0, text);
+}
+// A row missing several cells still fills every column.
+assert.deepEqual(
+  only(parseReleaseMarkdown("|a|b|c|d|\n|-|-|-|-|\n|1|2|\n|3|"), "table")[0].rows.map((row) => row.map(flatten)),
+  [["1", "2", "", ""], ["3", "", "", ""]],
+);
+// Whatever follows a table keeps its own shape, bars and all.
+for (const [line, kind] of [["### Inputs | Outputs", "heading"], ["- Run `a | b`", "list"], ["> this | that", "quote"]]) {
+  const blocks = parseReleaseMarkdown("|a|b|\n|-|-|\n|1|2|\n" + line, true);
+  assert.deepEqual(blocks.map((block) => block.kind), ["table", kind], line);
+}
+assert.deepEqual(
+  parseReleaseMarkdown("- Summary\n|a|b|\n|-|-|\n|1|2|", true).map((block) => block.kind),
+  ["list", "table"],
+);
+{
+  const blocks = parseReleaseMarkdown("|a|b|\n|-|-|\n" + "|1|2|\n".repeat(600));
+  assert.equal(only(blocks, "table")[0].rows.length, 500);
+  assert.ok(only(blocks, "paragraph").length > 0, "rows past the limit stay readable");
 }
 
 console.log("release-markdown tests passed");

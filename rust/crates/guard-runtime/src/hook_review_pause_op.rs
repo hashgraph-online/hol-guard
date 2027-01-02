@@ -16,7 +16,7 @@ use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_native_review_consume;
 
 #[path = "hook_review_approval_handoff.rs"]
-mod handoff;
+pub(crate) mod handoff;
 #[path = "hook_review_preview.rs"]
 mod preview;
 #[path = "hook_review_selection.rs"]

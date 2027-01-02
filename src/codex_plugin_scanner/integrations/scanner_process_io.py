@@ -29,6 +29,29 @@ class ScannerProcessResult:
     stderr_bytes: bytes | None = None
 
 
+def _validated_scanner_argv(argv: Sequence[str]) -> list[str]:
+    """Return argv with an absolute executable and intact data arguments."""
+
+    command = list(argv)
+    if not command or not all(isinstance(value, str) for value in command):
+        raise ValueError("scanner command must be a non-empty string argv")
+    if any("\x00" in value for value in command):
+        raise ValueError("scanner command arguments cannot contain NUL bytes")
+    executable = Path(command[0])
+    if not executable.is_absolute():
+        raise ValueError("scanner executable must use an absolute path")
+    try:
+        resolved_executable = executable.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("scanner executable could not be resolved") from exc
+    if not resolved_executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError("scanner executable must be an executable file")
+    # Preserve an absolute venv launcher path instead of replacing it with its
+    # base-interpreter symlink target; Python uses that path to discover pyvenv.cfg.
+    command[0] = str(executable)
+    return command
+
+
 def _decode_scanner_output(value: bytes) -> str:
     """Decode diagnostics without turning invalid bytes into invisible replacement glyphs."""
 

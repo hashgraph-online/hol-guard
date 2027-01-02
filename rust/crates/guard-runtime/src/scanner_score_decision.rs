@@ -38,6 +38,7 @@ pub(super) fn project(
     input: &DecisionFacts,
     score: &ScoreFacts,
     score_reason: Option<&'static str>,
+    contract: &'static super::ScoreContract,
 ) -> Value {
     let has_identity = score.revision || score.digest;
     let coverage_complete =
@@ -66,50 +67,33 @@ pub(super) fn project(
         Freshness::Stale => "stale",
         Freshness::Unknown => "unknown",
     };
-    let mut reasons = Vec::new();
-    if score.critical {
-        reasons.push("critical_finding");
-    }
-    if !score.policy_pass {
-        reasons.push("policy_failed");
-    }
-    if score.high {
-        reasons.push("high_finding");
-    }
-    if input.incomplete_integrations {
-        reasons.push("incomplete_integration");
-    } else if input.analyzer_gaps {
-        reasons.push("analyzer_coverage_incomplete");
-    }
-    if !input.checks_complete {
-        reasons.push("check_coverage_incomplete");
-    }
-    if !has_identity {
-        reasons.push("source_identity_missing");
-    } else if !input.incomplete_integrations {
-        reasons.push("source_identity_asserted");
-    }
-    if !input.verify_pass {
-        reasons.push(if score.release {
-            "runtime_not_observed"
-        } else {
-            "verification_failed"
-        });
-    }
-    if score.runtime_verified {
-        reasons.push("behavior_evidence_verified");
-    }
-    if stale {
-        reasons.push("evidence_stale");
-    } else if !fresh {
-        reasons.push("evidence_freshness_unknown");
-    }
+    let conditions = [
+        score.critical,
+        !score.policy_pass,
+        score.high,
+        input.incomplete_integrations,
+        !input.incomplete_integrations && input.analyzer_gaps,
+        !input.checks_complete,
+        !has_identity,
+        has_identity && !input.incomplete_integrations,
+        !input.verify_pass && score.release,
+        !input.verify_pass && !score.release,
+        score.runtime_verified,
+        stale,
+        !fresh && !stale,
+    ];
+    let mut reasons: Vec<&str> = contract
+        .reason_order
+        .iter()
+        .zip(conditions)
+        .filter_map(|(reason, enabled)| enabled.then_some(reason.as_str()))
+        .collect();
     reasons.extend(score_reason);
     if input.repository_policy {
-        reasons.push("repository_policy_applied");
+        reasons.push(&contract.reason_tail[0]);
     }
     if reasons.is_empty() {
-        reasons.push("static_checks_complete");
+        reasons.push(&contract.reason_tail[1]);
     }
     json!({"safetyGate":gate,"confidence":confidence,"freshness":freshness,"tier":tier,"reasonCodes":reasons})
 }

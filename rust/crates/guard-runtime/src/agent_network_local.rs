@@ -133,6 +133,8 @@ struct ContextProposal {
 #[serde(deny_unknown_fields)]
 struct ContextRelayReceipt {
     runtime_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    same_owner_sender: Option<String>,
     message_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     received_epoch: Option<u64>,

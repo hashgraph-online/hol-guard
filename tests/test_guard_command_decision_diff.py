@@ -236,6 +236,8 @@ def test_report_is_exactly_reproducible_and_source_bound() -> None:
         "src/codex_plugin_scanner/guard/cli/commands_verified_read.py",
         "src/codex_plugin_scanner/guard/cli/commands_contained_write.py",
         "src/codex_plugin_scanner/guard/cli/commands_parser_local.py",
+        "src/codex_plugin_scanner/guard/cli/command_grammar.py",
+        "src/codex_plugin_scanner/guard/contracts/data/cli/local.v1.json",
         "src/codex_plugin_scanner/guard/cli/commands_router.py",
         "src/codex_plugin_scanner/guard/cli/commands_parser.py",
         "src/codex_plugin_scanner/guard/cli/commands_support.py",

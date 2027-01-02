@@ -3,6 +3,14 @@
 
 use serde_json::{json, Value};
 
+pub(crate) fn spend_cutoff(clock: &Value) -> Option<i64> {
+    let millis = (clock["wall"].as_f64()? + clock["remaining"].as_f64()?) * 1000.0;
+    if !millis.is_finite() || millis < i64::MIN as f64 || millis >= i64::MAX as f64 {
+        return None;
+    }
+    Some(millis as i64)
+}
+
 fn before_review(claim: bool, claimed: bool, bound: bool) -> Value {
     // Even an inspection must stage a claimed retry's evidence. Its final
     // binding can change while the host is preparing the response.
@@ -109,6 +117,79 @@ pub(super) fn dispatch(reuse: &Value) -> Value {
     Value::Array(routes)
 }
 
+fn settlement() -> Value {
+    json!({"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"})
+}
+
+/// The host retains the grant identity and the reviewed answer. Sample the
+/// binding and perform the selected writes in one callback, with no IPC
+/// between the last local observation and the spend. Never replay it.
+pub(crate) fn finalize_claim(
+    input: &Value,
+    mut call: impl FnMut(Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    const INVALID: &str = "native_hook_edge_invalid_response";
+    let flag = |key: &str| input[key].as_bool().ok_or(INVALID);
+    let binding = binding_plan();
+    let route = &binding["routes"][usize::from(flag("unleased")?)][usize::from(flag("present")?)];
+    if route["bound"] != true {
+        return Ok(json!({"failure":binding["fence"]}));
+    }
+    let event = input["event"].as_str().ok_or(INVALID)?;
+    let harness = input["harness"].as_str().ok_or(INVALID)?;
+    let rows = crate::hook_direct_evidence::worker();
+    let row = rows.get(event).unwrap_or(&rows["*"]);
+    let writers = row["claimed"][usize::from(flag("uncertain")?)][usize::from(flag("combined")?)]
+        .as_array()
+        .ok_or(INVALID)?;
+    let has = |op: &str| writers.iter().any(|v| v == op);
+    let spend = before_review(flag("claim")?, true, true)["spend_after_check"] == true;
+    // Freeze the answer-by time before the final binding check. A delayed
+    // callback or a busy writer must never extend the grant's spend window.
+    let mut store = Value::Null;
+    if spend {
+        store = json!({
+            "method":"finish_claimed_native_review",
+            "args":{
+                "harness":harness, "claim_saved_approval":true, "render_expired_retry":true,
+                "final_review":{"approval_reuse_status":input["reuse_status"]},
+            }
+        });
+        if !input["clock"].is_null() {
+            store["args"]["spend_before_ms"] = json!(spend_cutoff(&input["clock"]).ok_or(INVALID)?);
+        }
+    }
+    let result = call(json!({
+        "op":"commit_claim","compare":route["compare"],"receipt":has("receipt"),"store":store
+    }))?;
+    if result["bound"] != true {
+        return Ok(json!({"failure":binding["fence"]}));
+    }
+    if spend {
+        let spent = &result["spent"];
+        let outcome = spent
+            .as_str()
+            .and_then(|status| settlement().get(status).cloned());
+        if outcome.as_ref().and_then(Value::as_str) != Some("deliver") {
+            let kept = Value::Object(guard_command::hook_responses::fail_closed::kept_for_retry(
+                harness,
+            )?);
+            if spent == &kept || outcome.as_ref().and_then(Value::as_str) == Some("kept_for_retry")
+            {
+                return Ok(json!({"response":kept}));
+            }
+            if has("flush_on_failure") {
+                call(json!({"op":"receipt"}))?;
+            }
+            return Ok(json!({"failure":binding["settlement"]}));
+        }
+    }
+    if has("activity") {
+        call(json!({"op":"activity","receipt":has("receipt")}))?;
+    }
+    Ok(json!({"deliver":true}))
+}
+
 pub(super) fn project() -> Value {
     let mut review = Vec::new();
     let mut selection = Vec::new();
@@ -137,7 +218,7 @@ pub(super) fn project() -> Value {
         "review": review,
         "selection": selection,
         "reuse": reuse,
-        "settlement": {"allowed": "deliver", "unchanged": "deliver", "pending": "kept_for_retry"},
+        "settlement": settlement(),
     })
 }
 

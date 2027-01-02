@@ -13,6 +13,7 @@
 //! the command with an error and leaves the live files as they were.
 use crate::windows_readonly::box_run::{self, Withholding};
 use crate::windows_readonly::canonical;
+use guard_command::contained_stage_clock::{self as clock, Stage};
 use guard_command::pretool::windows_workspace::{admitted, one_copy_runs, FileStep};
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
@@ -23,6 +24,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+#[path = "windows_box_ended.rs"]
+mod ended;
 #[cfg(test)]
 #[path = "windows_box_files_tests.rs"]
 mod files_tests;
@@ -42,7 +45,7 @@ mod steps;
 #[path = "windows_box_tests.rs"]
 mod tests;
 
-use refusal::{failed, record, unavailable, Refusal, NOT_APPLIED, REFUSED};
+use refusal::{failed, unavailable, Refusal, NOT_APPLIED};
 pub(crate) use steps::save_folder;
 use steps::saves_past;
 
@@ -328,7 +331,7 @@ pub(crate) fn journal(guard_home: &Path, create: bool) -> Option<PathBuf> {
 }
 
 /// The `PATH` the sink planned with: it makes every entry absolute.
-fn search_path() -> String {
+pub(crate) fn search_path() -> String {
     let path = std::env::var("PATH").unwrap_or_default();
     let entries = std::env::split_paths(&path).filter_map(|entry| std::path::absolute(entry).ok());
     std::env::join_paths(entries)
@@ -381,32 +384,21 @@ pub(crate) fn is_command(arguments: &[String]) -> bool {
 
 /// Entry point for `hol-guard-runtime contained-box-windows`.
 pub(crate) fn main(arguments: &[String]) -> i32 {
-    let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
-    let mut sinks = output::Sinks {
-        stdout: &mut stdout,
-        stderr: &mut stderr,
-    };
-    let Some(request) = request(&arguments[1..]) else {
-        let refusal = unavailable("The sandbox request could not be read.");
-        sinks.err(format!("{}: {}\n", refusal.reason, refusal.message).as_bytes());
-        return REFUSED;
-    };
-    match run(&request, &mut sinks) {
-        Ok(status) => status,
-        Err(refusal) => {
-            sinks.err(format!("{}: {}\n", refusal.reason, refusal.message).as_bytes());
-            sinks.err(format!("{}\n", record(&request.input, &refusal)).as_bytes());
-            REFUSED
-        }
-    }
+    run_here(arguments).status
 }
+
+pub(crate) use ended::{run_here, Shown};
 
 /// Plans the text again and runs it only when the switch is still on and the
 /// plan is the one the sink was given.
 fn run(request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal> {
     let changed = || unavailable("The command evidence changed before launch.");
-    let mut plan = crate::windows_workspace::plan(&request.input).map_err(|_| changed())?;
-    mark(&request.input, &mut plan);
+    let plan = clock::time(Stage::BoxPlan, || {
+        let mut plan = crate::windows_workspace::plan(&request.input).ok()?;
+        mark(&request.input, &mut plan);
+        Some(plan)
+    })
+    .ok_or_else(changed)?;
     if plan["box"].is_null() || digest(&plan) != request.digest {
         return Err(changed());
     }
@@ -424,23 +416,27 @@ fn execute(plan: &Value, request: &Request, sinks: &mut output::Sinks<'_>) -> Re
         unavailable("Guard could not keep an undo copy of what this command would change.")
     })?;
     // Every run is read against the live workspace before anything starts.
-    let prepared = runs(list)
-        .map(|run| {
-            let arguments = launch(run, request.timeout).ok_or_else(invalid)?;
-            box_run::prepare(&arguments).map_err(|error| unavailable(&error.message))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let prepared = clock::time(Stage::BoxPrograms, || {
+        runs(list)
+            .map(|run| {
+                let arguments = launch(run, request.timeout).ok_or_else(invalid)?;
+                box_run::prepare(&arguments).map_err(|error| unavailable(&error.message))
+            })
+            .collect::<Result<Vec<_>, _>>()
+    })?;
     let cargo = prepared.iter().any(box_run::Prepared::cargo);
     let withholding =
         Withholding::new(&root, cargo).map_err(|error| unavailable(&error.message))?;
     let withhold = |path: &Path| withholding.names(path);
     let budget = Budget::default();
-    let layer = Layer::stage(
-        &std::env::temp_dir(),
-        std::slice::from_ref(&root),
-        &withhold,
-        budget,
-    )
+    let layer = clock::time(Stage::BoxWorkspaceIndex, || {
+        Layer::stage(
+            &std::env::temp_dir(),
+            std::slice::from_ref(&root),
+            &withhold,
+            budget,
+        )
+    })
     .map_err(|hold| Refusal {
         folder: true,
         ..unavailable(&format!(
@@ -466,8 +462,8 @@ fn execute(plan: &Value, request: &Request, sinks: &mut output::Sinks<'_>) -> Re
         lost: false,
     };
     let status = steps.run(list, sinks)?;
-    let copied = layer.copy_back(&journal, &withhold).map_err(|stopped| {
-        match (&stopped.call, &stopped.hold) {
+    let copied = clock::time(Stage::Teardown, || layer.copy_back(&journal, &withhold)).map_err(
+        |stopped| match (&stopped.call, &stopped.hold) {
             (None, hold) => refusal::not_copied(hold),
             (Some(call), hold) => Refusal {
                 reason: NOT_APPLIED.to_owned(),
@@ -480,8 +476,8 @@ fn execute(plan: &Value, request: &Request, sinks: &mut output::Sinks<'_>) -> Re
                 folder: false,
                 again: false,
             },
-        }
-    })?;
+        },
+    )?;
     if !copied.kept_directories.is_empty() {
         sinks.err(
             format!(

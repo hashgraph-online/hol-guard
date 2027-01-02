@@ -294,6 +294,8 @@ pub fn isolated_environment(
         "HOME",
         // The desktop-notice opt-out the resident drain honours.
         "HOL_GUARD_DESKTOP_NOTIFICATIONS",
+        // The resident picks the contained launcher, so its off switch has to reach it.
+        guard_command::contained_entry::RUNTIME_SINK_SWITCH,
         "HOL_GUARD_NATIVE_DIAGNOSTIC",
         "HOL_GUARD_RESIDENT_TEST_SEAMS",
         "LANG",
@@ -810,7 +812,16 @@ mod tests {
             "off".to_string(),
         );
         base.insert("HOL_GUARD_NATIVE_BINARY".to_string(), "/evil".to_string());
+        base.insert(
+            "HOL_GUARD_NATIVE_CONTAINED_SINK".to_string(),
+            "0".to_string(),
+        );
         let env = isolated_environment(&base, None, Path::new("/bundled"));
+        assert_eq!(
+            env.get("HOL_GUARD_NATIVE_CONTAINED_SINK")
+                .map(String::as_str),
+            Some("0")
+        );
         assert!(!env.contains_key("HOL_GUARD_NATIVE_BINARY"));
         assert_eq!(
             env.get("HOL_GUARD_RESIDENT_TEST_SEAMS").map(String::as_str),

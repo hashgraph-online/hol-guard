@@ -16,12 +16,8 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 _FEATURE = "native-codex-hook-authority-record-v1"
-_REVIEW_REQUEST_FILE = "codex-hook-review-request-file-v1"
-_INVERSE_FINALIZE = "codex-hook-inverse-capture-finalize-v1"
 _REVIEW_REQUEST_CREATE = "codex-hook-review-plan-capture-v1"
 _RECOVERY_LAUNCH = "codex-hook-recovery-launch-v1"
-_REVIEW_PLAN_LOAD = "codex-hook-review-plan-load-v1"
-_REVIEW_PLAN_FINALIZE = "codex-hook-review-plan-finalize-v1"
 _SCHEMA = "codex-hook-authority-record.v1"
 _TIMEOUT_SECONDS = 10.0
 # Records stay under 24 MiB of ASCII; the answer carries one as a JSON string.
@@ -93,53 +89,6 @@ def _review_request_call(
         if not sent:
             return None
         raise
-
-
-def read_review_request_file(
-    path: str,
-    expected_sha256: str,
-    *,
-    kind: Literal["repair_request", "inverse_request"] | None,
-    guard_home: str,
-    config_path: str,
-    deadline: float,
-    capture: Callable[[], dict[str, object]] | None = None,
-    context: Callable[[], dict[str, object]] | None = None,
-) -> dict[str, object] | None:
-    """Open, finalize against a rebuilt plan, or check only the digest for legacy callers."""
-
-    def fields() -> dict[str, object]:
-        request: dict[str, object] = {
-            "op": "review_request_file",
-            "path": path,
-            "expected_sha256": expected_sha256,
-        }
-        if kind is None:
-            request["verify_only"] = True
-        else:
-            request.update(kind=kind, guard_home=guard_home, config_path=config_path, now_monotonic=time.monotonic())
-        if capture is not None:
-            if kind == "inverse_request":
-                from .native_transition_files import transition_context
-
-                request.update(op="finalize_inverse_capture", payload=capture(), review_context=transition_context())
-            else:
-                request.update(op="finalize_repair_plan", payload=capture())
-        elif context is not None:
-            request.update(op="load_review_plan", payload=context())
-        return request
-
-    if capture is not None:
-        if kind is None or context is not None:
-            raise AuthorityRecordRefusedError("invalid")
-        feature = _INVERSE_FINALIZE if kind == "inverse_request" else _REVIEW_PLAN_FINALIZE
-        return _review_request_call(feature, fields, deadline)
-    if context is not None:
-        if kind is None:
-            raise AuthorityRecordRefusedError("invalid")
-        feature = _RECOVERY_LAUNCH if kind == "inverse_request" else _REVIEW_PLAN_LOAD
-        return _review_request_call(feature, fields, deadline)
-    return _review_request_call(_REVIEW_REQUEST_FILE, fields, deadline)
 
 
 def create_review_request_file(
@@ -216,5 +165,4 @@ __all__ = [
     "compare_repair",
     "create_review_request_file",
     "prepare_recovery",
-    "read_review_request_file",
 ]

@@ -210,7 +210,7 @@ for (const action of ["join", "creation", "creation after returning", "creation 
   if (action === "creation while disabled") {
     await page.route("**/v1/agent-network/status", route => route.fulfill({ json: { enabled: false } }), { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(button("Open Experimental features")).toBeVisible();
+    await expect(button("Turn on Clusters")).toBeVisible();
     const failed = page.waitForEvent("requestfailed", request => request.url().endsWith(endpoint.slice(2)));
     release();
     await failed;

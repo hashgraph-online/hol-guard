@@ -221,6 +221,45 @@ pub(crate) fn frozen_replies() -> serde_json::Value {
     })
 }
 
+/// The launcher may be waiting on an older bridge when its deadline expires.
+/// Project the same completion rules for that last process boundary.
+pub(crate) fn frozen_completion() -> serde_json::Value {
+    use serde_json::json;
+
+    let replies = frozen_replies();
+    json!([
+        "$silent",
+        [true],
+        ["status", [3], "refuse", null],
+        [
+            "$document",
+            [true],
+            [
+                "status",
+                [SUCCESS],
+                replies[SUCCESS.to_string()],
+                ["status", [DENIED], replies[DENIED.to_string()], null]
+            ],
+            null
+        ]
+    ])
+}
+
+/// Only emit a complete answer for the original invocation. Never send a
+/// second request when the daemon answered after the bridge budget expired.
+pub(crate) fn frozen_answer(stdout: &str, status: i32, deadline: Instant) -> bool {
+    let Some((OValue::Map(document), _)) = python_document(stdout) else {
+        return false;
+    };
+    let permission = document.get_str("permission");
+    let valid = match status {
+        SUCCESS => document.is_empty() || matches!(permission, Some("allow" | "ask")),
+        DENIED => permission == Some("deny"),
+        _ => false,
+    };
+    valid && Instant::now() < deadline
+}
+
 /// The client's stdout and exit code for `response`, the harness response
 /// the daemon would return for a hook the client names `event`, with
 /// `guard_home` its `GUARD_HOME` and `unmap` whether `response` held a lone

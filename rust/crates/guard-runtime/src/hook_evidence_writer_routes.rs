@@ -66,6 +66,23 @@ fn post(receipt: bool, activity: bool, discovered: bool) -> Vec<&'static str> {
     steps
 }
 
+pub(crate) fn worker_post(receipt: bool, activity: bool, discovered: bool) -> Vec<&'static str> {
+    let route = post(receipt, activity, discovered);
+    if route.is_empty() {
+        return vec![];
+    }
+    // Only a missing combined method permits split delivery.
+    let mut steps = vec!["post"];
+    for step in route {
+        match step {
+            "receipt" => steps.push("receipt"),
+            "post" => steps.push("activity"),
+            _ => {}
+        }
+    }
+    steps
+}
+
 fn rows(plan: impl Fn(bool, bool, bool) -> Vec<&'static str>) -> Vec<Value> {
     (0..8)
         .map(|index| {
@@ -245,22 +262,7 @@ pub(super) fn project() -> Value {
         "worker_pre": rows(|receipt, activity, recorded| {
             if activity || (receipt && !recorded) { vec!["pre"] } else { vec![] }
         }),
-        "worker_post": rows(|receipt, activity, discovered| {
-            let route = post(receipt, activity, discovered);
-            if route.is_empty() {
-                return vec![];
-            }
-            // Only a missing combined method permits split delivery.
-            let mut steps = vec!["post"];
-            for step in route {
-                match step {
-                    "receipt" => steps.push("receipt"),
-                    "post" => steps.push("activity"),
-                    _ => {}
-                }
-            }
-            steps
-        }),
+        "worker_post": rows(worker_post),
         "dispatch": {"pre": SUBMIT_EDGE, "post": SUBMIT_POST_EDGE, "activity": SUBMIT_ACTIVITY},
         "frames": frames(),
         "pre": rows(pre),

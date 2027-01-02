@@ -1751,6 +1751,10 @@
     max-width: calc(100vw - 2rem);
   }
 
+  .max-w-\[min\(85\%\,60ch\)\] {
+    max-width: min(85%, 60ch);
+  }
+
   .max-w-full {
     max-width: 100%;
   }
@@ -1972,6 +1976,10 @@
 
   .resize-y {
     resize: vertical;
+  }
+
+  .scroll-my-24 {
+    scroll-margin-block: calc(var(--spacing) * 24);
   }
 
   .scroll-mt-4 {
@@ -3298,6 +3306,26 @@
   @supports (color: color-mix(in lab, red, red)) {
     .border-white\/25 {
       border-color: color-mix(in oklab, var(--color-white) 25%, transparent);
+    }
+  }
+
+  .border-white\/30 {
+    border-color: #ffffff4d;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-white\/30 {
+      border-color: color-mix(in oklab, var(--color-white) 30%, transparent);
+    }
+  }
+
+  .border-white\/40 {
+    border-color: #fff6;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .border-white\/40 {
+      border-color: color-mix(in oklab, var(--color-white) 40%, transparent);
     }
   }
 
@@ -5158,6 +5186,10 @@
     padding-right: calc(var(--spacing) * 10);
   }
 
+  .pr-12 {
+    padding-right: calc(var(--spacing) * 12);
+  }
+
   .pr-14 {
     padding-right: calc(var(--spacing) * 14);
   }
@@ -5280,6 +5312,14 @@
 
   .text-right {
     text-align: right;
+  }
+
+  .align-bottom {
+    vertical-align: bottom;
+  }
+
+  .align-top {
+    vertical-align: top;
   }
 
   .font-mono {
@@ -9220,10 +9260,6 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
     }
 
-    .lg\:grid-cols-\[minmax\(0\,1fr\)_minmax\(0\,24rem\)\] {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
-    }
-
     .lg\:grid-cols-\[minmax\(0\,1fr\)_minmax\(0\,280px\)\] {
       grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
     }
@@ -9266,10 +9302,6 @@
 
     .lg\:gap-4 {
       gap: calc(var(--spacing) * 4);
-    }
-
-    .lg\:gap-12 {
-      gap: calc(var(--spacing) * 12);
     }
 
     :where(.lg\:space-y-20 > :not(:last-child)) {
@@ -9370,6 +9402,10 @@
 
     .lg\:pt-3 {
       padding-top: calc(var(--spacing) * 3);
+    }
+
+    .lg\:pr-0 {
+      padding-right: 0;
     }
 
     .lg\:pr-24 {
@@ -9508,6 +9544,10 @@
     min-height: calc(var(--spacing) * 11) !important;
   }
 
+  .\[\&_a\]\:text-blue-700 a {
+    color: var(--color-blue-700);
+  }
+
   .\[\&_button\]\:h-11 button {
     height: calc(var(--spacing) * 11);
   }
@@ -9524,6 +9564,11 @@
     .md\:\[\&_button\]\:min-h-9 button {
       min-height: calc(var(--spacing) * 9);
     }
+  }
+
+  .\[\&_li\]\:text-base li, .\[\&_p\]\:text-base p {
+    font-size: var(--text-base);
+    line-height: var(--tw-leading, var(--text-base--line-height));
   }
 
   .\[\&_select\]\:w-full select {

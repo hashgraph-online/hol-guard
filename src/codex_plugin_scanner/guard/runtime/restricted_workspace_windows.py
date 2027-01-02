@@ -1,9 +1,8 @@
 """Windows execution of the workspace sandbox's command lists.
 
 An AppContainer has no shell, so native authority reads the command list into
-steps (see `guard-command`'s `windows_workspace`) and this module walks them:
-`cd` moves the directory the next run starts in, `&&` and `;` decide whether a
-step runs, and each run is one `workspace-contained-v1` launch of the snapshot
+steps (see `guard-command`'s `windows_workspace`). The native worker chooses
+each step from the previous result. Each run launches the snapshot
 runner, which copies its changes back to the workspace when it ends. Output
 filters and `2>&1` / `2>/dev/null` are applied to the captured stream here,
 as the sink applies them for a peeled wrapper, and a run's `> file` is written
@@ -20,8 +19,10 @@ import os
 import shutil
 import stat
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from sys import platform
 
 from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
@@ -294,24 +295,6 @@ def _host_text(program: str, arguments: list[str]) -> str:
     return f" && {program} " + " ".join(words)
 
 
-def _list_step(step: Mapping[str, object], *, root: Path) -> int:
-    """List a directory inside the root the way `ls` prints to a pipe."""
-    directory = Path(str(step["directory"])).resolve()
-    if not directory.is_relative_to(root.resolve()):
-        raise _reject("Invalid workspace sandbox plan.")
-    # A directory removed or unreadable since planning fails this step the
-    # way `ls` does, and the list goes on as the shell would.
-    try:
-        names = sorted(entry.name for entry in directory.iterdir() if not entry.name.startswith("."))
-    except OSError as error:
-        sys.stderr.write(f"ls: cannot access '{directory}': {error.strerror or 'unreadable'}\n")
-        sys.stderr.flush()
-        return 2
-    sys.stdout.write("".join(f"{name}\n" for name in names))
-    sys.stdout.flush()
-    return 0
-
-
 def _read_step(step: Mapping[str, object], *, root: Path) -> int:
     """Answer a reader list (`grep`, `rg`, `find`, `sed -n`, ...) inside Guard.
 
@@ -479,7 +462,7 @@ def run_workspace_contained(
     Windows has one runner for it. A command that runner does not take ends
     here, with the reason an earlier try left in `refusals` or its own: the
     macOS and Linux plan never describes a Windows run."""
-    if sys.platform != "win32":
+    if platform != "win32":
         return _run_posix_workspace(
             payload,
             workspace=workspace,
@@ -521,7 +504,7 @@ def run_windows_chain(
     authority reads no list there and the caller's other routes apply. What it
     said about the command then is added to `refusals`."""
     first_receipt = dict(first_receipt)
-    chain = workspace_evidence("chain", first_receipt) if sys.platform == "win32" else None
+    chain = workspace_evidence("chain", first_receipt) if platform == "win32" else None
     if chain not in ("sandbox", "boxed"):
         return None
     tool_input = payload.get("tool_input")
@@ -553,72 +536,73 @@ def run_windows_chain(
         return _run_backend_process(argv, env=dict(os.environ), timeout_seconds=bound, cwd=workspace)
     if chain == "boxed":
         raise _reject("Invalid workspace sandbox plan.")
-    current = Path(str(planned["root"]))
-    status = 0
-    # The status a `NAME=$?` step kept, for the `exit $NAME` that ends the list.
-    saved: int | None = None
-    for raw in steps:
-        step = _expect_mapping(raw)
-        link = step.get("link")
-        if link not in {"first", "and", "then"}:
+    return _execute_steps(
+        [_expect_mapping(raw) for raw in steps],
+        root=Path(str(planned["root"])),
+        payload=payload,
+        workspace=workspace,
+        authorize=authorize,
+        timeout_seconds=timeout_seconds,
+    )
+
+
+def _execute_steps(
+    steps: list[Mapping[str, object]],
+    *,
+    root: Path,
+    payload: dict[str, object],
+    workspace: Path,
+    authorize: Callable[[dict[str, object]], object],
+    timeout_seconds: int,
+) -> int:
+    from ..native_hook_direct import _DRIVER
+    from ..native_stdio import driver_exchange
+
+    completed: int | None = None
+
+    def perform(request: dict[str, object]) -> dict[str, object]:
+        nonlocal completed
+        index = request.get("index")
+        if type(index) is not int or not 0 <= index < len(steps):
             raise _reject("Invalid workspace sandbox plan.")
-        # `a && b` leaves `b` out after a failure and keeps that status for
-        # whatever follows, as the shell does; `;` always runs.
-        if link == "and" and status != 0:
-            continue
-        kind = step.get("kind")
-        if kind == "enter":
-            current = Path(str(step["directory"]))
-            if _is_link(current) is not False or not current.is_dir():
-                # An earlier run took the folder away. Every later step was
-                # planned for a shell standing in it, so the list ends here.
-                sys.stderr.write(f"bash: cd: {current.name}: No such file or directory\n")
-                sys.stderr.flush()
-                return 1
-            if step.get("announce"):
-                sys.stdout.write(f"{current.as_posix()}\n")
-                sys.stdout.flush()
-            status = 0
-        elif kind == "print":
-            sys.stdout.write(str(step["text"]))
-            sys.stdout.flush()
-            status = 0
-        elif kind == "fail":
-            # A step the planner read as the failure its program reports
-            # without starting it (`npm run` with no manifest to read).
-            status = step.get("status")
-            if not isinstance(status, int) or isinstance(status, bool) or not 0 < status < 256:
+        step = steps[index]
+        kind = request.get("op")
+        if kind != step.get("kind"):
+            raise _reject("Invalid workspace sandbox plan.")
+        status = 0
+        if kind in ("enter", "list"):
+            text = request.get("text")
+            if not isinstance(text, str) or type(request.get("error")) is not bool:
                 raise _reject("Invalid workspace sandbox plan.")
-            sys.stderr.write(str(step["text"]))
-            sys.stderr.flush()
-        elif kind == "list":
-            status = _list_step(step, root=Path(str(planned["root"])))
+            print(text, end="", file=sys.stderr if request["error"] else sys.stdout, flush=True)
+        elif kind in ("print", "fail"):
+            print(step["text"], end="", file=sys.stderr if kind == "fail" else sys.stdout, flush=True)
         elif kind == "remove":
-            status = _remove_step(step, root=Path(str(planned["root"])))
+            status = _remove_step(step, root=root)
         elif kind == "run":
-            status = _run_step(step, root=Path(str(planned["root"])), timeout_seconds=timeout_seconds)
+            status = _run_step(step, root=root, timeout_seconds=timeout_seconds)
         elif kind == "read":
-            status = _read_step(step, root=Path(str(planned["root"])))
-        elif kind == "save":
-            # `NAME=$?` keeps the status before it; the assignment itself
-            # succeeds, as the shell's does.
-            saved = status
-            status = 0
-        elif kind == "exit":
-            # `exit $NAME` ends the list with the kept status. The planner puts
-            # it last, after the one save; anything else is not its plan.
-            if saved is None:
-                raise _reject("Invalid workspace sandbox plan.")
-            return saved
+            status = _read_step(step, root=root)
         elif kind == "host":
             status = _host_step(
-                step,
-                payload,
-                root=Path(str(planned["root"])),
-                workspace=workspace,
-                authorize=authorize,
-                timeout_seconds=timeout_seconds,
+                step, payload, root=root, workspace=workspace, authorize=authorize, timeout_seconds=timeout_seconds
             )
         else:
             raise _reject("Invalid workspace sandbox plan.")
-    return status
+        if index == len(steps) - 1 and kind in ("run", "read", "host", "remove", "print"):
+            completed = status
+        return {"ok": True, "status": status}
+
+    schedule = [{key: step.get(key) for key in ("link", "kind", "status", "directory", "announce")} for step in steps]
+    reply = driver_exchange(
+        _DRIVER,
+        time.monotonic() + 120 + chain_execution_budget(timeout_seconds),
+        {"contained": {"phase": "workspace_list", "steps": schedule, "root": str(root)}},
+        perform,
+        propagate=True,
+    )
+    if reply is None or type(reply.get("status")) is not int:
+        if completed is not None:
+            return completed
+        raise _reject("Guard could not confirm the workspace command list result. Check the workspace before retrying.")
+    return reply["status"]

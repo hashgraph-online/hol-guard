@@ -287,6 +287,8 @@ fn response(
 
 #[path = "context_assistance_folders.rs"]
 mod folders;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use folders::prepare_starter;
 
 #[cfg(test)]
 #[path = "context_assistance_op_tests.rs"]

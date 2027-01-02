@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BQUKBkSN.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DevWGADP.js","assets/chunks/network-workspace-BsuuC8Ak.js","assets/chunks/connect-guard-cloud-button-BIh0DvOL.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-BXh5k1Oo.js","assets/chunks/home-dashboard-DDVLhb89.js","assets/chunks/home-protection-module-DD5G_bsv.js","assets/chunks/supply-chain-protection-stats-C5UhozqB.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-D2CWm84x.js","assets/chunks/harness-version-label-DGLGPnKX.js","assets/chunks/settings-workspace-b3uMM2_f.js","assets/chunks/integrations-workspace-yqdZQ7Uv.js","assets/chunks/protection-workspace-states-PV3fUi1g.js","assets/chunks/selection-settings-CSGg0sfd.js","assets/chunks/vault-workspace-C9SxYgRw.js","assets/chunks/extensions-workspace-KtrtnKzJ.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-DFJvOJk9.js","assets/chunks/app-detail-workspace-DY9FEa1q.js","assets/chunks/harness-action-errors-DZqctMhw.js","assets/chunks/supply-chain-hub-workspace-BZvAxzxZ.js","assets/chunks/policy-workspace-page-BuNiv5Ft.js","assets/chunks/about-workspace-CgbXvP61.js","assets/about-workspace.css","assets/chunks/browser-connect-page-fAJirYcD.js","assets/chunks/protection-repair-page-CEi7JYBh.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-B-_OGn6S.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Aiod28Nk.js","assets/chunks/network-workspace-BIzSxZNY.js","assets/chunks/index-fYkcli2d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/connect-guard-cloud-button-CwuvcfQj.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/home-dashboard-CeFOZ5mV.js","assets/chunks/home-protection-module-DWEq25WH.js","assets/chunks/supply-chain-protection-stats-DPVDAqju.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DSLLHtBz.js","assets/chunks/harness-version-label-C7KLlqz9.js","assets/chunks/settings-workspace-DFnnwdm9.js","assets/chunks/integrations-workspace-ByTeFM9p.js","assets/chunks/protection-workspace-states-CbXOarDy.js","assets/chunks/project-files-picker-BQ7IxAIC.js","assets/chunks/extensions-workspace-Davozmzy.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-Bm68Zc2v.js","assets/chunks/app-detail-workspace-DVm03Rdw.js","assets/chunks/harness-action-errors-D1_uypwY.js","assets/chunks/supply-chain-hub-workspace-BSuOneP-.js","assets/chunks/policy-workspace-page-C7r7QPfh.js","assets/chunks/about-workspace-CO59x1yD.js","assets/about-workspace.css","assets/chunks/releases-workspace-CahehuvP.js","assets/chunks/release-notes-BQDDhrk9.js","assets/chunks/browser-connect-page-RnErWknA.js","assets/chunks/protection-repair-page-DqQp9Igu.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -495,9 +495,9 @@ function requireReact_production() {
   react_production.useState = function(initialState) {
     return ReactSharedInternals.H.useState(initialState);
   };
-  react_production.useSyncExternalStore = function(subscribe, getSnapshot, getServerSnapshot) {
+  react_production.useSyncExternalStore = function(subscribe2, getSnapshot, getServerSnapshot) {
     return ReactSharedInternals.H.useSyncExternalStore(
-      subscribe,
+      subscribe2,
       getSnapshot,
       getServerSnapshot
     );
@@ -4501,7 +4501,7 @@ function requireReactDomClient_production() {
     }
     return [newState, dispatch];
   }
-  function updateSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) {
+  function updateSyncExternalStore(subscribe2, getSnapshot, getServerSnapshot) {
     var fiber = currentlyRenderingFiber, hook = updateWorkInProgressHook(), isHydrating$jscomp$0 = isHydrating;
     if (isHydrating$jscomp$0) {
       if (void 0 === getServerSnapshot) throw Error(formatProdErrorMessage(407));
@@ -4513,17 +4513,17 @@ function requireReactDomClient_production() {
     );
     snapshotChanged && (hook.memoizedState = getServerSnapshot, didReceiveUpdate = true);
     hook = hook.queue;
-    updateEffect(subscribeToStore.bind(null, fiber, hook, subscribe), [
-      subscribe
+    updateEffect(subscribeToStore.bind(null, fiber, hook, subscribe2), [
+      subscribe2
     ]);
-    subscribe = hook.getSnapshot !== getSnapshot || snapshotChanged || null !== workInProgressHook && 0 !== (workInProgressHook.memoizedState.tag & 1);
+    subscribe2 = hook.getSnapshot !== getSnapshot || snapshotChanged || null !== workInProgressHook && 0 !== (workInProgressHook.memoizedState.tag & 1);
     pushSimpleEffect(
-      subscribe ? 9 : 8,
+      subscribe2 ? 9 : 8,
       { destroy: void 0 },
       updateStoreInstance.bind(null, fiber, hook, getServerSnapshot, getSnapshot),
       null
     );
-    if (subscribe) {
+    if (subscribe2) {
       fiber.flags |= 2048;
       if (null === workInProgressRoot) throw Error(formatProdErrorMessage(349));
       isHydrating$jscomp$0 || 0 !== (renderLanes & 127) || pushStoreConsistencyCheck(fiber, getSnapshot, getServerSnapshot);
@@ -4541,8 +4541,8 @@ function requireReactDomClient_production() {
     inst.getSnapshot = getSnapshot;
     checkIfSnapshotChanged(inst) && forceStoreRerender(fiber);
   }
-  function subscribeToStore(fiber, inst, subscribe) {
-    return subscribe(function() {
+  function subscribeToStore(fiber, inst, subscribe2) {
+    return subscribe2(function() {
       checkIfSnapshotChanged(inst) && forceStoreRerender(fiber);
     });
   }
@@ -5262,7 +5262,7 @@ function requireReactDomClient_production() {
       mountWorkInProgressHook().memoizedState = stateHook;
       return [false, stateHook];
     },
-    useSyncExternalStore: function(subscribe, getSnapshot, getServerSnapshot) {
+    useSyncExternalStore: function(subscribe2, getSnapshot, getServerSnapshot) {
       var fiber = currentlyRenderingFiber, hook = mountWorkInProgressHook();
       if (isHydrating) {
         if (void 0 === getServerSnapshot)
@@ -5277,8 +5277,8 @@ function requireReactDomClient_production() {
       hook.memoizedState = getServerSnapshot;
       var inst = { value: getServerSnapshot, getSnapshot };
       hook.queue = inst;
-      mountEffect(subscribeToStore.bind(null, fiber, inst, subscribe), [
-        subscribe
+      mountEffect(subscribeToStore.bind(null, fiber, inst, subscribe2), [
+        subscribe2
       ]);
       fiber.flags |= 2048;
       pushSimpleEffect(
@@ -24613,8 +24613,8 @@ async function cancelAgentNetworkContextSend(digest2) {
   const result = response.ok && await response.json();
   if (result?.state !== "canceled" || result.effect_digest !== digest2) throw new Error();
 }
-async function fetchAgentNetworkStatus() {
-  const status = await readJson$1("/v1/agent-network/status");
+async function fetchAgentNetworkStatus(signal) {
+  const status = await readJson$1("/v1/agent-network/status", signal && { signal });
   const removed = status.local_networks?.filter((n) => n.membership_removed);
   if (!removed?.length) return status;
   const active = status.local_networks.filter((n) => !n.membership_removed);
@@ -24742,9 +24742,10 @@ async function listAgentNetworkMembershipUpdates(networkId) {
   const query = new URLSearchParams({ network_id: networkId });
   return readJson$1(`/v1/agent-network/membership-updates?${query}`);
 }
-async function createAgentNetwork(displayName) {
+async function createAgentNetwork(displayName, signal) {
   return readJson$1("/v1/agent-network/networks", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ display_name: displayName })
   });
@@ -24790,8 +24791,9 @@ class AgentNetworkContextApprovalStaleError extends Error {
     this.name = "AgentNetworkContextApprovalStaleError";
   }
 }
-async function submitAgentNetworkHookEffect(effect) {
+async function submitAgentNetworkHookEffect(effect, signal) {
   const response = await fetchWithGuardAuth("/v1/agent-network/hooks/effect", {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(effect)
@@ -24819,13 +24821,13 @@ async function updateAgentNetworkWork(workId, action) {
     body: JSON.stringify({})
   });
 }
-async function fetchAgentNetworkAgents() {
-  return readJson$1("/v1/agent-network/agents");
+async function fetchAgentNetworkAgents(signal) {
+  return readJson$1("/v1/agent-network/agents", signal && { signal });
 }
-async function registerAgentNetworkAgent(input) {
+async function registerAgentNetworkAgent(input, signal) {
   return readJson$1("/v1/agent-network/agents", {
     method: "POST",
-    signal: AbortSignal.timeout(2e4),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(2e4)]) : AbortSignal.timeout(2e4),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input)
   });
@@ -24873,7 +24875,7 @@ function applyHarnessPosturePatch(current, patch) {
   }
   return next;
 }
-async function updateSettings(settings) {
+async function updateSettings(settings, proof) {
   if (isGuardDemoMode()) {
     const current = await fetchSettings();
     const { harness_postures: posturePatch, harness_cigar: cigarPatch, harness_watch_untimed: _untimed, ...rest } = settings;
@@ -24893,7 +24895,11 @@ async function updateSettings(settings) {
       "Content-Type": "application/json",
       ...guardAuthHeaders()
     },
-    body: JSON.stringify({ settings })
+    body: JSON.stringify({
+      settings,
+      ...proof?.currentPassword ? { approval_password: proof.currentPassword } : {},
+      ...proof?.totpCode ? { approval_totp_code: proof.totpCode } : {}
+    })
   });
 }
 async function exportSettings() {
@@ -48369,24 +48375,16 @@ function SettingsSaveProofModal(props) {
   const [newPassword, setNewPassword] = reactExports.useState("");
   const [confirmPassword, setConfirmPassword] = reactExports.useState("");
   const [totpCode, setTotpCode] = reactExports.useState("");
-  useFocusTrap(props.open, dialogRef);
+  const startsWithCode = props.gate?.totp_enabled === true && props.mode !== "setup-gate";
+  useFocusTrap(props.open, dialogRef, startsWithCode ? totpRef : passwordRef);
   reactExports.useEffect(() => {
     if (!props.open) {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setTotpCode("");
-      return;
     }
-    const timer = setTimeout(() => {
-      if (props.gate?.totp_enabled === true && (props.mode === "verify-save" || props.mode === "change-password" || props.mode === "maintenance")) {
-        totpRef.current?.focus();
-      } else {
-        passwordRef.current?.focus();
-      }
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [props.gate?.totp_enabled, props.open, props.mode]);
+  }, [props.open]);
   reactExports.useEffect(() => {
     if (props.open) {
       document.documentElement.dataset.guardModalOpen = String(
@@ -48474,7 +48472,7 @@ function SettingsSaveProofModal(props) {
           onSubmit: handleConfirm,
           children: [
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-3", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-5 w-5 text-brand-blue", "aria-hidden": "true" }) }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-blue/10", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniKey, { className: "h-5 w-5 text-brand-blue", "aria-hidden": "true" }) }),
               /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
                 /* @__PURE__ */ jsxRuntimeExports.jsx(SectionLabel, { children: "Approval required" }),
                 /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "settings-save-proof-title", className: "text-lg font-semibold tracking-tight text-brand-dark", children: props.title }),
@@ -48546,7 +48544,7 @@ function SettingsSaveProofModal(props) {
                 )
               ] }) : null
             ] }),
-            props.error !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark", children: props.error }) : null,
+            props.error !== null ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark", children: props.error }) : null,
             /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end", children: [
               /* @__PURE__ */ jsxRuntimeExports.jsx(
                 "button",
@@ -49071,7 +49069,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-B8mnLlrf.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-DC_gbvXq.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -50046,60 +50044,774 @@ function PulseApprovalOverlay() {
     detail.requestId
   )) });
 }
-function NetworkUnavailable({ alphaEligible, joining, onNavigate, connection = "ready", onRetry }) {
+const ANGLES = [90, 30, -30, -90, -150, 150].map((deg) => deg * Math.PI / 180);
+const OUTER_NODE_RADIUS = 0.128;
+const INNER_NODE_RADIUS = 0.156;
+const INNER_RING_RADIUS = 0.59;
+const INNER_RING_CENTER = { x: 0, y: -0.044 };
+const CORE_CENTER = { x: 0, y: -9e-3 };
+const THICK_BAR = 0.163;
+const THIN_BAR = 0.062;
+const BAR_GAP = 0.055;
+const MIN_BAR_LENGTH = 0.012;
+function buildBrandMarkGeometry() {
+  const outer = ANGLES.map((a) => ({ x: Math.cos(a), y: Math.sin(a), r: OUTER_NODE_RADIUS, kind: "outer" }));
+  const inner = ANGLES.map((a) => ({
+    x: INNER_RING_CENTER.x + INNER_RING_RADIUS * Math.cos(a),
+    y: INNER_RING_CENTER.y + INNER_RING_RADIUS * Math.sin(a),
+    r: INNER_NODE_RADIUS,
+    kind: "inner"
+  }));
+  const core = { x: CORE_CENTER.x, y: CORE_CENTER.y, r: INNER_NODE_RADIUS, kind: "core" };
+  const bars = [];
+  function addBar(a, b, w, kind) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    const ux = dx / length;
+    const uy = dy / length;
+    const s0 = a.r + BAR_GAP;
+    const s1 = length - (b.r + BAR_GAP);
+    if (s1 - s0 < MIN_BAR_LENGTH) return;
+    bars.push({ x1: a.x + ux * s0, y1: a.y + uy * s0, x2: a.x + ux * s1, y2: a.y + uy * s1, w, len: s1 - s0, kind });
+  }
+  for (let i = 0; i < 6; i += 1) {
+    addBar(outer[i], outer[(i + 1) % 6], THICK_BAR, "ring");
+    addBar(inner[i], inner[(i + 1) % 6], THIN_BAR, "inner");
+    addBar(core, inner[i], THIN_BAR, "spoke");
+    addBar(outer[i], inner[i], THIN_BAR, "radial");
+  }
+  return { discs: [...outer, ...inner, core], bars };
+}
+const BRAND_MARK = buildBrandMarkGeometry();
+function brandMarkKindAt(geometry, x, y) {
+  for (const disc of geometry.discs) {
+    const dx = x - disc.x;
+    const dy = y - disc.y;
+    if (dx * dx + dy * dy <= disc.r * disc.r) {
+      return disc.kind === "core" ? 3 : disc.kind === "inner" ? 2 : 1;
+    }
+  }
+  for (const bar of geometry.bars) {
+    const ux = (bar.x2 - bar.x1) / bar.len;
+    const uy = (bar.y2 - bar.y1) / bar.len;
+    const dx = x - bar.x1;
+    const dy = y - bar.y1;
+    const along = dx * ux + dy * uy;
+    if (along < 0 || along > bar.len) continue;
+    const across = -dx * uy + dy * ux;
+    if (Math.abs(across) <= bar.w / 2) return 0;
+  }
+  return -1;
+}
+function sampleBrandMarkParticles(geometry, spacing, random = Math.random) {
+  const home = [];
+  const kinds = [];
+  const extent = 1.2;
+  for (let gy = -extent; gy <= extent; gy += spacing) {
+    for (let gx = -extent; gx <= extent; gx += spacing) {
+      const x = gx + (random() - 0.5) * spacing * 0.7;
+      const y = gy + (random() - 0.5) * spacing * 0.7;
+      const kind = brandMarkKindAt(geometry, x, y);
+      if (kind < 0) continue;
+      home.push(x, y);
+      kinds.push(kind);
+    }
+  }
+  return { count: kinds.length, home: Float32Array.from(home), kinds: Uint8Array.from(kinds) };
+}
+function brandMarkSvg(color, className = "") {
+  const c = 50;
+  const k = 42;
+  const bars = BRAND_MARK.bars.map(
+    (bar) => `<line class="bm-bar-${bar.kind}" x1="${(c + bar.x1 * k).toFixed(2)}" y1="${(c - bar.y1 * k).toFixed(2)}" x2="${(c + bar.x2 * k).toFixed(2)}" y2="${(c - bar.y2 * k).toFixed(2)}" stroke="${color}" stroke-width="${(bar.w * k).toFixed(2)}"/>`
+  ).join("");
+  const discs = BRAND_MARK.discs.map(
+    (disc) => `<circle class="bm-node-${disc.kind}" cx="${(c + disc.x * k).toFixed(2)}" cy="${(c - disc.y * k).toFixed(2)}" r="${(disc.r * k).toFixed(2)}" fill="${color}"/>`
+  ).join("");
+  return `<svg viewBox="0 0 100 100" class="${className}" aria-hidden="true">${bars}${discs}</svg>`;
+}
+const BRAND_BLUE = "#5599fe";
+const BRAND_PURPLE = "#b56cff";
+const BRAND_GREEN = "#48df7b";
+const BRAND_NAVY = "#3f4174";
+const BRAND_AMBER = "#f59e0b";
+const VIEW_EXTENT = 1.3;
+const PARTICLE_SPACING = 0.0125;
+const CURSOR_RADIUS = 0.3;
+const SPRING = 0.055;
+const DAMPING = 0.84;
+const SHIMMER = 35e-4;
+const ASSEMBLY_MS = 1500;
+const VERTEX_SHADER = `
+precision mediump float;
+attribute vec2 aPosition; attribute vec2 aHome; attribute float aSize; attribute vec3 aColor; attribute float aKind;
+uniform float uExtent; uniform float uScale; uniform vec2 uMouse; uniform float uMouseR; uniform vec3 uTint;
+uniform float uPulseR; uniform float uPulseW; uniform float uPulseAmt; uniform vec3 uPulseColor;
+uniform float uCoreGlow; uniform vec3 uGlowColor;
+varying vec3 vColor; varying float vAlpha;
+void main() {
+  gl_Position = vec4(aPosition / uExtent, 0.0, 1.0);
+  float near = 1.0 - smoothstep(0.0, uMouseR, distance(aPosition, uMouse));
+  float dc = length(aHome - vec2(0.0, -0.02));
+  float pulse = (1.0 - smoothstep(0.0, uPulseW, abs(dc - uPulseR))) * uPulseAmt;
+  vec3 c = aColor;
+  if (aKind > 2.5) { c = mix(c, uGlowColor, uCoreGlow * 0.35); }
+  c = mix(c, uPulseColor, pulse);
+  c = mix(c, uTint, near * 0.85);
+  vColor = c;
+  float disp = length(aPosition - aHome);
+  vAlpha = clamp(1.0 - disp * 0.7, 0.3, 1.0);
+  gl_PointSize = aSize * uScale * (1.0 + near * 0.5 + pulse * 0.6 + (aKind > 2.5 ? uCoreGlow * 0.4 : 0.0));
+}`;
+const FRAGMENT_SHADER = `
+precision mediump float;
+varying vec3 vColor; varying float vAlpha; uniform float uAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float a = 1.0 - smoothstep(0.62, 1.0, d);
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(vColor, a * vAlpha * uAlpha);
+}`;
+function hexToRgb(hex) {
+  const value = parseInt(hex.slice(1), 16);
+  return [(value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255];
+}
+function lerpRgb(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+function lighten(c, amount) {
+  const target2 = amount >= 0 ? [1, 1, 1] : [0, 0, 0];
+  return lerpRgb(c, target2, Math.min(1, Math.abs(amount)));
+}
+function brandGradientAt(x, y) {
+  const t = Math.min(1, Math.max(0, (x - y) / 2.6 + 0.5));
+  return t < 0.5 ? lerpRgb(hexToRgb(BRAND_BLUE), hexToRgb(BRAND_PURPLE), t * 2) : lerpRgb(hexToRgb(BRAND_PURPLE), hexToRgb(BRAND_GREEN), (t - 0.5) * 2);
+}
+function easeOutExpo(t) {
+  return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
+}
+function compileShader(gl, type, source) {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+function createParticleScene(canvas, stage, onContextLost) {
+  const gl = canvas.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: false, powerPreference: "high-performance" });
+  if (!gl) return null;
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  if (!vertex || !fragment || !program) return null;
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  const particles = sampleBrandMarkParticles(BRAND_MARK, PARTICLE_SPACING);
+  const count2 = particles.count;
+  const home = particles.home;
+  const position = new Float32Array(count2 * 2);
+  const velocity = new Float32Array(count2 * 2);
+  const start = new Float32Array(count2 * 2);
+  const sizes = new Float32Array(count2);
+  const colors = new Float32Array(count2 * 3);
+  const kinds = new Float32Array(count2);
+  const phase = new Float32Array(count2);
+  const order = new Float32Array(count2);
+  for (let i = 0; i < count2; i += 1) {
+    const sparkle = Math.random() < 0.03;
+    sizes[i] = sparkle ? 0.019 + Math.random() * 6e-3 : 0.0105 + Math.random() * 5e-3;
+    phase[i] = Math.random() * Math.PI * 2;
+    kinds[i] = particles.kinds[i];
+    order[i] = Math.hypot(home[i * 2], home[i * 2 + 1] + 0.02) / 1.15;
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 1.6 + Math.random() * 1.2;
+    start[i * 2] = Math.cos(angle) * radius;
+    start[i * 2 + 1] = Math.sin(angle) * radius;
+    position[i * 2] = start[i * 2];
+    position[i * 2 + 1] = start[i * 2 + 1];
+  }
+  const buffers = [];
+  function attribute(name, data, size, usage) {
+    const buffer = gl.createBuffer();
+    const location = gl.getAttribLocation(program, name);
+    if (buffer) buffers.push(buffer);
+    if (!buffer || location < 0) return null;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, usage);
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+    return buffer;
+  }
+  const positionBuffer = attribute("aPosition", position, 2, gl.DYNAMIC_DRAW);
+  attribute("aHome", home, 2, gl.STATIC_DRAW);
+  attribute("aSize", sizes, 1, gl.STATIC_DRAW);
+  const colorBuffer = attribute("aColor", colors, 3, gl.STATIC_DRAW);
+  attribute("aKind", kinds, 1, gl.STATIC_DRAW);
+  const uniform = (name) => gl.getUniformLocation(program, name);
+  const uExtent = uniform("uExtent");
+  const uScale = uniform("uScale");
+  const uAlpha = uniform("uAlpha");
+  const uMouse = uniform("uMouse");
+  const uMouseR = uniform("uMouseR");
+  const uTint = uniform("uTint");
+  const uPulseR = uniform("uPulseR");
+  const uPulseW = uniform("uPulseW");
+  const uPulseAmt = uniform("uPulseAmt");
+  const uPulseColor = uniform("uPulseColor");
+  const uCoreGlow = uniform("uCoreGlow");
+  const uGlowColor = uniform("uGlowColor");
+  gl.uniform1f(uExtent, VIEW_EXTENT);
+  gl.uniform1f(uMouseR, CURSOR_RADIUS);
+  gl.uniform1f(uPulseW, 0.07);
+  gl.enable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  const state = {
+    mood: "clear",
+    finish: "navy",
+    motion: true,
+    assembling: true,
+    assemblyStart: performance.now(),
+    visible: true,
+    frame: 0,
+    last: performance.now(),
+    pulseRadius: -1,
+    pulseAmount: 0,
+    pulseCountdown: 1800,
+    glow: 0,
+    size: 0
+  };
+  const mouse = { x: 99, y: 99, lastX: 99, lastY: 99, active: false };
+  function applyFinish() {
+    const finish = state.finish;
+    for (let i = 0; i < count2; i += 1) {
+      const j = phase[i] / (Math.PI * 2);
+      let color;
+      if (finish === "navy") {
+        color = lighten(hexToRgb(BRAND_NAVY), (j - 0.5) * 0.32);
+        if (j > 0.955) color = hexToRgb(BRAND_BLUE);
+        else if (j < 0.02) color = hexToRgb(BRAND_PURPLE);
+      } else if (finish === "white") {
+        color = lighten([1, 1, 1], -j * 0.12);
+        if (j > 0.96) color = hexToRgb("#dbe8ff");
+      } else {
+        color = lighten(brandGradientAt(home[i * 2], home[i * 2 + 1]), (j - 0.5) * 0.2);
+      }
+      colors[i * 3] = color[0];
+      colors[i * 3 + 1] = color[1];
+      colors[i * 3 + 2] = color[2];
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
+    if (finish === "white") gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(uAlpha, finish === "white" ? 0.85 : 0.96);
+    const tint = hexToRgb(finish === "navy" ? BRAND_BLUE : "#ffffff");
+    gl.uniform3f(uTint, tint[0], tint[1], tint[2]);
+    applyMood();
+  }
+  function applyMood() {
+    const pulse = hexToRgb(state.mood === "review" ? BRAND_AMBER : state.finish === "white" ? "#ffffff" : BRAND_BLUE);
+    const glow = hexToRgb(state.mood === "review" ? "#ffd58a" : state.mood === "setup" ? "#dbe8ff" : BRAND_GREEN);
+    gl.uniform3f(uPulseColor, pulse[0], pulse[1], pulse[2]);
+    gl.uniform3f(uGlowColor, glow[0], glow[1], glow[2]);
+    requestFrame();
+  }
+  function step(now2) {
+    const dt = Math.min(0.05, (now2 - state.last) / 1e3);
+    state.last = now2;
+    const t = now2 / 1e3;
+    const frames = dt * 60;
+    const damping = Math.pow(DAMPING, frames);
+    const radius2 = CURSOR_RADIUS * CURSOR_RADIUS;
+    const mouseVx = mouse.active ? mouse.x - mouse.lastX : 0;
+    const mouseVy = mouse.active ? mouse.y - mouse.lastY : 0;
+    mouse.lastX = mouse.x;
+    mouse.lastY = mouse.y;
+    const drag = Math.min(0.08, Math.hypot(mouseVx, mouseVy)) * 0.9;
+    const shimmer = state.motion ? SHIMMER : 0;
+    if (state.assembling) {
+      const elapsed = (now2 - state.assemblyStart) / ASSEMBLY_MS;
+      let done = true;
+      for (let i = 0; i < count2; i += 1) {
+        const p = Math.min(1, Math.max(0, (elapsed - order[i] * 0.55) / 0.75));
+        if (p < 1) done = false;
+        const e = easeOutExpo(p);
+        position[i * 2] = start[i * 2] + (home[i * 2] - start[i * 2]) * e;
+        position[i * 2 + 1] = start[i * 2 + 1] + (home[i * 2 + 1] - start[i * 2 + 1]) * e;
+      }
+      if (done) {
+        state.assembling = false;
+        velocity.fill(0);
+      }
+    } else {
+      for (let i = 0; i < count2; i += 1) {
+        const ix = i * 2;
+        let px = position[ix];
+        let py = position[ix + 1];
+        let vx = velocity[ix];
+        let vy = velocity[ix + 1];
+        const hx = home[ix] + Math.sin(t * 0.8 + phase[i]) * shimmer;
+        const hy = home[ix + 1] + Math.cos(t * 0.65 + phase[i] * 1.7) * shimmer;
+        if (mouse.active) {
+          const dx = px - mouse.x;
+          const dy = py - mouse.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < radius2) {
+            const d = Math.sqrt(d2) + 1e-4;
+            const s = 1 - d / CURSOR_RADIUS;
+            const force = s * s * 0.028 * frames;
+            vx += dx / d * force + mouseVx * s * drag * 0.35;
+            vy += dy / d * force + mouseVy * s * drag * 0.35;
+          }
+        }
+        vx += (hx - px) * SPRING * frames;
+        vy += (hy - py) * SPRING * frames;
+        vx *= damping;
+        vy *= damping;
+        px += vx * frames;
+        py += vy * frames;
+        position[ix] = px;
+        position[ix + 1] = py;
+        velocity[ix] = vx;
+        velocity[ix + 1] = vy;
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, position);
+    if (state.motion && !state.assembling && state.mood !== "review") {
+      state.pulseCountdown -= dt * 1e3;
+      if (state.pulseCountdown <= 0 && state.pulseAmount <= 0) {
+        state.pulseRadius = 1.18;
+        state.pulseAmount = 0.55;
+        state.pulseCountdown = state.mood === "setup" ? 3200 + Math.random() * 1500 : 2200 + Math.random() * 1200;
+      }
+      if (state.pulseAmount > 0) {
+        state.pulseRadius -= dt * 1.05;
+        if (state.pulseRadius < 0.02) {
+          state.pulseAmount = 0;
+          state.glow = 1;
+        }
+      }
+    }
+    state.glow = Math.max(0, state.glow - dt * 1.4);
+    gl.uniform1f(uPulseR, state.pulseAmount > 0 ? state.pulseRadius : -5);
+    gl.uniform1f(uPulseAmt, state.pulseAmount);
+    gl.uniform1f(uCoreGlow, state.mood === "review" ? 0.25 + 0.2 * Math.sin(t * 2.4) : state.glow);
+    gl.uniform2f(uMouse, mouse.active ? mouse.x : 99, mouse.active ? mouse.y : 99);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.POINTS, 0, count2);
+  }
+  function loop(now2) {
+    state.frame = 0;
+    step(now2);
+    if (state.motion && state.visible) state.frame = requestAnimationFrame(loop);
+  }
+  function requestFrame() {
+    if (!state.frame && !lost) state.frame = requestAnimationFrame(loop);
+  }
+  function toMarkUnits(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width - 0.5) * 2 * VIEW_EXTENT,
+      y: -((event.clientY - rect.top) / rect.height - 0.5) * 2 * VIEW_EXTENT
+    };
+  }
+  const onPointerMove = (event) => {
+    if (!state.motion) return;
+    const p = toMarkUnits(event);
+    if (!mouse.active) {
+      mouse.lastX = p.x;
+      mouse.lastY = p.y;
+    }
+    mouse.x = p.x;
+    mouse.y = p.y;
+    mouse.active = true;
+    requestFrame();
+  };
+  const onPointerLeave = () => {
+    mouse.active = false;
+    requestFrame();
+  };
+  const onPointerDown = (event) => {
+    if (!state.motion || state.assembling) return;
+    const p = toMarkUnits(event);
+    for (let i = 0; i < count2; i += 1) {
+      const dx = position[i * 2] - p.x;
+      const dy = position[i * 2 + 1] - p.y;
+      const d = Math.hypot(dx, dy) + 1e-4;
+      if (d < 0.75) {
+        const s = 1 - d / 0.75;
+        velocity[i * 2] += dx / d * s * (0.06 + Math.random() * 0.05);
+        velocity[i * 2 + 1] += dy / d * s * (0.06 + Math.random() * 0.05);
+      }
+    }
+    state.glow = 1;
+    requestFrame();
+  };
+  canvas.addEventListener("pointermove", onPointerMove);
+  canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("pointerdown", onPointerDown);
+  let lost = false;
+  const onWebglContextLost = (event) => {
+    event.preventDefault();
+    lost = true;
+    if (state.frame) cancelAnimationFrame(state.frame);
+    state.frame = 0;
+    onContextLost();
+  };
+  canvas.addEventListener("webglcontextlost", onWebglContextLost);
+  function resize() {
+    const width = stage.clientWidth || 320;
+    if (width === state.size) return;
+    state.size = width;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(width * ratio);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform1f(uScale, canvas.width / (2 * VIEW_EXTENT));
+    requestFrame();
+  }
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(stage);
+  resize();
+  const visibilityObserver = new IntersectionObserver(
+    (entries) => {
+      state.visible = entries[0]?.isIntersecting ?? true;
+      if (state.visible) requestFrame();
+    },
+    { threshold: 0.05 }
+  );
+  visibilityObserver.observe(stage);
+  applyFinish();
+  requestFrame();
+  return {
+    setMood(mood) {
+      state.mood = mood;
+      applyMood();
+    },
+    setFinish(finish) {
+      state.finish = finish;
+      applyFinish();
+    },
+    setMotion(enabled) {
+      state.motion = enabled;
+      mouse.active = false;
+      if (!enabled) {
+        state.assembling = false;
+        state.pulseAmount = 0;
+        state.glow = 0;
+        velocity.fill(0);
+        position.set(home);
+      }
+      requestFrame();
+    },
+    destroy() {
+      if (state.frame) cancelAnimationFrame(state.frame);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("webglcontextlost", onWebglContextLost);
+      resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      if (!lost && !gl.isContextLost()) {
+        for (const buffer of buffers) gl.deleteBuffer(buffer);
+        if (program) gl.deleteProgram(program);
+        if (vertex) gl.deleteShader(vertex);
+        if (fragment) gl.deleteShader(fragment);
+      }
+    }
+  };
+}
+function getReducedMotion() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function subscribe(callback) {
+  const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+function useReducedMotion() {
+  return reactExports.useSyncExternalStore(subscribe, getReducedMotion, () => false);
+}
+function HeroParticleLogo(props) {
+  const stageRef = reactExports.useRef(null);
+  const canvasRef = reactExports.useRef(null);
+  const sceneRef = reactExports.useRef(null);
+  const reducedMotion = useReducedMotion();
+  const finish = props.finish ?? "navy";
+  const settingsRef = reactExports.useRef({ finish, mood: props.mood, motion: !reducedMotion });
+  settingsRef.current = { finish, mood: props.mood, motion: !reducedMotion };
+  reactExports.useEffect(() => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return;
+    let scene = null;
+    const teardown = () => {
+      scene?.destroy();
+      scene = null;
+      sceneRef.current = null;
+    };
+    const build = () => {
+      try {
+        scene = createParticleScene(canvas, stage, () => {
+          teardown();
+          stage.classList.add("guard-hero-stage--fallback");
+        });
+      } catch {
+        scene = null;
+      }
+      if (!scene) {
+        stage.classList.add("guard-hero-stage--fallback");
+        return;
+      }
+      stage.classList.remove("guard-hero-stage--fallback");
+      const settings = settingsRef.current;
+      scene.setFinish(settings.finish);
+      scene.setMood(settings.mood);
+      scene.setMotion(settings.motion);
+      sceneRef.current = scene;
+    };
+    const onContextRestored = () => {
+      teardown();
+      build();
+    };
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+    build();
+    return () => {
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      teardown();
+    };
+  }, []);
+  reactExports.useEffect(() => {
+    sceneRef.current?.setFinish(finish);
+  }, [finish]);
+  reactExports.useEffect(() => {
+    sceneRef.current?.setMood(props.mood);
+  }, [props.mood]);
+  reactExports.useEffect(() => {
+    sceneRef.current?.setMotion(!reducedMotion);
+  }, [reducedMotion]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { ref: stageRef, className: `guard-hero-stage${props.className ? ` ${props.className}` : ""}`, "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-hero-halo" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("canvas", { ref: canvasRef, className: "guard-hero-canvas" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-hero-fallback", dangerouslySetInnerHTML: { __html: brandMarkSvg(finish === "white" ? "#ffffff" : BRAND_NAVY) } })
+  ] });
+}
+const STAGE_QUERY = "(min-width: 1024px)";
+function stageVisible() {
+  return typeof window !== "undefined" && window.matchMedia(STAGE_QUERY).matches;
+}
+function subscribeStage(callback) {
+  const query = window.matchMedia(STAGE_QUERY);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+const MARK_CENTER = 50;
+const MARK_SCALE = 42;
+function BrandMark(props) {
+  const at = (value, axis) => (axis === "x" ? MARK_CENTER + value * MARK_SCALE : MARK_CENTER - value * MARK_SCALE).toFixed(2);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": "true", className: `guard-brand-mark${props.className ? ` ${props.className}` : ""}`, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("svg", { viewBox: "0 0 100 100", "aria-hidden": "true", children: [
+    BRAND_MARK.bars.map((bar, index) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "line",
+      {
+        x1: at(bar.x1, "x"),
+        y1: at(bar.y1, "y"),
+        x2: at(bar.x2, "x"),
+        y2: at(bar.y2, "y"),
+        stroke: props.color,
+        strokeWidth: (bar.w * MARK_SCALE).toFixed(2)
+      },
+      `bar:${index}`
+    )),
+    BRAND_MARK.discs.map((disc, index) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "circle",
+      {
+        cx: at(disc.x, "x"),
+        cy: at(disc.y, "y"),
+        r: (disc.r * MARK_SCALE).toFixed(2),
+        fill: props.color
+      },
+      `disc:${index}`
+    ))
+  ] }) });
+}
+function BrandHeroBadge(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { role: "status", className: `guard-hero-badge guard-hero-badge--${props.tone}`, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("i", { "aria-hidden": "true" }),
+    props.children
+  ] });
+}
+function BrandHeroFacts(props) {
+  if (props.facts.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-x-6 gap-y-2 pt-1 text-sm text-white/75", children: props.facts.map((fact2) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "guard-hero-fact", children: fact2 }, fact2)) });
+}
+function BrandHero(props) {
+  const inline = props.markOnSmall === "inline";
+  const wide = reactExports.useSyncExternalStore(subscribeStage, stageVisible, () => false);
+  const mountStage = !inline || wide;
+  const named = Boolean(props.labelledBy || props.ariaLabel);
+  const Surface2 = named ? "section" : "div";
+  const column = props.compact ? "lg:grid-cols-[minmax(0,1fr)_260px]" : "lg:grid-cols-[minmax(0,1fr)_380px]";
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    Surface2,
+    {
+      className: "guard-hero guard-surface-in relative overflow-hidden rounded-2xl border border-white/10 p-5 text-white sm:p-6 lg:p-8",
+      "data-status": props.tone,
+      "aria-label": props.labelledBy ? void 0 : props.ariaLabel,
+      "aria-labelledby": props.labelledBy,
+      "data-testid": props.testId,
+      children: [
+        inline ? /* @__PURE__ */ jsxRuntimeExports.jsx(BrandMark, { color: "#ffffff", className: "guard-hero-inline-mark lg:hidden" }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `grid gap-6 ${column} lg:items-center`, children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "relative min-w-0 space-y-5", children: props.children }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `relative mx-auto w-full max-w-[380px] lg:max-w-none${inline ? " hidden lg:block" : ""}`, children: [
+            mountStage ? /* @__PURE__ */ jsxRuntimeExports.jsx(HeroParticleLogo, { mood: props.tone, finish: "white", className: props.compact ? "guard-hero-stage--compact" : void 0 }) : null,
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "guard-hero-live", "aria-hidden": "true", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("i", {}),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: props.liveLabel })
+            ] })
+          ] })
+        ] })
+      ]
+    }
+  );
+}
+function NetworkTurnOn({ joining, save, onNavigate }) {
+  const [busy, setBusy] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState(null);
+  const [asking, setAsking] = reactExports.useState(null);
+  const mounted = reactExports.useRef(true);
+  reactExports.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  async function turnOn(proof) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const settings = proof && asking ? asking : (await fetchSettings()).settings;
+      if (settings.managed_locked_settings?.includes("experimental_agent_networks_enabled")) {
+        throw new Error("Your organization manages this setting, so Clusters can’t be turned on here.");
+      }
+      if (settings.approval_gate?.enabled && !proof) {
+        if (mounted.current) setAsking(settings);
+        return;
+      }
+      await save(() => updateSettings({ experimental_agent_networks_enabled: true }, proof));
+      if (mounted.current) setAsking(null);
+    } catch (cause) {
+      const plain = cause instanceof Error && !(cause instanceof TypeError) && cause.message.trim();
+      if (mounted.current) setError(plain || "Guard didn’t answer. Try again in a minute.");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-4 pb-12", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: "Clusters" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(BrandHero, { tone: "setup", liveLabel: "Off", compact: true, markOnSmall: "inline", labelledBy: "clusters-on", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "clusters-on", className: "guard-hero-title max-w-xl pr-12 text-3xl font-semibold tracking-tight sm:text-4xl lg:pr-0", children: joining ? "Turn on Clusters to use your invite." : "Put your AI apps in one conversation." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-xl text-base leading-7 text-white/85", children: joining ? "You’ll check who invited you before you join." : "Ask one question and let the AI apps on this computer answer it together. Invite other people when you’re ready." }),
+      error && !asking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "max-w-2xl rounded-lg bg-white p-3 text-sm leading-6 text-brand-dark", children: error }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-hero-ctas flex flex-wrap gap-3", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { "data-primary": "true", disabled: busy, onClick: () => void turnOn(), children: busy && !asking ? "Turning on…" : "Turn on Clusters" }) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(BrandHeroFacts, { facts: ["Early version, still changing", "Nothing is shared until you choose", "Turn it off anytime in Settings"] })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      "button",
+      {
+        type: "button",
+        onClick: () => onNavigate("/settings?section=experimental" + (joining ? "&returnTo=cluster-join" : "")),
+        className: "min-h-11 text-sm font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue",
+        children: "See this in Settings"
+      }
+    ),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsSaveProofModal,
+      {
+        open: asking !== null,
+        mode: "verify-save",
+        gate: asking?.approval_gate ?? null,
+        title: "Turn on Clusters",
+        confirmLabel: "Turn on",
+        detail: "AI apps on this computer can then work together in conversations you start.",
+        error,
+        pending: busy,
+        onCancel: () => {
+          if (!busy) {
+            setAsking(null);
+            setError(null);
+          }
+        },
+        onConfirm: (credentials) => void turnOn(credentials)
+      }
+    )
+  ] });
+}
+function NetworkUnavailable({ alphaEligible, joining, onNavigate, connection = "ready", onRetry, save = (write) => write() }) {
   if (alphaEligible === void 0 || alphaEligible === null && connection === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking Cluster access…" });
   if (alphaEligible === null) return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-2xl font-semibold tracking-tight text-brand-dark", children: "Clusters" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-2 text-sm text-slate-700", children: connection !== "ready" ? "Your Clusters appear here once this window is connected to Guard." : "Guard couldn’t check whether Clusters is on." }),
     connection === "ready" && onRetry && /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: onRetry, children: "Try again" }) })
   ] });
-  const settings = joining ? "/settings?section=experimental&returnTo=cluster-join" : "/settings?section=experimental";
+  if (alphaEligible) return /* @__PURE__ */ jsxRuntimeExports.jsx(NetworkTurnOn, { joining, save, onNavigate });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     EmptyState,
     {
-      title: alphaEligible ? "Enable Agent Clusters in Settings" : "Clusters are unavailable in this build",
-      body: !alphaEligible ? "Clusters are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature." : joining ? "Turn on Agent Clusters and save your settings to continue. You’ll review the invite before you join." : "Open Settings → Experimental features to opt in. Guard keeps the feature idle until you enable it.",
+      title: "Clusters are unavailable in this build",
       tone: "teach",
-      action: alphaEligible ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => onNavigate(settings), children: "Open Experimental features" }) : void 0
+      body: "Clusters are available only in an eligible Guard alpha release. Stable builds cannot discover or enable this feature."
     }
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BQUKBkSN.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BsuuC8Ak.js").then((n) => n.k), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-DDVLhb89.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-D2CWm84x.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-b3uMM2_f.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-C9SxYgRw.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-B-_OGn6S.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BIzSxZNY.js").then((n) => n.o), true ? __vite__mapDeps([5,6,7,8,9,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-CeFOZ5mV.js"), true ? __vite__mapDeps([10,11,12,7,13,9]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DSLLHtBz.js"), true ? __vite__mapDeps([14,15,8,9]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DFnnwdm9.js"), true ? __vite__mapDeps([16,9,6,7,17,18,8,19,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-Dje4nezL.js"), true ? [] : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-KtrtnKzJ.js"), true ? __vite__mapDeps([22,19,23,18,13,24]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-Davozmzy.js"), true ? __vite__mapDeps([20,18,21,17,22]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DY9FEa1q.js"), true ? __vite__mapDeps([25,26,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
-const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-CDgImE8a.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DVm03Rdw.js"), true ? __vite__mapDeps([23,24,15]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-DwUhYIyQ.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-BZvAxzxZ.js").then((n) => n.d), true ? __vite__mapDeps([27,26]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-BSuOneP-.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-BuNiv5Ft.js"), true ? __vite__mapDeps([28,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-C7r7QPfh.js"), true ? __vite__mapDeps([26,8]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-CgbXvP61.js"), true ? __vite__mapDeps([29,13,14,30]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-CO59x1yD.js"), true ? __vite__mapDeps([27,13,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-B2tJaRhg.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-CahehuvP.js"), true ? __vite__mapDeps([29,30]) : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-fAJirYcD.js"), true ? __vite__mapDeps([31,24]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-RnErWknA.js"), true ? __vite__mapDeps([31,22]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-CEi7JYBh.js"), true ? __vite__mapDeps([32,23,19]) : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DqQp9Igu.js"), true ? __vite__mapDeps([32,21,18]) : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -51118,7 +51830,8 @@ function App() {
             alphaEligible: networkAccess && networkAccess.alphaEligible,
             onNavigate: navigate,
             connection: runtime2.kind,
-            onRetry: () => setAccessRetry((retry) => retry + 1)
+            onRetry: () => setAccessRetry((retry) => retry + 1),
+            save: performSettingsWrite
           }
         ),
         networkAvailable,
@@ -51186,513 +51899,519 @@ clientExports.createRoot(container).render(
   /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.StrictMode, { children: /* @__PURE__ */ jsxRuntimeExports.jsx(App, {}) })
 );
 export {
-  fetchAgentNetworkContextProposals as $,
+  createAgentNetworkJoinRequest as $,
   ActionButton as A,
-  Badge as B,
+  BrandHero as B,
   ContextAssistanceApiError as C,
-  prepareAgentNetworkContext as D,
-  cancelAgentNetworkContextSend as E,
-  submitAgentNetworkHookEffect as F,
-  fetchSettings as G,
+  fetchAgentNetworkWork as D,
+  updateAgentNetworkWork as E,
+  fetchWithGuardAuth as F,
+  normalizeHarnessSlug as G,
   HiMiniPlus as H,
-  ConfirmDialog as I,
-  previewAgentNetworkContext as J,
-  updateAgentNetworkContextProposal as K,
-  HiMiniComputerDesktop as L,
-  HiMiniArrowLeft as M,
-  HiMiniChevronDown as N,
-  applyAgentNetworkMembershipUpdate as O,
-  refreshAgentNetworkKeys as P,
-  listAgentNetworkMembershipUpdates as Q,
-  createAgentNetworkJoinRequest as R,
+  isConnectableAppHarness as I,
+  listContextAgentSessions as J,
+  lazyWorkspace as K,
+  AgentNetworkContextApprovalStaleError as L,
+  prepareAgentNetworkContext as M,
+  cancelAgentNetworkContextSend as N,
+  submitAgentNetworkHookEffect as O,
+  ConfirmDialog as P,
+  previewAgentNetworkContext as Q,
+  updateAgentNetworkContextProposal as R,
   SettingsSaveProofModal as S,
   Tag as T,
-  connectAgentNetworkRelay as U,
-  prepareAgentNetworkInvite as V,
-  clusterDevices as W,
-  removeClusterDevice as X,
-  HiMiniChevronRight as Y,
-  fetchAgentNetworkStatus as Z,
+  HiMiniComputerDesktop as U,
+  HiMiniArrowLeft as V,
+  HiMiniChevronDown as W,
+  applyAgentNetworkMembershipUpdate as X,
+  refreshAgentNetworkKeys as Y,
+  listAgentNetworkMembershipUpdates as Z,
   __vitePreload as _,
   HiMiniSquares2X2 as a,
-  safeCloudConnectUrl as a$,
-  fetchAgentNetworkAgents as a0,
-  fetchAgentNetworkAudit as a1,
-  fetchAgentNetworkRecovery as a2,
-  NetworkUnavailable as a3,
-  acknowledgeAgentNetworkRecovery as a4,
-  createAgentNetwork as a5,
-  reactDomExports as a6,
-  updateAgentNetworkAgent as a7,
-  controlContextAssistance as a8,
-  contextStatusCopy as a9,
-  protectionHealthFor as aA,
-  unavailableProtectionHealth as aB,
-  runtimeErrorKind as aC,
-  ServiceRecoveryPanel as aD,
-  RuntimeErrorState as aE,
-  watchBannerModel as aF,
-  WatchProtectionBanner as aG,
-  EvidenceInsightsShareModal as aH,
-  OperatorHealthCard as aI,
-  HiMiniShieldCheck as aJ,
-  DeviceProofCard as aK,
-  guardActionDisposition as aL,
-  approvalLeftActionStopped as aM,
-  guardActionActivityCopy as aN,
-  approvalProofRequiresPassword as aO,
-  HiMiniSparkles as aP,
-  HiMiniXMark as aQ,
-  EmptyState as aR,
-  resolveCloudIntelCopy as aS,
-  HiMiniCloud as aT,
-  HiMiniQuestionMarkCircle as aU,
-  useFocusTrap as aV,
-  HiMiniExclamationTriangle as aW,
-  HiMiniBolt as aX,
-  HiMiniMinusCircle as aY,
-  waitForAuthorizeUrl as aZ,
-  startOrRecoverCloudConnect as a_,
-  SectionLabel as aa,
-  formatRelativeTime as ab,
-  formatNumber as ac,
-  HiMiniChevronUp as ad,
-  HiMiniCheck as ae,
-  HiMiniNoSymbol as af,
-  HiMiniHandRaised as ag,
-  HiMiniArrowUpTray as ah,
-  HiMiniCube as ai,
-  HiMiniPencilSquare as aj,
-  HiMiniCommandLine as ak,
-  HiMiniDocumentText as al,
-  HiMiniCheckCircle as am,
-  HiMiniArrowRight as an,
-  HiMiniLockClosed as ao,
-  getHeatmapLevel as ap,
-  EvidenceInsightsShareButton as aq,
-  GuardStatMetric as ar,
-  HomeInsightsMetrics as as,
-  EvidenceActivityHeatmapMini as at,
-  homeCommandActivityModel as au,
-  createCommandActivityClient as av,
-  fetchCommandActivityApi as aw,
-  useReceiptAnalytics as ax,
-  approvalProofUsesPulse as ay,
-  useProtectionPresentationState as az,
+  HiMiniExclamationTriangle as a$,
+  connectAgentNetworkRelay as a0,
+  prepareAgentNetworkInvite as a1,
+  clusterDevices as a2,
+  removeClusterDevice as a3,
+  HiMiniChevronRight as a4,
+  fetchAgentNetworkContextProposals as a5,
+  fetchAgentNetworkAudit as a6,
+  fetchAgentNetworkRecovery as a7,
+  NetworkUnavailable as a8,
+  acknowledgeAgentNetworkRecovery as a9,
+  createCommandActivityClient as aA,
+  fetchCommandActivityApi as aB,
+  useReceiptAnalytics as aC,
+  approvalProofUsesPulse as aD,
+  useProtectionPresentationState as aE,
+  protectionHealthFor as aF,
+  unavailableProtectionHealth as aG,
+  runtimeErrorKind as aH,
+  ServiceRecoveryPanel as aI,
+  RuntimeErrorState as aJ,
+  watchBannerModel as aK,
+  WatchProtectionBanner as aL,
+  EvidenceInsightsShareModal as aM,
+  OperatorHealthCard as aN,
+  HiMiniShieldCheck as aO,
+  DeviceProofCard as aP,
+  guardActionDisposition as aQ,
+  approvalLeftActionStopped as aR,
+  guardActionActivityCopy as aS,
+  approvalProofRequiresPassword as aT,
+  HiMiniSparkles as aU,
+  HiMiniXMark as aV,
+  EmptyState as aW,
+  resolveCloudIntelCopy as aX,
+  HiMiniCloud as aY,
+  HiMiniQuestionMarkCircle as aZ,
+  useFocusTrap as a_,
+  reactDomExports as aa,
+  updateAgentNetworkAgent as ab,
+  contextStatusCopy as ac,
+  SectionLabel as ad,
+  formatRelativeTime as ae,
+  formatNumber as af,
+  BrandHeroBadge as ag,
+  useReducedMotion as ah,
+  HiMiniChevronUp as ai,
+  brandMarkSvg as aj,
+  HiMiniNoSymbol as ak,
+  HiMiniHandRaised as al,
+  HiMiniArrowUpTray as am,
+  HiMiniCube as an,
+  HiMiniPencilSquare as ao,
+  HiMiniCommandLine as ap,
+  HiMiniDocumentText as aq,
+  HiMiniCheckCircle as ar,
+  HiMiniArrowRight as as,
+  HiMiniLockClosed as at,
+  getHeatmapLevel as au,
+  EvidenceInsightsShareButton as av,
+  GuardStatMetric as aw,
+  HomeInsightsMetrics as ax,
+  EvidenceActivityHeatmapMini as ay,
+  homeCommandActivityModel as az,
   HiMiniFolder as b,
-  HiMiniBellAlert as b$,
-  openPackageFirewallAuthorizeFallback as b0,
-  waitForCloudConnection as b1,
-  isUnsupportedPlatformCheck as b2,
-  RECHECK_UNAVAILABLE_SIGNATURE as b3,
-  protectionReasonText as b4,
-  HiMiniExclamationCircle as b5,
-  hasRepairableProtectionGap as b6,
-  remainingProtectionRepairParts as b7,
-  protectionGapSignature as b8,
-  repairOutcomeIsStalled as b9,
-  GuardRepairRequestError as bA,
-  runGuardRepair as bB,
-  repairApprovalCenter as bC,
-  PROTECTION_POSTURE_COPY as bD,
-  POSTURE_OUTCOME_COLUMNS as bE,
-  harnessPostureRows as bF,
-  overrideRows as bG,
-  harnessPostureSummary as bH,
-  joinNames as bI,
-  sortHarnessRows as bJ,
-  globalPosture as bK,
-  selectHarnessPosture as bL,
-  restartHarnessWatch as bM,
-  harnessWatchPrompt as bN,
-  harnessPostureOptions as bO,
-  canRestartHarnessWatch as bP,
-  PULSE_FACE_SCAN_OPTIONS as bQ,
-  authorizeApprovalGatePulseSetup as bR,
-  confirmApprovalGatePulseEnrollment as bS,
-  waitForPulseApproval as bT,
-  beginApprovalGatePulseEnrollment as bU,
-  GuardModalLayer as bV,
-  SelectMenu as bW,
-  disableApprovalGatePulse as bX,
-  setApprovalGatePulseShowCommand as bY,
-  recoverApprovalGatePulse as bZ,
-  HiMiniBeaker as b_,
-  automaticRepairDue as ba,
-  recordAutomaticRepair as bb,
-  repairUntilSettled as bc,
-  repairProofRejected as bd,
-  ProtectionRepairFlowError as be,
-  nextProtectionRepairOutcome as bf,
-  fetchResolvedApprovalGate as bg,
-  automaticRepairAllowed as bh,
-  AUTOMATIC_REPAIR_DELAY_MS as bi,
-  activeFailedHarnesses as bj,
-  resetRepairOutcomeTracker as bk,
-  ApprovalProofModal as bl,
-  claimAutomaticRepair as bm,
-  HiMiniWrenchScrewdriver as bn,
-  useFleetAppPosture as bo,
-  harnessRowTone as bp,
-  appModesNote as bq,
-  harnessRowStatus as br,
-  HiMiniEye as bs,
-  HiMiniXCircle as bt,
-  GuardHero as bu,
-  ProofStrip as bv,
-  HiMiniClipboardDocumentCheck as bw,
-  HiMiniClipboard as bx,
-  planGuardHookRemoval as by,
-  removeAllGuardHooks as bz,
+  SelectMenu as b$,
+  HiMiniBolt as b0,
+  HiMiniMinusCircle as b1,
+  waitForAuthorizeUrl as b2,
+  startOrRecoverCloudConnect as b3,
+  safeCloudConnectUrl as b4,
+  openPackageFirewallAuthorizeFallback as b5,
+  waitForCloudConnection as b6,
+  isUnsupportedPlatformCheck as b7,
+  RECHECK_UNAVAILABLE_SIGNATURE as b8,
+  protectionReasonText as b9,
+  ProofStrip as bA,
+  HiMiniClipboardDocumentCheck as bB,
+  HiMiniClipboard as bC,
+  planGuardHookRemoval as bD,
+  removeAllGuardHooks as bE,
+  GuardRepairRequestError as bF,
+  runGuardRepair as bG,
+  repairApprovalCenter as bH,
+  PROTECTION_POSTURE_COPY as bI,
+  POSTURE_OUTCOME_COLUMNS as bJ,
+  harnessPostureRows as bK,
+  overrideRows as bL,
+  harnessPostureSummary as bM,
+  joinNames as bN,
+  sortHarnessRows as bO,
+  globalPosture as bP,
+  selectHarnessPosture as bQ,
+  restartHarnessWatch as bR,
+  harnessWatchPrompt as bS,
+  harnessPostureOptions as bT,
+  canRestartHarnessWatch as bU,
+  PULSE_FACE_SCAN_OPTIONS as bV,
+  authorizeApprovalGatePulseSetup as bW,
+  confirmApprovalGatePulseEnrollment as bX,
+  waitForPulseApproval as bY,
+  beginApprovalGatePulseEnrollment as bZ,
+  GuardModalLayer as b_,
+  HiMiniExclamationCircle as ba,
+  hasRepairableProtectionGap as bb,
+  remainingProtectionRepairParts as bc,
+  protectionGapSignature as bd,
+  repairOutcomeIsStalled as be,
+  automaticRepairDue as bf,
+  recordAutomaticRepair as bg,
+  repairUntilSettled as bh,
+  repairProofRejected as bi,
+  ProtectionRepairFlowError as bj,
+  nextProtectionRepairOutcome as bk,
+  fetchResolvedApprovalGate as bl,
+  automaticRepairAllowed as bm,
+  AUTOMATIC_REPAIR_DELAY_MS as bn,
+  activeFailedHarnesses as bo,
+  resetRepairOutcomeTracker as bp,
+  ApprovalProofModal as bq,
+  claimAutomaticRepair as br,
+  HiMiniWrenchScrewdriver as bs,
+  useFleetAppPosture as bt,
+  harnessRowTone as bu,
+  appModesNote as bv,
+  harnessRowStatus as bw,
+  HiMiniEye as bx,
+  HiMiniXCircle as by,
+  GuardHero as bz,
   HiMiniMagnifyingGlass as c,
-  exportDiagnostics as c$,
-  HiMiniAdjustmentsHorizontal as c0,
-  HiMiniGlobeAlt as c1,
-  HiMiniCircleStack as c2,
-  TabBar as c3,
-  fetchCloudReviewSettings as c4,
-  ApprovalProofFieldInputs as c5,
-  isApprovalProofSubmitDisabled as c6,
-  buildApprovalProofCredentials as c7,
-  changeCloudReviewSettings as c8,
-  isRecord$8 as c9,
-  rememberTurnOn as cA,
-  forgetTurnOnClick as cB,
-  rememberTurnOnJob as cC,
-  fetchContextInstallations as cD,
-  HiMiniArrowDownTray as cE,
-  downloadBlob as cF,
-  savedEvidenceCopy as cG,
-  guardAwareHref as cH,
-  forgetContextHistory as cI,
-  forgetSavedEvidence as cJ,
-  resolveProtectionLevelCopy as cK,
-  useConfirmDialog as cL,
-  keepLoading as cM,
-  clearHarnessWatchOverrides as cN,
-  withHarnessPosturePatch as cO,
-  updateSettings as cP,
-  clearPolicy as cQ,
-  clearReviewQueue as cR,
-  revokeApprovalGateCooldown as cS,
-  disableApprovalGateTotp as cT,
-  importSettings as cU,
-  resetSettings as cV,
-  resolveSettingsSaveProofKind as cW,
-  requiresSettingsSaveProof as cX,
-  enrollApprovalGateTotp as cY,
-  verifyApprovalGateTotp as cZ,
-  clearEvidence as c_,
-  HiMiniArrowTopRightOnSquare as ca,
-  engineLabel as cb,
-  HiMiniPauseCircle as cc,
-  commitDashboardLocation as cd,
-  HiMiniCodeBracketSquare as ce,
-  HiMiniFolderPlus as cf,
-  HiMiniClock as cg,
-  HiMiniFolderOpen as ch,
-  refusal as ci,
-  grantContextWorkspace as cj,
-  manageContextWorkspace as ck,
-  compileWorkspaceContext as cl,
-  HiMiniChatBubbleLeftEllipsis as cm,
-  HiMiniDocumentMagnifyingGlass as cn,
-  HiMiniPower as co,
-  HiMiniEyeSlash as cp,
-  HiMiniCpuChip as cq,
-  HiMiniAcademicCap as cr,
-  isGuardDemoMode as cs,
-  HiMiniClipboardDocument as ct,
-  subscribeDashboardLocation as cu,
-  HiMiniChatBubbleLeftRight as cv,
-  turnOnJob as cw,
-  shouldResumeTurnOn as cx,
-  turnOnRequestedAt as cy,
-  forgetTurnOn as cz,
+  resolveSettingsSaveProofKind as c$,
+  disableApprovalGatePulse as c0,
+  setApprovalGatePulseShowCommand as c1,
+  recoverApprovalGatePulse as c2,
+  HiMiniBeaker as c3,
+  HiMiniBellAlert as c4,
+  HiMiniAdjustmentsHorizontal as c5,
+  HiMiniGlobeAlt as c6,
+  HiMiniCircleStack as c7,
+  TabBar as c8,
+  fetchCloudReviewSettings as c9,
+  HiMiniChatBubbleLeftRight as cA,
+  turnOnJob as cB,
+  shouldResumeTurnOn as cC,
+  turnOnRequestedAt as cD,
+  forgetTurnOn as cE,
+  rememberTurnOn as cF,
+  forgetTurnOnClick as cG,
+  rememberTurnOnJob as cH,
+  fetchContextInstallations as cI,
+  HiMiniArrowDownTray as cJ,
+  downloadBlob as cK,
+  savedEvidenceCopy as cL,
+  guardAwareHref as cM,
+  forgetContextHistory as cN,
+  forgetSavedEvidence as cO,
+  resolveProtectionLevelCopy as cP,
+  useConfirmDialog as cQ,
+  keepLoading as cR,
+  clearHarnessWatchOverrides as cS,
+  withHarnessPosturePatch as cT,
+  updateSettings as cU,
+  clearPolicy as cV,
+  clearReviewQueue as cW,
+  revokeApprovalGateCooldown as cX,
+  disableApprovalGateTotp as cY,
+  importSettings as cZ,
+  resetSettings as c_,
+  ApprovalProofFieldInputs as ca,
+  isApprovalProofSubmitDisabled as cb,
+  buildApprovalProofCredentials as cc,
+  changeCloudReviewSettings as cd,
+  isRecord$8 as ce,
+  HiMiniArrowTopRightOnSquare as cf,
+  engineLabel as cg,
+  HiMiniPauseCircle as ch,
+  commitDashboardLocation as ci,
+  HiMiniCodeBracketSquare as cj,
+  HiMiniFolderPlus as ck,
+  HiMiniClock as cl,
+  HiMiniFolderOpen as cm,
+  refusal as cn,
+  grantContextWorkspace as co,
+  manageContextWorkspace as cp,
+  compileWorkspaceContext as cq,
+  HiMiniChatBubbleLeftEllipsis as cr,
+  HiMiniDocumentMagnifyingGlass as cs,
+  HiMiniPower as ct,
+  HiMiniEyeSlash as cu,
+  HiMiniCpuChip as cv,
+  HiMiniAcademicCap as cw,
+  isGuardDemoMode as cx,
+  HiMiniClipboardDocument as cy,
+  subscribeDashboardLocation as cz,
   HiMiniListBullet as d,
-  readJson as d$,
-  exportSettings as d0,
-  setupDesktopNotifications as d1,
-  settingsWatchBannerModel as d2,
-  WorkspacePageHeader as d3,
-  navigateFromAnchor as d4,
-  resolveSettingsSaveProofModalCopy as d5,
-  isProtectionPosture as d6,
-  deriveProtectionPosture as d7,
-  normalizeHarnessPostures as d8,
-  approvalGateCooldownLabel as d9,
-  fetchEffectiveExtensionControls as dA,
-  previewExtensionMutation as dB,
-  isCurrentExtensionPolicyDraft as dC,
-  applyExtensionMutation as dD,
-  fetchExtensionControlHistory as dE,
-  managedPermissionState as dF,
-  controlProvenance as dG,
-  treatmentLabel as dH,
-  useResolvedApprovalGate as dI,
-  groupPermissionsByFamily as dJ,
-  HiMiniInformationCircle as dK,
-  LocalCliApiError as dL,
-  hasSuggestedRules as dM,
-  approvalProofRecentlySatisfied as dN,
-  StyledSelect as dO,
-  bulkCommandState as dP,
-  fetchLocalCliApi as dQ,
-  ExtensionBrandMark as dR,
-  fetchMcpProviderActions as dS,
-  connectorSetupReady as dT,
-  shortIdentity as dU,
-  customExtensionDisplayName as dV,
-  previewLocalCliMutation as dW,
-  applyLocalCliMutation as dX,
-  LOCAL_CLI_CAPABILITIES as dY,
-  loadLocalCliCommands as dZ,
-  DiscoveryFailure as d_,
-  fetchRuntimeSnapshot as da,
-  validContextBrokerRevision as db,
-  getDefaultExportFromCjs as dc,
-  React as dd,
-  HiMiniHome as de,
-  HiMiniArrowUp as df,
-  HiMiniTrash as dg,
-  HiMiniKey as dh,
-  useGuardReturnCount as di,
-  createAnswerOrder as dj,
-  fetchExtensionCatalog as dk,
-  ExtensionControlApiError as dl,
-  normalizeExtensionCatalogSummary as dm,
-  normalizeExtensionPermission as dn,
-  ExtensionControlProtocolError as dp,
-  normalizeExtensionCatalogItem as dq,
-  guardApiCacheScope as dr,
-  fetchExtensionCatalogV2Api as ds,
-  localPermissionDraftState as dt,
-  setLocalPermissionDraftState as du,
-  extensionPolicyAuthorityUnchanged as dv,
-  newExtensionPolicyDraftIdentity as dw,
-  extensionPolicyDraftIsDirty as dx,
-  setLocalPermissionDraftStates as dy,
-  buildExtensionPolicyDraftMutation as dz,
+  shortIdentity as d$,
+  requiresSettingsSaveProof as d0,
+  enrollApprovalGateTotp as d1,
+  verifyApprovalGateTotp as d2,
+  clearEvidence as d3,
+  exportDiagnostics as d4,
+  exportSettings as d5,
+  setupDesktopNotifications as d6,
+  settingsWatchBannerModel as d7,
+  WorkspacePageHeader as d8,
+  navigateFromAnchor as d9,
+  localPermissionDraftState as dA,
+  setLocalPermissionDraftState as dB,
+  extensionPolicyAuthorityUnchanged as dC,
+  newExtensionPolicyDraftIdentity as dD,
+  extensionPolicyDraftIsDirty as dE,
+  setLocalPermissionDraftStates as dF,
+  buildExtensionPolicyDraftMutation as dG,
+  fetchEffectiveExtensionControls as dH,
+  previewExtensionMutation as dI,
+  isCurrentExtensionPolicyDraft as dJ,
+  applyExtensionMutation as dK,
+  fetchExtensionControlHistory as dL,
+  managedPermissionState as dM,
+  controlProvenance as dN,
+  treatmentLabel as dO,
+  useResolvedApprovalGate as dP,
+  groupPermissionsByFamily as dQ,
+  HiMiniInformationCircle as dR,
+  LocalCliApiError as dS,
+  hasSuggestedRules as dT,
+  approvalProofRecentlySatisfied as dU,
+  StyledSelect as dV,
+  bulkCommandState as dW,
+  fetchLocalCliApi as dX,
+  ExtensionBrandMark as dY,
+  fetchMcpProviderActions as dZ,
+  connectorSetupReady as d_,
+  resolveSettingsSaveProofModalCopy as da,
+  isProtectionPosture as db,
+  deriveProtectionPosture as dc,
+  normalizeHarnessPostures as dd,
+  approvalGateCooldownLabel as de,
+  fetchRuntimeSnapshot as df,
+  withLocalProtectionDeadline as dg,
+  parseContextAssistanceStatus as dh,
+  validContextBrokerRevision as di,
+  getDefaultExportFromCjs as dj,
+  React as dk,
+  HiMiniHome as dl,
+  HiMiniArrowUp as dm,
+  HiMiniTrash as dn,
+  HiMiniKey as dp,
+  useGuardReturnCount as dq,
+  createAnswerOrder as dr,
+  fetchExtensionCatalog as ds,
+  ExtensionControlApiError as dt,
+  normalizeExtensionCatalogSummary as du,
+  normalizeExtensionPermission as dv,
+  ExtensionControlProtocolError as dw,
+  normalizeExtensionCatalogItem as dx,
+  guardApiCacheScope as dy,
+  fetchExtensionCatalogV2Api as dz,
   HiMiniArrowPath as e,
-  canonicalExtensionId as e$,
-  enrollablePackageScriptCommands as e0,
-  seenSuggestionMeta as e1,
-  looksLikeProjectRelocatePaste as e2,
-  packageScriptFilterNeedle as e3,
-  initialAddCommand as e4,
-  suggestedPackageScriptExtensions as e5,
-  filterExtensionSuggestions as e6,
-  suggestedHarnessExtensions as e7,
-  suggestedSeenExtensions as e8,
-  keepsPackageScriptCatalog as e9,
-  useProviderPlacements as eA,
-  shelfCells as eB,
-  advertiseUrl as eC,
-  startCancelableDiscoveryJob as eD,
-  waitForMcpDiscoveryJob as eE,
-  isLocalCliId as eF,
-  localCliHref as eG,
-  fetchPluginUpdatesApi as eH,
-  filterCodexHostApps as eI,
-  connectorWorkspaceItems as eJ,
-  customExtensionNeedsReview as eK,
-  profileSetupCommand as eL,
-  customExtensionBadge as eM,
-  extensionDisplayName as eN,
-  catalogRowSecondLine as eO,
-  extensionStateLabel as eP,
-  HiMiniFunnel as eQ,
-  discoveryFailureMessage as eR,
-  orderCatalogRows as eS,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eT,
-  inFeedSlotIndexes as eU,
-  fetchDiscoveryPlacements as eV,
-  refreshCodexHostInventory as eW,
-  CODEX_HOST_FALLBACK as eX,
-  CONFIGURED_CONNECTIONS_FALLBACK as eY,
-  readExtensionDetailUrlState as eZ,
-  parseProtectionRoute as e_,
-  prefillSuggestedStates as ea,
-  recognizeLocalCli as eb,
-  preferredPackageScriptExtension as ec,
-  looksLikePackageScriptPaste as ed,
-  enrollmentCommandStates as ee,
-  isBulkApproveGateReady as ef,
-  fetchLocalCliList as eg,
-  normalizeLocalCliList as eh,
-  unreviewedToolChangeCount as ei,
-  connectorSetupMatch as ej,
-  refreshMcpInventory as ek,
-  guidanceForButton as el,
-  connectorGroupOutcome as em,
-  allowedEarlierVersion as en,
-  startGuardCloudConnect as eo,
-  extensionEffectiveState as ep,
-  permissionEffectiveState as eq,
-  fetchExtensionControlApi as er,
-  permissionForRule as es,
-  refreshEffectiveExtensionControls as et,
-  useAutomaticRetry as eu,
-  discoveryFamily as ev,
-  fetchExtensionDiscoveryApi as ew,
-  discoveryMeasurementPath as ex,
-  featuredWindowLabel as ey,
-  sponsoredCardLabel as ez,
+  inFeedSlotIndexes as e$,
+  customExtensionDisplayName as e0,
+  previewLocalCliMutation as e1,
+  applyLocalCliMutation as e2,
+  LOCAL_CLI_CAPABILITIES as e3,
+  loadLocalCliCommands as e4,
+  DiscoveryFailure as e5,
+  readJson as e6,
+  enrollablePackageScriptCommands as e7,
+  seenSuggestionMeta as e8,
+  looksLikeProjectRelocatePaste as e9,
+  refreshEffectiveExtensionControls as eA,
+  useAutomaticRetry as eB,
+  discoveryFamily as eC,
+  fetchExtensionDiscoveryApi as eD,
+  discoveryMeasurementPath as eE,
+  featuredWindowLabel as eF,
+  sponsoredCardLabel as eG,
+  useProviderPlacements as eH,
+  shelfCells as eI,
+  advertiseUrl as eJ,
+  startCancelableDiscoveryJob as eK,
+  waitForMcpDiscoveryJob as eL,
+  isLocalCliId as eM,
+  localCliHref as eN,
+  fetchPluginUpdatesApi as eO,
+  filterCodexHostApps as eP,
+  connectorWorkspaceItems as eQ,
+  customExtensionNeedsReview as eR,
+  profileSetupCommand as eS,
+  customExtensionBadge as eT,
+  extensionDisplayName as eU,
+  catalogRowSecondLine as eV,
+  extensionStateLabel as eW,
+  HiMiniFunnel as eX,
+  discoveryFailureMessage as eY,
+  orderCatalogRows as eZ,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as e_,
+  packageScriptFilterNeedle as ea,
+  initialAddCommand as eb,
+  suggestedPackageScriptExtensions as ec,
+  filterExtensionSuggestions as ed,
+  suggestedHarnessExtensions as ee,
+  suggestedSeenExtensions as ef,
+  keepsPackageScriptCatalog as eg,
+  prefillSuggestedStates as eh,
+  recognizeLocalCli as ei,
+  preferredPackageScriptExtension as ej,
+  looksLikePackageScriptPaste as ek,
+  enrollmentCommandStates as el,
+  isBulkApproveGateReady as em,
+  fetchLocalCliList as en,
+  normalizeLocalCliList as eo,
+  unreviewedToolChangeCount as ep,
+  connectorSetupMatch as eq,
+  refreshMcpInventory as er,
+  guidanceForButton as es,
+  connectorGroupOutcome as et,
+  allowedEarlierVersion as eu,
+  startGuardCloudConnect as ev,
+  extensionEffectiveState as ew,
+  permissionEffectiveState as ex,
+  fetchExtensionControlApi as ey,
+  permissionForRule as ez,
   fetchContextAssistance as f,
-  clearLabelForScope as f$,
-  extensionDetailHref as f0,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as f1,
-  addCustomExtensionPrefillHref as f2,
-  guardIsUnreachable as f3,
-  acknowledgeDegradedExtensionControlAuthority as f4,
-  recoverExtensionControlAuthority as f5,
-  connectorSetupLinkFromSearch as f6,
-  addCustomExtensionHref as f7,
-  HiMiniCog6Tooth as f8,
-  fetchBrowserProtectionApi as f9,
-  connectProvider as fA,
-  undoProviderQuiet as fB,
-  sponsoredProviderIds as fC,
-  joinProviderPlacements as fD,
-  fetchProviderDetail as fE,
-  fetchProviderList as fF,
-  HiMiniCheckBadge as fG,
-  runHarnessAction as fH,
-  GuardHarnessActionError as fI,
-  HiMiniRocketLaunch as fJ,
-  fetchGuardApi as fK,
-  formatHarnessCommand as fL,
-  appModes as fM,
-  fetchApprovalPage as fN,
-  fetchPolicy as fO,
-  appSetupTarget as fP,
-  guardActionPresentation as fQ,
-  DEFAULT_FILTER_STATE as fR,
-  filterEvidence as fS,
-  sortEvidence as fT,
-  computeMetrics as fU,
-  CommandActivityWorkspace as fV,
-  EvidenceFilterBar as fW,
-  EvidenceInsightStrip as fX,
-  EvidenceActionList as fY,
-  EvidenceActionDetail as fZ,
-  policyIdentityKey as f_,
-  HiMiniUserCircle as fa,
-  HiMiniCalendarDays as fb,
-  HiMiniShieldExclamation as fc,
-  useCopyFeedbackTimeout as fd,
-  HiMiniLink as fe,
-  HiMiniSignal as ff,
-  HiMiniStop as fg,
-  runsAtText as fh,
-  HiMiniPause as fi,
-  HiMiniPlay as fj,
-  LoggedActionPanel as fk,
-  fetchBrowserDriverFloats as fl,
-  fetchBrowserDriverRestarts as fm,
-  fetchBrowserDriverUpdates as fn,
-  HiMiniArrowUpCircle as fo,
-  browserConnectPath as fp,
-  CONNECT_HARNESSES as fq,
-  HiMiniWindow as fr,
-  loadCurrentDashboardBuild as fs,
-  isProviderId as ft,
-  DASHBOARD_LOCATION_EVENT as fu,
-  parseDiscoveryProjection as fv,
-  joinDiscoveryPlacements as fw,
-  ProviderIntegrationApiError as fx,
-  safeHttpsUrl as fy,
-  previewProviderConnect as fz,
+  computeMetrics as f$,
+  fetchDiscoveryPlacements as f0,
+  refreshCodexHostInventory as f1,
+  CODEX_HOST_FALLBACK as f2,
+  CONFIGURED_CONNECTIONS_FALLBACK as f3,
+  readExtensionDetailUrlState as f4,
+  parseProtectionRoute as f5,
+  canonicalExtensionId as f6,
+  extensionDetailHref as f7,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as f8,
+  addCustomExtensionPrefillHref as f9,
+  isProviderId as fA,
+  DASHBOARD_LOCATION_EVENT as fB,
+  parseDiscoveryProjection as fC,
+  joinDiscoveryPlacements as fD,
+  ProviderIntegrationApiError as fE,
+  safeHttpsUrl as fF,
+  previewProviderConnect as fG,
+  connectProvider as fH,
+  undoProviderQuiet as fI,
+  sponsoredProviderIds as fJ,
+  joinProviderPlacements as fK,
+  fetchProviderDetail as fL,
+  fetchProviderList as fM,
+  HiMiniCheckBadge as fN,
+  runHarnessAction as fO,
+  GuardHarnessActionError as fP,
+  HiMiniRocketLaunch as fQ,
+  fetchGuardApi as fR,
+  formatHarnessCommand as fS,
+  appModes as fT,
+  fetchApprovalPage as fU,
+  fetchPolicy as fV,
+  appSetupTarget as fW,
+  guardActionPresentation as fX,
+  DEFAULT_FILTER_STATE as fY,
+  filterEvidence as fZ,
+  sortEvidence as f_,
+  guardIsUnreachable as fa,
+  acknowledgeDegradedExtensionControlAuthority as fb,
+  recoverExtensionControlAuthority as fc,
+  connectorSetupLinkFromSearch as fd,
+  addCustomExtensionHref as fe,
+  HiMiniCog6Tooth as ff,
+  fetchBrowserProtectionApi as fg,
+  HiMiniUserCircle as fh,
+  HiMiniCalendarDays as fi,
+  HiMiniShieldExclamation as fj,
+  useCopyFeedbackTimeout as fk,
+  HiMiniLink as fl,
+  HiMiniSignal as fm,
+  HiMiniStop as fn,
+  runsAtText as fo,
+  HiMiniPause as fp,
+  HiMiniPlay as fq,
+  LoggedActionPanel as fr,
+  fetchBrowserDriverFloats as fs,
+  fetchBrowserDriverRestarts as ft,
+  fetchBrowserDriverUpdates as fu,
+  HiMiniArrowUpCircle as fv,
+  browserConnectPath as fw,
+  CONNECT_HARNESSES as fx,
+  HiMiniWindow as fy,
+  loadCurrentDashboardBuild as fz,
   loadWorkspaceModule as g,
-  authorizeContextAgentSession as g$,
-  HiMiniChartBar as g0,
-  isSupplyChainAuditIncomplete as g1,
-  isSupplyChainAuditEvidence as g2,
-  readString$1 as g3,
-  IconActionButton as g4,
-  HiMiniBugAnt as g5,
-  ActivationSummary as g6,
-  ActionResultPanel as g7,
-  fetchSupplyChainBundle as g8,
-  closeOnEscape as g9,
-  fetchCloudExceptions as gA,
-  fetchCloudExceptionRequests as gB,
-  PaginationControls as gC,
-  PolicyStatField as gD,
-  HiMiniInbox as gE,
-  HiMiniQueueList as gF,
-  startNetworkConsent as gG,
-  Surface as gH,
-  HiMiniEllipsisHorizontal as gI,
-  HiMiniMinus as gJ,
-  HiMiniWrench as gK,
-  HiMiniArrowLongRight as gL,
-  fetchReleaseFeedApi as gM,
-  previewBrowserConnect as gN,
-  confirmBrowserConnect as gO,
-  BrowserConnectError as gP,
-  dashboardSessionScope as gQ,
-  readGuardToken as gR,
-  withDeadline as gS,
-  retryDelaySeconds as gT,
-  retryStatus as gU,
-  fetchMcpPolicyRequest as gV,
-  resolveMcpPolicyRequest as gW,
-  HiMiniDocumentPlus as gX,
-  ensureGuardOverlayRoot as gY,
-  contextAgentAvailability as gZ,
-  revokeContextAgentSession as g_,
-  ConnectFlowCard as ga,
-  ApprovalProofInline as gb,
-  HiMiniCloudArrowDown as gc,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as gd,
-  fetchPackageFirewallStatus as ge,
-  runPackageAudit as gf,
-  resolveSupplyChainAuditFailure as gg,
-  runPackageSync as gh,
-  GuardOperationTimeoutError as gi,
-  startPackageFirewallConnect as gj,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gk,
-  repairSupplyChainProtection as gl,
-  runPackageFirewallAction as gm,
-  parseInterceptProofSnapshot as gn,
-  activatePackageFirewallRuntime as go,
-  EntitlementNotice as gp,
-  chooseSupplyChainAuditFolder as gq,
-  fetchReceipts as gr,
-  scopeLabel as gs,
-  HiMiniCloudArrowUp as gt,
-  HiMiniCodeBracket as gu,
-  HiMiniUsers as gv,
-  HiMiniIdentification as gw,
-  policyActionLabel as gx,
-  createCloudExceptionRequest as gy,
-  HiMiniPuzzlePiece as gz,
+  retryDelaySeconds as g$,
+  CommandActivityWorkspace as g0,
+  EvidenceFilterBar as g1,
+  EvidenceInsightStrip as g2,
+  EvidenceActionList as g3,
+  EvidenceActionDetail as g4,
+  policyIdentityKey as g5,
+  clearLabelForScope as g6,
+  HiMiniChartBar as g7,
+  isSupplyChainAuditIncomplete as g8,
+  isSupplyChainAuditEvidence as g9,
+  HiMiniCloudArrowUp as gA,
+  HiMiniCodeBracket as gB,
+  HiMiniUsers as gC,
+  HiMiniIdentification as gD,
+  policyActionLabel as gE,
+  createCloudExceptionRequest as gF,
+  HiMiniPuzzlePiece as gG,
+  fetchCloudExceptions as gH,
+  fetchCloudExceptionRequests as gI,
+  PaginationControls as gJ,
+  PolicyStatField as gK,
+  HiMiniInbox as gL,
+  HiMiniQueueList as gM,
+  startNetworkConsent as gN,
+  Surface as gO,
+  BrandMark as gP,
+  HiMiniEllipsisHorizontal as gQ,
+  HiMiniMinus as gR,
+  HiMiniWrench as gS,
+  HiMiniArrowLongRight as gT,
+  fetchReleaseFeedApi as gU,
+  previewBrowserConnect as gV,
+  confirmBrowserConnect as gW,
+  BrowserConnectError as gX,
+  dashboardSessionScope as gY,
+  readGuardToken as gZ,
+  withDeadline as g_,
+  readString$1 as ga,
+  IconActionButton as gb,
+  HiMiniBugAnt as gc,
+  ActivationSummary as gd,
+  ActionResultPanel as ge,
+  fetchSupplyChainBundle as gf,
+  closeOnEscape as gg,
+  ConnectFlowCard as gh,
+  ApprovalProofInline as gi,
+  HiMiniCloudArrowDown as gj,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as gk,
+  fetchPackageFirewallStatus as gl,
+  runPackageAudit as gm,
+  resolveSupplyChainAuditFailure as gn,
+  runPackageSync as go,
+  GuardOperationTimeoutError as gp,
+  startPackageFirewallConnect as gq,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gr,
+  repairSupplyChainProtection as gs,
+  runPackageFirewallAction as gt,
+  parseInterceptProofSnapshot as gu,
+  activatePackageFirewallRuntime as gv,
+  EntitlementNotice as gw,
+  chooseSupplyChainAuditFolder as gx,
+  fetchReceipts as gy,
+  scopeLabel as gz,
   browserSessionStorage as h,
-  HiMiniArrowUturnLeft as h0,
-  parseContextAssistanceStatus as h1,
-  withLocalProtectionDeadline as h2,
-  HiMiniChevronLeft as h3,
-  HiMiniArrowDown as h4,
-  runAuditRemediation as h5,
-  isBlockedGuardAction as h6,
-  isSupplyChainScannerEvidence as h7,
-  harnessDisplayName as i,
+  retryStatus as h0,
+  fetchMcpPolicyRequest as h1,
+  resolveMcpPolicyRequest as h2,
+  HiMiniDocumentPlus as h3,
+  ensureGuardOverlayRoot as h4,
+  contextAgentAvailability as h5,
+  revokeContextAgentSession as h6,
+  authorizeContextAgentSession as h7,
+  HiMiniArrowUturnLeft as h8,
+  HiMiniChevronLeft as h9,
+  HiMiniArrowDown as ha,
+  runAuditRemediation as hb,
+  isBlockedGuardAction as hc,
+  isSupplyChainScannerEvidence as hd,
+  BrandHeroFacts as i,
   jsxRuntimeExports as j,
-  fetchAgentNetworkWork as k,
+  Badge as k,
   listContextWorkspaces as l,
-  updateAgentNetworkWork as m,
-  fetchWithGuardAuth as n,
-  ask as o,
+  harnessDisplayName as m,
+  ask as n,
+  fetchContextData as o,
   parseContextScope as p,
-  fetchContextData as q,
+  createAgentNetwork as q,
   reactExports as r,
-  normalizeHarnessSlug as s,
-  isConnectableAppHarness as t,
+  registerAgentNetworkAgent as s,
+  fetchAgentNetworkAgents as t,
   useGuardAwayNoticeShown as u,
-  listContextAgentSessions as v,
+  fetchSettings as v,
   waitForStatusRetry as w,
-  registerAgentNetworkAgent as x,
-  lazyWorkspace as y,
-  AgentNetworkContextApprovalStaleError as z
+  fetchAgentNetworkStatus as x,
+  controlContextAssistance as y,
+  HiMiniCheck as z
 };

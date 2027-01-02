@@ -67,7 +67,9 @@ def _prepare(plan, identity, workspace):
         },
         deadline,
     )
-    files = tuple(transition_file(item) for item in answer["payload"]["files"])
+    payload = answer["payload"]
+    assert isinstance(payload, dict)
+    files = tuple(transition_file(item) for item in payload["files"])
     return replace(plan, files=files, native_runtime=identity, verification_workspace=workspace)
 
 
@@ -283,10 +285,12 @@ def test_real_configured_hook_native_protection_commits_repair(
                 )
                 pending = repair.publish_codex_hook_repair(fresh_authorization)
                 with pytest.raises(CodexHookIntegrityError) as stale:
-                    recovery._commit_verified_hook_repair_publication(
+                    repair._session(
+                        pending.authorization,
+                        "commit",
                         pending,
                         proof=old_proof,
-                        started_monotonic=old_proof.observed_monotonic - 1,
+                        started=old_proof.observed_monotonic - 1,
                     )
                 assert stale.value.reason == "codex_hook_recovery_repair_native_verification_invalid"
                 assert recovery.hook_publication_pending(context.guard_home)
@@ -385,9 +389,13 @@ def test_real_configured_hook_native_protection_commits_repair(
             else:
                 proof = repair.verify_and_commit_codex_hook_repair(pending, receipt_store=store)
                 observation = verified_admission_payload(proof)
+                assert isinstance(observation["allow_receipt"], dict)
                 assert observation["allow_receipt"]["decision"] == "allow"
+                assert isinstance(observation["deny_receipt"], dict)
                 assert observation["deny_receipt"]["decision"] == "deny"
+                assert isinstance(observation["runtime_identity"], dict)
                 assert observation["runtime_identity"]["sha256"] == identity.sha256
+                assert isinstance(observation["installed_hook_evidence"], dict)
                 assert observation["installed_hook_evidence"]["harness"] == "codex"
         if boundary == "legacy-commit-cleanup-crash":
             with codex_install_transaction(context.guard_home, config, actor="isolated-commit-recovery"):
@@ -417,7 +425,7 @@ def test_unsealed_completion_input_cannot_commit(native_binding, proof):
         )
         pending = repair.publish_codex_hook_repair(authorization)
         with pytest.raises(TransitionError, match="functional_proof_missing"):
-            recovery._commit_verified_hook_repair_publication(pending, proof=proof, started_monotonic=time.monotonic())
+            repair._session(pending.authorization, "commit", pending, proof=proof, started=time.monotonic())
         assert recovery.hook_publication_pending(context.guard_home)
         assert recovery.recover_hook_publication(context.guard_home)
     assert not manifest.exists()

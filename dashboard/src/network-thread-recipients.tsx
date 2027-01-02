@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { name } from "./network-thread-transcript";
+import { destination, name } from "./network-thread-transcript";
 
 export type Recipient = Pick<ContextWorkspaceScope, "app" | "scope_id">;
 
@@ -62,7 +62,7 @@ export function ThreadRecipients({ projects, sessions, recipients, change, conne
           const index = position(app);
           const chosen = options.find((p) => p.scope_id === recipients[index]?.scope_id);
           const project = chosen ?? (options.length === 1 ? options[0] : undefined);
-          const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : name(app);
+          const label = project && sessions.get(project.scope_id) === `start:${app}` ? `Start ${name(app)}` : destination(app);
           return (
             <div key={app} className={`flex min-w-0 max-w-full flex-wrap items-center rounded-xl border text-sm focus-within:ring-2 focus-within:ring-blue-700 ${
               chosen ? "border-blue-400 bg-blue-50 text-blue-900" : "border-slate-200"

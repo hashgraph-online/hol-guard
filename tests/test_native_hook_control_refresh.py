@@ -10,7 +10,6 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard.hook_review import hook_worker_native as native_module
-from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 from codex_plugin_scanner.guard.hook_review import hook_worker_native_review as review
 from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as outage_transport
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
@@ -108,8 +107,8 @@ def test_refresh_decision_uses_snapshot_loaded_by_attempt(
         ]
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    decisions = Mock(return_value={"decision": "refresh", "generation": 2, "replacement_mode": "enforce"})
-    monkeypatch.setattr(review, "native_review_retry_decision", decisions)
+    decisions = Mock(return_value={"decision": {"decision": "refresh", "generation": 2, "replacement_mode": "enforce"}})
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", decisions)
     deadline = time.monotonic() + 2
     response = worker._review_native_edge(
         payload={"hook_event_name": "UserPromptSubmit", "prompt": "What is 2 plus 2?"},
@@ -133,7 +132,7 @@ def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Clock:
-        now = 10.0
+        now = time.monotonic()
 
         def monotonic(self) -> float:
             return self.now
@@ -148,12 +147,12 @@ def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
     native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_policy_snapshot_not_current"))
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
 
-    def late_decision(**_kwargs: object) -> dict[str, object]:
-        clock.now = 11.0
-        return {"decision": "refresh", "generation": 2, "replacement_mode": "enforce"}
+    def late_decision(*_args: object, **_kwargs: object) -> dict[str, object]:
+        clock.now += 3
+        return {"decision": {"decision": "refresh", "generation": 2, "replacement_mode": "any_acknowledged"}}
 
-    monkeypatch.setattr(review, "native_review_retry_decision", late_decision)
-    monkeypatch.setattr(review.time, "monotonic", clock.monotonic)
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", late_decision)
+    monkeypatch.setattr(review, "time", clock)
     unavailable = Mock(return_value={"policy_action": "block"})
     monkeypatch.setattr(native_module, "_record_unavailable_native", unavailable)
     publisher = _refresh_mock(worker)
@@ -165,7 +164,7 @@ def test_expired_refresh_decision_does_not_withdraw_acknowledged_snapshot(
         home_dir=tmp_path,
         guard_home=tmp_path / "guard",
         workspace=tmp_path,
-        deadline=10.5,
+        deadline=clock.now + 2,
     )
     assert response["policy_action"] == "block"
     unavailable.assert_called_once()
@@ -226,9 +225,9 @@ def test_inconsistent_refresh_mode_cannot_relax_a_control_rejection(
     native = Mock(side_effect=review.NativePolicyBindingRefreshError("native_command_control_mutation_in_progress"))
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
     monkeypatch.setattr(
-        review,
-        "native_review_retry_decision",
-        Mock(return_value={"decision": "refresh", "replacement_mode": "any_acknowledged"}),
+        review.PolicySourceFenceWait,
+        "plan",
+        Mock(return_value={"decision": {"decision": "refresh", "replacement_mode": "any_acknowledged"}}),
     )
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value={"generation": 2, "mode": "observe"}))
     assert _call(worker, tmp_path, time.monotonic() + 2)["decision"] == "block"
@@ -464,10 +463,6 @@ def test_superseded_watch_snapshot_without_fresh_ack_keeps_recording(
         side_effect=review.NativePolicyBindingRefreshError(review.SNAPSHOT_NOT_CURRENT_ERROR, 3, recording_only=True)
     )
     monkeypatch.setattr(worker, "_review_native_edge_with_snapshot", native)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence.native_render_recording_only_pre_tool",
-        lambda *_args, **_kwargs: {"policy_action": "allow"},
-    )
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
     assert response["policy_action"] != "block"
     assert response["native_failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
@@ -479,7 +474,7 @@ def test_legacy_watch_continuation_requires_matching_event(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str
 ) -> None:
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value=None))
-    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value=None))
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", Mock(return_value=None))
     monkeypatch.setattr(
         worker,
         "_review_native_edge_with_snapshot",
@@ -492,20 +487,19 @@ def test_legacy_watch_continuation_requires_matching_event(
     # A reply for a different event must never supply the pre-tool verdict.
     reply = {"event_name": event, "response": {"policy_action": "block" if event == "PreToolUse" else "allow"}}
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=reply))
-    recording_only = Mock(return_value={"policy_action": "warn"})
-    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
 
     assert response["policy_action"] == ("warn" if event == "PreToolUse" else "block")
-    assert recording_only.call_count == int(event == "PreToolUse")
+    if event == "PreToolUse":
+        assert response["decision"] == "allow"
 
 
 def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
     worker: HookWorker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(worker, "_native_policy_snapshot", Mock(return_value=None))
-    monkeypatch.setattr(review, "native_review_retry_decision", Mock(return_value=None))
+    monkeypatch.setattr(review.PolicySourceFenceWait, "plan", Mock(return_value=None))
     monkeypatch.setattr(
         worker,
         "_review_native_edge_with_snapshot",
@@ -517,15 +511,12 @@ def test_superseded_watch_snapshot_blocks_if_both_renderers_miss(
     )
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", Mock(return_value=None))
     bind_standalone(monkeypatch, Mock(return_value=None))
-    recording_only = Mock()
-    monkeypatch.setattr(evidence, "native_render_recording_only_pre_tool", recording_only)
 
     response = _pre_tool_call(worker, tmp_path, {"generation": 3, "mode": "observe"})
 
     assert response["decision"] == "deny"
     assert response["policy_action"] == "block"
     assert response["native_failure_code"] == review.SNAPSHOT_NOT_CURRENT_ERROR
-    recording_only.assert_not_called()
 
 
 @pytest.mark.parametrize("code", sorted(review.CONTROL_BINDING_REFRESH_ERRORS))

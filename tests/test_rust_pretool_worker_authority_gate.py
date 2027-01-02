@@ -51,6 +51,12 @@ def test_current_worker_reaches_native_authority_through_review_helper() -> None
         ),
         (
             "hook_worker_native.py",
+            "exchange(path, limit, _DRIVER, facts, respond,",
+            "missing(path, limit, _DRIVER, facts, respond,",
+            "HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke exchange",
+        ),
+        (
+            "hook_worker_native.py",
             "edge, direct_answer = dispatch_native_review(",
             "edge = self.unavailable_review(",
             "HookWorkerNativeMixin._review_native_edge_with_snapshot does not invoke the native hook edge",
@@ -77,7 +83,7 @@ def test_missing_native_authority_link_fails_closed(
     assert expected in GATE["_worker_failures"](worker_checkout)
 
 
-@pytest.mark.parametrize("callee", ["exchange", "native_hook_direct", "_review_raw_hook_native"])
+@pytest.mark.parametrize("callee", ["native_hook_direct", "_review_raw_hook_native"])
 def test_worker_transport_requires_both_native_paths(worker_checkout: Path, callee: str) -> None:
     path = worker_checkout / WORKER_DIR.parent / "native_hook_direct.py"
     source = path.read_text(encoding="utf-8")

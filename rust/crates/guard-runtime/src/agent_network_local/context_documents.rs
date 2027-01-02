@@ -36,7 +36,66 @@ impl Drop for ContextDocumentDraft {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Introduction {
+    #[serde(default)]
+    pub(super) task_coordination: bool,
+    pub(super) link: String,
+    pub(super) can_ask: bool,
+    pub(super) can_receive: bool,
+    pub(super) name: String,
+    pub(super) project: String,
+    pub(super) key_id: String,
+    pub(super) address: String,
+}
+
 impl ContextDocumentDraft {
+    pub(super) fn authorized_introduction(
+        &self,
+        state: &State,
+        network_id: &str,
+        group: &LocalMlsGroup,
+    ) -> bool {
+        if self.disclosure_class != "cluster-peer-v1" {
+            return true;
+        }
+        let [doc] = self.documents.as_slice() else {
+            return false;
+        };
+        let Ok(peer) = serde_json::from_str::<Introduction>(&doc.text) else {
+            return false;
+        };
+        let Some(network) = state.networks.iter().find(|n| n.network_id == network_id) else {
+            return false;
+        };
+        let Some(routes) = &network.membership_routing else {
+            return false;
+        };
+        let recipients = routes.context_recipients(true);
+        let eligible = |id: &str| {
+            recipients.iter().find(|r| {
+                r["key_id"] == id
+                    && r["owner_questions"] == true
+                    && r["local_label"].as_str().is_some_and(|s| !s.is_empty())
+            })
+        };
+        let (Some(target), Some(other)) =
+            (eligible(&self.recipient_key_id), eligible(&peer.key_id))
+        else {
+            return false;
+        };
+        super::mls_lifecycle::owner_signer(state, network).is_ok()
+            && group.contains_peer(peer.key_id.as_bytes())
+            && self.recipient_key_id != peer.key_id
+            && target["uaid"] != other["uaid"]
+            && other["uaid"] == peer.address
+            && other["local_label"] == peer.name
+            && (peer.can_ask || peer.can_receive)
+            && guard_command::agent_network_transport::is_uuid(&peer.link)
+            && guard_command::agent_network_transport::is_uuid(&self.package_id)
+    }
+
     pub(super) fn relay_expiry(&self, epoch: u64) -> Option<&str> {
         if self.disclosure_class == "work-request-v1" {
             let deadline = super::work::offer_deadline(&self.documents, &self.package_id, epoch)?;
