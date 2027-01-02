@@ -713,6 +713,7 @@ mod grok_user_config_op;
 mod grok_user_config_tests;
 #[cfg(unix)]
 mod group_write_trust;
+mod guard_cli_grammar;
 mod guard_config_coerce;
 mod guard_config_harness;
 mod guard_config_iso;
