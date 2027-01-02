@@ -2,9 +2,78 @@
 //! only the brief approved locally for this invitation, epoch and task.
 use super::*;
 
-pub(super) const READY: &str = "writing-ready-v1";
+pub(super) const READY: &str = "writing-ready-v2";
 
-pub(super) fn valid_message(text: &str) -> bool {
+pub(super) fn bind_pair(
+    peer: &mut Introduction,
+    offered: bool,
+    extra: &[Value],
+    namespace: &str,
+    handle: &str,
+) -> bool {
+    match extra {
+        [other]
+            if offered
+                && other["id"] == context_documents::document_id(namespace, "reciprocal") =>
+        {
+            peer.reciprocal = other["text"]
+                .as_str()
+                .filter(|id| is_uuid(id) && *id != handle)
+                .map(str::to_owned);
+            peer.reciprocal.is_some()
+        }
+        [] => !offered,
+        _ => false,
+    }
+}
+
+// The inbox can answer a fact lookup without asking a tool-enabled agent
+// to interpret peer prose. Reconstruct each value on both sides.
+pub(super) fn fact_value(text: &str) -> Option<String> {
+    let (name, value) = text.split_once(':')?;
+    let canonical = match name {
+        "deadline" => chrono::DateTime::parse_from_rfc3339(value)
+            .ok()?
+            .to_utc()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        "count" => value.parse::<u32>().ok()?.to_string(),
+        "decision" if matches!(value, "ready" | "needs_changes" | "pending" | "declined") => {
+            value.to_owned()
+        }
+        _ => return None,
+    };
+    (canonical == value).then(|| format!("{name}:{canonical}"))
+}
+
+pub(super) fn answer(exchange: &Exchange, peer: &Introduction, kind: &str, text: &str) -> Reply {
+    if !peer.written_replies {
+        return Err(changed());
+    }
+    if kind == "task_fact" {
+        let value = fact_value(text).unwrap_or_else(|| "unknown".into());
+        return Ok(
+            json!({"state":"answered","request_id":exchange.request,"question":kind,"answer":value}),
+        );
+    }
+    if !valid_message(text) {
+        return Err(changed());
+    }
+    Ok(
+        json!({"state":"answered","request_id":exchange.request,"question":kind,"untrusted_message":text}),
+    )
+}
+
+pub(super) fn valid_question(kind: &str, tag: &str) -> bool {
+    match kind {
+        "task_fact" => project_brief::shared_reference(tag),
+        "collaborate" => tag.split_once(':').is_some_and(|(task, message)| {
+            project_brief::shared_reference(task) && valid_message(message)
+        }),
+        _ => false,
+    }
+}
+
+fn valid_message(text: &str) -> bool {
     !text.trim().is_empty()
         && text.len() <= 4096
         && !text
@@ -20,6 +89,28 @@ pub(super) fn check_outgoing(text: &str) -> Result<(), (u16, Value)> {
 }
 
 impl Dispatch<'_> {
+    pub(super) fn fact(&self, slot: &str, task: &str) -> String {
+        self.brief(slot, task)
+            .ok()
+            .flatten()
+            .as_deref()
+            .and_then(fact_value)
+            .unwrap_or_else(|| "unknown".into())
+    }
+    // The shared link binds ordinary questions. Acceptance additionally
+    // names both owner-issued invitation IDs in sender-to-receiver order.
+    pub(super) fn document(&self, text: &str, outbound: bool) -> Option<String> {
+        if text != READY {
+            return Some(self.peer.link.clone());
+        }
+        let other = self.peer.reciprocal.as_deref()?;
+        let (from, to) = if outbound {
+            (self.handle, other)
+        } else {
+            (other, self.handle)
+        };
+        Some(format!("{}:{from}:{to}", self.peer.link))
+    }
     pub(super) fn announced(&self) -> bool {
         self.endpoint.completed.iter().any(|e| {
             e.handle == self.handle

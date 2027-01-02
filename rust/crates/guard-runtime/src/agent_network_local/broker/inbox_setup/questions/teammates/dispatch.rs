@@ -1,6 +1,5 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::access::ordered;
-use super::writing::valid_message;
 use super::*;
 
 // Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
@@ -36,12 +35,8 @@ fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
         return Some("status");
     }
     let (kind, tag) = text.split_once(':')?;
-    if kind == "collaborate" {
-        let (task, message) = tag.split_once(':')?;
-        return (peer.written_replies
-            && project_brief::shared_reference(task)
-            && valid_message(message))
-        .then_some(kind);
+    if matches!(kind, "task_fact" | "collaborate") {
+        return (peer.written_replies && writing::valid_question(kind, tag)).then_some(kind);
     }
     // An introduction carries only an opaque task reference. A recipient
     // must never infer or disclose an existing note from this request.
@@ -126,9 +121,8 @@ pub(super) fn return_route(
 
 pub(super) fn answer(exchange: &Exchange, peer: &Introduction, text: &str) -> Reply {
     let kind = exchange.kind.as_deref().ok_or_else(changed)?;
-    if kind == "collaborate" && peer.written_replies && valid_message(text) {
-        return Ok(json!({"state":"answered", "request_id":exchange.request,
-            "question":kind, "untrusted_message":text}));
+    if matches!(kind, "task_fact" | "collaborate") {
+        return writing::answer(exchange, peer, kind, text);
     }
     let (answer, saved) = if kind == "status" {
         progress_reply(text).ok_or_else(changed)?
@@ -218,12 +212,12 @@ impl Dispatch<'_> {
         if message.is_some() {
             return Err(changed());
         }
-        if text == "invite_help" {
+        if matches!(text, "invite_help" | "task_fact") {
             let task = task.ok_or_else(changed)?;
             if task == request || task == self.handle || task == self.peer.link {
                 return Err(changed());
             }
-            let mut receipt = self.send(request, &format!("invite_help:{task}"), expiry, origin)?;
+            let mut receipt = self.send(request, &format!("{text}:{task}"), expiry, origin)?;
             receipt["task"] = json!(task);
             return Ok(receipt);
         }
@@ -269,14 +263,15 @@ impl Dispatch<'_> {
             return None;
         };
         let source = context_documents::workspace_source(&self.endpoint.network, &q.package_id);
-        if doc["id"] != context_documents::document_id(&source, &self.peer.link)
+        let text = doc["text"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
+        let name = self.document(text, false)?;
+        if doc["id"] != context_documents::document_id(&source, &name)
             || view["ciphertext_digest"] != sender.ciphertext_digest
         {
             return None;
         }
-        let text = doc["text"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
         question_kind(text, self.peer)?;
         Some((id, text.to_owned()))
     }
@@ -333,12 +328,16 @@ impl Dispatch<'_> {
             e.packet.clone()
         } else {
             let (class, package, doc) = if reply {
-                ("peer-answer-v1", format!("answer-{request}"), "answer")
+                (
+                    "peer-answer-v1",
+                    format!("answer-{request}"),
+                    String::from("answer"),
+                )
             } else {
                 (
                     "peer-question-v1",
                     delivery::message_uuid(&mut crate::encrypted_secret_store::random_bytes(16)),
-                    peer.link.as_str(),
+                    self.document(text, true).ok_or_else(changed)?,
                 )
             };
             let (200, mut out) = mls_lifecycle::encrypt_peer(

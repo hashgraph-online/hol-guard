@@ -45,6 +45,8 @@ pub(super) struct Introduction {
     pub(super) task_introductions: bool,
     #[serde(skip)]
     pub(super) written_replies: bool,
+    #[serde(skip)]
+    pub(super) reciprocal: Option<String>,
     pub(super) link: String,
     pub(super) can_ask: bool,
     pub(super) can_receive: bool,
@@ -64,8 +66,17 @@ impl ContextDocumentDraft {
         if self.disclosure_class != "cluster-peer-v1" {
             return true;
         }
-        let [doc] = self.documents.as_slice() else {
-            return false;
+        let doc = match self.documents.as_slice() {
+            [doc] if doc.id != "permission-with-writing" => doc,
+            [doc, other]
+                if doc.id == "permission-with-writing"
+                    && other.id == "reciprocal"
+                    && other.text != self.package_id
+                    && guard_command::agent_network_transport::is_uuid(&other.text) =>
+            {
+                doc
+            }
+            _ => return false,
         };
         let Ok(peer) = serde_json::from_str::<Introduction>(&doc.text) else {
             return false;

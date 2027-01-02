@@ -87,7 +87,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         else {
             continue;
         };
-        let Some([doc]) = preview["documents"].as_array().map(Vec::as_slice) else {
+        let Some([doc, extra @ ..]) = preview["documents"].as_array().map(Vec::as_slice) else {
             continue;
         };
         if preview["ciphertext_digest"] != source.ciphertext_digest {
@@ -99,6 +99,15 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         let namespace = context_documents::workspace_source(&endpoint.network, &package.package_id);
         let writing_offered = peer.task_coordination
             && doc["id"] == context_documents::document_id(&namespace, "permission-with-writing");
+        if !writing::bind_pair(
+            &mut peer,
+            writing_offered,
+            extra,
+            &namespace,
+            &package.package_id,
+        ) {
+            continue;
+        }
         peer.task_introductions = writing_offered
             || doc["id"]
                 == context_documents::document_id(&namespace, "permission-with-introductions");
@@ -397,6 +406,14 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         let (kind, task) = question
                             .split_once(':')
                             .map_or(("status", None), |(k, t)| (k, Some(t)));
+                        if kind == "task_fact" {
+                            if !matches!(action, Step::ReceiveTeammate { .. }) {
+                                return Err(changed());
+                            }
+                            let fact = route.fact(&slot, task.ok_or_else(changed)?);
+                            drop(lock);
+                            return route.send(id, &fact, expiry, None);
+                        }
                         if kind == "collaborate" {
                             let (task, message) =
                                 task.and_then(|s| s.split_once(':')).ok_or_else(changed)?;
