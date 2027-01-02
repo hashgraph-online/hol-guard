@@ -504,11 +504,13 @@ impl CompiledNativeCommandControls {
     /// every segment of `command`. A Rust floor raised after the controls run
     /// consults this through [`Self::explicit_allow_covers_command`]; the
     /// controls themselves reach it through [`Self::explicit_allow`].
+    #[allow(clippy::too_many_arguments)]
     fn explicit_permissions_cover_command(
         &self,
         command: &CanonicalCommandV1,
         observations: &[NativeCommandObservationV1],
         permission_observations: &[NativeCommandPermissionObservationV1],
+        verified_unanswered_reads: &[usize],
         deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
@@ -568,6 +570,11 @@ impl CompiledNativeCommandControls {
             covered.extend(observation.effective_segment_indexes.iter().copied());
             permitted.extend(observation.effective_segment_indexes.iter().copied());
         }
+        // Only the Git floor supplies nonempty indexes: it has verified
+        // each unanswered read's own explicit permission. A permission-only
+        // plumbing producer can therefore count as covered without granting
+        // authority from its packaged default or an unrelated step.
+        covered.extend(verified_unanswered_reads.iter().copied());
         // GitHub permission-only owners run last so they never hide an
         // ungranted rule.
         let granted = self.github_granted_segments(&permission_observations);
@@ -676,11 +683,21 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        unanswered_reads: &[usize],
         deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     ) -> bool {
         observations.evaluation_error.is_none()
+            && (unanswered_reads.is_empty()
+                || self.user_permits_git_reads(
+                    command,
+                    unanswered_reads,
+                    observations,
+                    deadline,
+                    context,
+                    environment,
+                ))
             && !crate::pretool::fixed_command_floor(command)
             && !crate::pretool::names_guard_from_start(command, context)
             && !crate::pretool::protected_checkout_destination(command, context)
@@ -692,6 +709,7 @@ impl CompiledNativeCommandControls {
                 command,
                 &observations.observations,
                 &observations.permission_observations,
+                unanswered_reads,
                 deadline,
                 context,
                 environment,
@@ -713,6 +731,7 @@ impl CompiledNativeCommandControls {
         &self,
         command: &CanonicalCommandV1,
         observations: &NativeCommandObservationsV1,
+        unanswered_reads: &[usize],
         deadline: Option<Instant>,
         context: crate::pretool::PathContext<'_>,
         environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
@@ -728,6 +747,7 @@ impl CompiledNativeCommandControls {
             && self.explicit_allow_covers_command(
                 command,
                 observations,
+                unanswered_reads,
                 deadline,
                 context,
                 environment,

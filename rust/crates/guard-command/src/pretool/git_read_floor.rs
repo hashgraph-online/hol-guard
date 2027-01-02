@@ -42,7 +42,7 @@ pub(super) fn unsettled_steps_before_reads(
 ) -> Option<Vec<usize>> {
     match verdict(model, context, deadline, execution_environment) {
         Verdict::Unsettled(steps) => Some(steps),
-        Verdict::Clear | Verdict::Review(_) | Verdict::UnansweredProbe(_) => None,
+        Verdict::Clear | Verdict::Review(_) | Verdict::UnansweredProbe(..) => None,
     }
 }
 
@@ -59,8 +59,9 @@ pub(super) enum AllowableReview {
     /// A Git read was left unproven by a probe that could not answer. The
     /// allow says to run the read as this checkout configures it, so long as
     /// these earlier steps, by index into the model, leave the configuration
-    /// the read is allowed to run under alone.
-    UnansweredProbe(Vec<usize>),
+    /// the read is allowed to run under alone. The second list identifies
+    /// the unanswered reads themselves.
+    UnansweredProbe(Vec<usize>, Vec<usize>),
 }
 
 /// The part of this floor's verdict an explicit user allow may settle.
@@ -72,11 +73,8 @@ pub(super) fn allowable_review(
 ) -> AllowableReview {
     match verdict(model, context, deadline, execution_environment) {
         Verdict::Unsettled(steps) => AllowableReview::EarlierSteps(steps),
-        Verdict::UnansweredProbe(steps) => AllowableReview::UnansweredProbe(steps),
-        Verdict::Review(ReviewCause::UnansweredProbe) => {
-            AllowableReview::UnansweredProbe(Vec::new())
-        }
-        Verdict::Clear | Verdict::Review(ReviewCause::Other) => AllowableReview::None,
+        Verdict::UnansweredProbe(steps, reads) => AllowableReview::UnansweredProbe(steps, reads),
+        Verdict::Clear | Verdict::Review(_) => AllowableReview::None,
     }
 }
 
@@ -103,7 +101,7 @@ enum Verdict {
     /// earlier steps, by index into the model, were not proven to leave the
     /// configuration that read runs under alone. An allow for the read
     /// answers the probe, but only where it also settles those steps.
-    UnansweredProbe(Vec<usize>),
+    UnansweredProbe(Vec<usize>, Vec<usize>),
 }
 
 /// Why a Git read needs review.
@@ -131,8 +129,10 @@ impl Verdict {
             Self::Clear => None,
             Self::Review(cause) => Some(cause),
             Self::Unsettled(_) => Some(ReviewCause::Other),
-            Self::UnansweredProbe(steps) if steps.is_empty() => Some(ReviewCause::UnansweredProbe),
-            Self::UnansweredProbe(_) => Some(ReviewCause::Other),
+            Self::UnansweredProbe(steps, _) if steps.is_empty() => {
+                Some(ReviewCause::UnansweredProbe)
+            }
+            Self::UnansweredProbe(..) => Some(ReviewCause::Other),
         }
     }
 

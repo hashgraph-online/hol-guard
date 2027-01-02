@@ -625,6 +625,14 @@ pub(crate) fn compatibility_observations_in(
                 let routes = entered.routes(index, context);
                 git::observe_routed(cli_segment, index, &mut result, &routes, proof_context)
             }
+            "xargs" => {
+                if let Some(child) =
+                    crate::pretool::git_xargs_compatibility_child(command, index, proof_context)
+                {
+                    let routes = entered.routes(index, context);
+                    git::observe_routed(&child, index, &mut result, &routes, proof_context);
+                }
+            }
             "gh" => {
                 let probe = (proof_context, deadline, environment);
                 github::observe(cli_segment, index, &mut result, probe)

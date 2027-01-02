@@ -202,6 +202,7 @@ mod entered_scratch;
 mod environment_names;
 mod fanout_metadata;
 mod fanout_reads;
+pub(crate) use fanout_reads::git_xargs_compatibility_child;
 mod filter_pattern_text;
 mod find_reads;
 mod for_loop_find_words;

@@ -6,8 +6,9 @@ use super::{
     CanonicalCommandV1, Instant,
 };
 
-/// Whether an explicit user allow answers every question this floor leaves
-/// open for the command.
+/// The allow that answers every question this floor leaves open for the
+/// command, or `None` when no allow does. The returned indexes are the
+/// reads requiring their own permission; an empty list needs only command coverage.
 ///
 /// A command the floor judges in parts -- after a proven read prefix, or at a
 /// leading `cd` whose remainder runs in that directory, the original one or
@@ -22,29 +23,42 @@ pub(in crate::pretool) fn allow_answers(
     context: super::super::PathContext<'_>,
     deadline: Option<Instant>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
-) -> bool {
+) -> Option<Vec<usize>> {
     if let Some(split) = split(model, context, deadline, execution_environment) {
-        return split.parts.iter().all(|(part, cwd)| {
+        let mut unanswered = Vec::new();
+        for (part, cwd) in &split.parts {
             let part_context = super::super::PathContext {
                 cwd: cwd.as_deref().or(context.cwd),
                 ..context
             };
-            !requires_review(part, part_context, deadline, execution_environment)
-                || allow_answers(part, part_context, deadline, execution_environment)
-        });
-    }
-    match allowable_review(model, context, deadline, execution_environment) {
-        AllowableReview::None => false,
-        AllowableReview::EarlierSteps(steps) | AllowableReview::UnansweredProbe(steps) => {
-            super::super::git_read_after_allow::allow_settles_read_order(
-                model,
-                &steps,
-                context,
-                deadline,
-                execution_environment,
-            )
+            if requires_review(part, part_context, deadline, execution_environment) {
+                let needed = allow_answers(part, part_context, deadline, execution_environment)?;
+                for index in needed {
+                    unanswered.push(super::super::git_read_after_allow::original_step(
+                        model,
+                        part.segments.get(index)?,
+                    )?);
+                }
+            }
         }
+        unanswered.sort_unstable();
+        unanswered.dedup();
+        return Some(unanswered);
     }
+    let (steps, needed) = match allowable_review(model, context, deadline, execution_environment) {
+        AllowableReview::None => return None,
+        AllowableReview::EarlierSteps(steps) => (steps, Vec::new()),
+        AllowableReview::UnansweredProbe(steps, reads) if !reads.is_empty() => (steps, reads),
+        AllowableReview::UnansweredProbe(..) => return None,
+    };
+    super::super::git_read_after_allow::allow_settles_read_order(
+        model,
+        &steps,
+        context,
+        deadline,
+        execution_environment,
+    )
+    .then_some(needed)
 }
 
 /// The parts the floor judges a command in, each with the directory it runs

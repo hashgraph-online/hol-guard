@@ -310,6 +310,7 @@
       "src/native_command_controls_risk.rs",
       "src/native_command_contributed_allow_tests.rs",
       "src/native_command_delegated.rs",
+      "src/native_command_git_fanout_permission_tests.rs",
       "src/native_command_git_helper_allow_tests.rs",
       "src/native_command_link_makers.rs",
       "src/native_command_link_read_tests.rs",

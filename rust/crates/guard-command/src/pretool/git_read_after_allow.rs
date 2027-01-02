@@ -381,6 +381,20 @@ fn globals_only_route_or_print(arguments: &[String]) -> bool {
     true
 }
 
+/// Split proofs retain the original parsed segment and source span.
+pub(super) fn original_step(
+    model: &CanonicalCommandV1,
+    segment: &crate::CommandSegmentV1,
+) -> Option<usize> {
+    let mut matches = model
+        .segments
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| *candidate == segment);
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
+}
+
 pub(super) fn git_segment(segment: &crate::CommandSegmentV1) -> bool {
     segment
         .executable

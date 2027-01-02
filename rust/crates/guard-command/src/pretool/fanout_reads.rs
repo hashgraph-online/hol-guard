@@ -381,6 +381,30 @@ pub(super) fn git_xargs_child(
         .then(|| child_segment(segment, xargs.child, Some(fanout::OBJECT_NAME_PLACEHOLDER)))
 }
 
+/// Attribute only the typed, bounded object-name fanout that the native
+/// read proof admits, never an arbitrary xargs child.
+pub(crate) fn git_xargs_compatibility_child(
+    model: &CanonicalCommandV1,
+    index: usize,
+    context: PathContext<'_>,
+) -> Option<CommandSegmentV1> {
+    let segment = model.segments.get(index)?;
+    let producer = model.segments.get(index.checked_sub(1)?)?;
+    // Error text, redirected streams and expanded producer words are not
+    // authenticated object names. Keep their existing conservative decision.
+    if producer.text.contains(['<', '>']) || !words_as_written(producer) {
+        return None;
+    }
+    if model.confidence != "exact"
+        || model.path_overridden
+        || !model.wrapper_chain.is_empty()
+        || !safe_git_xargs(model, segment, context)
+    {
+        return None;
+    }
+    git_xargs_child(model, index)
+}
+
 /// Guidance for a `find | xargs` that splits names on whitespace.
 pub(super) fn whitespace_split_reason(model: &CanonicalCommandV1) -> Option<String> {
     model
