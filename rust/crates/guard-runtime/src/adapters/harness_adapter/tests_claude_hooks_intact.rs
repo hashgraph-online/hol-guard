@@ -206,6 +206,28 @@ fn a_sandbox_that_lost_guards_exclusions_is_not_verified() {
 }
 
 #[test]
+fn managed_switches_that_are_not_booleans_read_as_claude_code_reads_them() {
+    let install = Install::new(false);
+    let managed = install.home.root.join("managed-settings.json");
+    let verified = |settings: Value| {
+        fs::write(&managed, settings.to_string()).unwrap();
+        install.after(|settings| settings["sandbox"] = json!({}))
+    };
+    for (value, on) in [
+        (json!("true"), true),
+        (json!("false"), false),
+        (json!("yes"), true),
+        (json!(1), true),
+        (json!(null), false),
+    ] {
+        assert_eq!(verified(json!({"allowManagedHooksOnly": value})), !on);
+        assert_eq!(verified(json!({"sandbox": {"enabled": value}})), !on);
+        // An unreadable disableAllHooks is dropped, quoted or not.
+        assert!(verified(json!({"disableAllHooks": value})));
+    }
+}
+
+#[test]
 fn managed_drop_in_files_outrank_the_managed_settings_file() {
     let install = Install::new(false);
     let root = &install.home.root;

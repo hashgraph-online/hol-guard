@@ -116,14 +116,20 @@ impl Layer {
         matches!(self.scope, "managed" | "user")
     }
 
-    /// Claude's sandbox switch, when this file sets it. An unreadable value
-    /// counts as on in managed settings; Claude Code skips it elsewhere.
-    fn sandbox(&self) -> Option<bool> {
-        match self.settings.pointer("/sandbox/enabled")? {
+    /// A switch whose `true` restricts Claude Code, when this file sets it. In
+    /// managed settings a quoted boolean counts as that boolean and any other
+    /// unreadable value as on; Claude Code skips both elsewhere.
+    fn restriction(&self, pointer: &str) -> Option<bool> {
+        match self.settings.pointer(pointer)? {
             Value::Bool(on) => Some(*on),
             Value::Null => None,
-            _ => (self.scope == "managed").then_some(true),
+            other => (self.scope == "managed").then(|| other.as_str() != Some("false")),
         }
+    }
+
+    /// Claude's sandbox switch, when this file sets it.
+    fn sandbox(&self) -> Option<bool> {
+        self.restriction("/sandbox/enabled")
     }
 }
 
@@ -190,7 +196,7 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
     let managed_only = layers
         .iter()
         .filter(|layer| layer.scope == "managed")
-        .find_map(|layer| Some((layer, layer.flag("allowManagedHooksOnly")?)));
+        .find_map(|layer| Some((layer, layer.restriction("/allowManagedHooksOnly")?)));
     if let Some((managed, true)) = managed_only {
         found.push(json!({
             "code": "managed_hooks_only",
