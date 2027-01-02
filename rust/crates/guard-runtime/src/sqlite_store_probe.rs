@@ -355,7 +355,7 @@ pub(crate) use evidence_recovery::{
 };
 pub(crate) use quarantine::file_key as evidence_store_key;
 #[path = "sqlite_store_recovery_schema.rs"]
-mod recovery_schema;
+pub(crate) mod recovery_schema;
 
 #[cfg(test)]
 pub(crate) fn stage_recovery_for_test(home: &Path, path: &Path) -> Result<(), String> {
