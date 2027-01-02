@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import json
 import math
 import os
@@ -227,13 +226,20 @@ def exchange_launch(
         # A fresh message-authentication key binds this one local pipe frame
         # without emitting a stable digest of potentially sensitive source bytes.
         try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
             binding_key = os.urandom(32)
-        except OSError:
+            binding_nonce = os.urandom(12)
+            # GMAC: empty plaintext, exact source bytes as associated data.
+            # Fresh 256-bit key and nonce for every pipe.
+            binding_tag = AESGCM(binding_key).encrypt(binding_nonce, b"", scanner_bytes)
+        except (OSError, ValueError, ImportError):
             return None, False
         frame["scanner_input"] = {
             "bytes": len(scanner_bytes),
             "binding_key": binding_key.hex(),
-            "binding_tag": hmac.digest(binding_key, scanner_bytes, "sha256").hex(),
+            "binding_nonce": binding_nonce.hex(),
+            "binding_tag": binding_tag.hex(),
         }
     prefix = (json.dumps(frame)[:-1]).encode("utf-8")
     if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:

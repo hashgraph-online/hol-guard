@@ -147,7 +147,14 @@ class ParserFacts:
                 },
             )
         if isinstance(n, ast.Lambda):
-            return _tag("LambdaDefaults", [self.local(x) for x in _header(n, self.postponed)])
+            children = []
+            for x in _header(n, self.postponed):
+                child = self.local(x)
+                if isinstance(child, dict) and set(child) == {"Children"}:
+                    children.extend(child["Children"])
+                else:
+                    children.append(child)
+            return _tag("Children", children)
         if isinstance(n, ast.comprehension):
             return _tag("ComprehensionInputs", [self.local(x) for x in (n.iter, *n.ifs)])
         if isinstance(n, (ast.Global, ast.Nonlocal)):
@@ -186,16 +193,22 @@ class ParserFacts:
         return self._postorder(n, self._nodes_cache, self._node)
 
     def used_names(self, n):
-        def project(item):
-            children = [self._used_cache[id(child)] for child in ast.iter_child_nodes(item)]
-            present = [names for names in children if names]
+        # Cache only completed function boundaries, not every intermediate
+        # expression prefix. Nested functions have already been collected in
+        # the postorder traversal; reuse their complete descendant observations.
+        names = set()
+        pending = [n]
+        while pending:
+            item = pending.pop()
+            if item is not n and id(item) in self._used_cache:
+                names.update(self._used_cache[id(item)])
+                continue
             if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
-                present.append(frozenset({item.id}))
-            if len(present) == 1:
-                return present[0]
-            return frozenset().union(*present)
-
-        return self._postorder(n, self._used_cache, project)
+                names.add(item.id)
+            pending.extend(ast.iter_child_nodes(item))
+        result = frozenset(names)
+        self._used_cache[id(n)] = result
+        return result
 
     def _node(self, n):
         self.spend()
@@ -212,14 +225,13 @@ class ParserFacts:
                 "local_tree": [self.local(x) for x in body],
                 "body": self.nodes(body),
             }
-            return _tag(
-                "Definition",
-                {
-                    "id": identifier,
-                    "name": None if isinstance(n, ast.Lambda) else n.name,
-                    "header": self.nodes(_header(n, self.postponed)),
-                },
-            )
+            header = self.nodes(_header(n, self.postponed))
+            if isinstance(n, ast.Lambda):
+                # A lambda definition has no post-header name binding. Its
+                # deferred registration followed by the defaults is precisely
+                # the native sequence order; flatten nested defaults.
+                return _tag("Sequence", [_tag("Definition", {"id": identifier, "name": None, "header": []}), *header])
+            return _tag("Definition", {"id": identifier, "name": n.name, "header": header})
         if isinstance(n, ast.ClassDef):
             return _tag(
                 "Class",

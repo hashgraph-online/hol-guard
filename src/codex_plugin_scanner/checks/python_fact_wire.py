@@ -51,12 +51,18 @@ def pack_facts(value):
     used_masks = []
     mask_ids = {}
     for names in used_sets:
-        mask = bytearray((len(used_names) + 7) // 8)
-        for name in names:
-            index = name_ids[name]
-            mask[index // 8] |= 1 << (index % 8)
+        width = (len(used_names) + 7) // 8
+        indices = sorted(name_ids[name] for name in names)
         mask_ids[names] = len(used_masks)
-        used_masks.append(base64.b64encode(mask).decode("ascii"))
+        # Sparse u32 indices have a bounded representation and retain exact
+        # membership. Dense observations keep the shared bitset.
+        if len(indices) * 4 < width:
+            used_masks.append(indices)
+        else:
+            mask = bytearray(width)
+            for index in indices:
+                mask[index // 8] |= 1 << (index % 8)
+            used_masks.append(base64.b64encode(mask).decode("ascii"))
     projected = {
         key: {**{k: v for k, v in function.items() if k != "used"}, "used_index": mask_ids[function["used"]]}
         for key, function in functions.items()

@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 from codex_plugin_scanner.checks import python_facts, security_wire
-
 from tests.native_security_scan_support import receipt
 
 pytestmark = pytest.mark.usefixtures("native_hook_force")
@@ -47,3 +46,49 @@ def test_native_lexer_spans_are_not_supplied_from_host():
     assert wire is not None
     facts = json.loads(wire)
     assert "lexical_text_spans" not in facts and "tsx_code_limit" not in facts
+
+
+def test_deep_lambda_defaults_are_flattened_before_native_dispatch():
+    import ast
+
+    source = "import os\nf=" + "lambda x=" * 700 + "0" + ":0" * 700 + '\nos.getenv("SYNTHETIC_TOKEN")\n'
+    try:
+        ast.parse(source)
+    except (SyntaxError, RecursionError, ValueError):
+        assert python_facts.collect(source)["state"] == "parse_or_fact_limit"
+        return
+    assert python_facts.collect(source)["state"] == "parsed"
+    assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
+
+
+def test_many_sparse_function_names_do_not_exhaust_native_wire():
+    source = (
+        "import os\nf=["
+        + ",".join("lambda:" + chr(0x4E00 + i) for i in range(14000))
+        + ']\nos.getenv("SYNTHETIC_TOKEN")\n'
+    )
+    facts = python_facts.collect(source)
+    assert facts["state"] == "parsed"
+    wire = security_wire.request_for_file(Path("synthetic.py"), source, declared=False)
+    assert wire is not None and len(wire) < security_wire.MAX_SINGLE_WIRE
+    assert receipt(Path("synthetic.py"), source)["python_lines"] == [3]
+
+
+def test_used_names_cache_only_retains_function_boundaries():
+    import ast
+
+    source = (
+        "import os\ndef fixture():\n"
+        + ("    x = " + " + ".join(f"a{i}" for i in range(2000)) + "\n") * 8
+        + 'os.getenv("SYNTHETIC_TOKEN")\n'
+    )
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, RecursionError, ValueError):
+        assert python_facts.collect(source)["state"] == "parse_or_fact_limit"
+        return
+    parser = python_facts.ParserFacts(tree)
+    parser.node(tree)
+    assert len(parser._used_cache) == 1
+    assert len(next(iter(parser._used_cache.values()))) == 2000
+    assert receipt(Path("synthetic.py"), source)["python_lines"] == [11]

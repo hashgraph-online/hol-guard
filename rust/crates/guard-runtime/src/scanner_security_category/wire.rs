@@ -3,13 +3,13 @@ use super::{
     approval_context, credential_name,
     python_arguments::UsedNames,
     python_engine::{self, Function, Node},
-    python_locals::{local_names, LocalNode},
+    python_locals::{LocalNode, local_names},
     secret_scan, shell_reads,
     unicode_profile::{self, Profile},
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -58,6 +58,12 @@ struct FlatFacts {
     functions: BTreeMap<String, FlatFunctionWire>,
 }
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum UsedMaskWire {
+    Dense(String),
+    Sparse(Vec<u32>),
+}
+#[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 enum PythonFacts {
     NotApplicable,
@@ -67,7 +73,7 @@ enum PythonFacts {
         arena: Vec<(String, Value)>,
         strings: Vec<String>,
         used_names: Vec<String>,
-        used_masks: Vec<String>,
+        used_masks: Vec<UsedMaskWire>,
     },
     Parsed {
         root: Node,
@@ -289,20 +295,11 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
                 .try_fold(names_budget, |left, name| left.checked_sub(name.len()))
                 .ok_or(INVALID)?;
             let width = used_names.len().div_ceil(8);
-            // At most one mask per source-local function. Check the total
-            // decoded storage before allocating any mask and charge both
-            // tables against the existing wire bound.
-            let mask_bytes = width.checked_mul(used_masks.len()).ok_or(INVALID)?;
-            let source_mask_budget = n
-                .checked_mul(width)
-                .and_then(|size| size.checked_add(remaining))
-                .ok_or(INVALID)?;
-            let combined_budget = MAX_SINGLE_WIRE
+            // Charge each function mask and name table against the wire bound.
+            use super::python_arguments::UsedMask;
+            let mut mask_budget = MAX_SINGLE_WIRE
                 .checked_sub(names_budget - remaining)
                 .ok_or(INVALID)?;
-            if mask_bytes > source_mask_budget.min(combined_budget) {
-                return Err(INVALID.into());
-            }
             let encoded_width = width.div_ceil(3).checked_mul(4).ok_or(INVALID)?;
             let used_map = Arc::new(
                 used_names
@@ -311,23 +308,44 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
                     .map(|(i, name)| (name, i))
                     .collect::<BTreeMap<_, _>>(),
             );
+            // Charge storage before constructing any decoded membership set.
+            for wire in &used_masks {
+                let size = match wire {
+                    UsedMaskWire::Dense(encoded) if encoded.len() == encoded_width => width,
+                    UsedMaskWire::Dense(_) => return Err(INVALID.into()),
+                    UsedMaskWire::Sparse(indices) => {
+                        let size = indices.len().checked_mul(4).ok_or(INVALID)?;
+                        if size >= width
+                            || indices.windows(2).any(|w| w[0] >= w[1])
+                            || indices
+                                .last()
+                                .is_some_and(|&i| i as usize >= used_map.len())
+                        {
+                            return Err(INVALID.into());
+                        }
+                        size
+                    }
+                };
+                mask_budget = mask_budget.checked_sub(size).ok_or(INVALID)?;
+            }
             let mut masks = Vec::with_capacity(used_masks.len());
-            let mut mask_budget = mask_bytes;
-            for encoded in used_masks {
-                if encoded.len() != encoded_width {
-                    return Err(INVALID.into());
-                }
-                let mask = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
-                mask_budget = mask_budget.checked_sub(mask.len()).ok_or(INVALID)?;
-                if mask.len() != width
-                    || STANDARD.encode(&mask) != encoded
-                    || (used_map.len() % 8 != 0
-                        && mask
-                            .last()
-                            .is_some_and(|b| (*b >> (used_map.len() % 8)) != 0))
-                {
-                    return Err(INVALID.into());
-                }
+            for wire in used_masks {
+                let mask = match wire {
+                    UsedMaskWire::Sparse(indices) => UsedMask::Sparse(indices),
+                    UsedMaskWire::Dense(encoded) => {
+                        let mask = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
+                        if mask.len() != width
+                            || STANDARD.encode(&mask) != encoded
+                            || (used_map.len() % 8 != 0
+                                && mask
+                                    .last()
+                                    .is_some_and(|b| (*b >> (used_map.len() % 8)) != 0))
+                        {
+                            return Err(INVALID.into());
+                        }
+                        UsedMask::Dense(mask)
+                    }
+                };
                 masks.push(Arc::new(mask));
             }
             let f = parsed

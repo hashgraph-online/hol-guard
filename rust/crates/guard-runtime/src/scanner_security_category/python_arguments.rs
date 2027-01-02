@@ -1,5 +1,5 @@
 //! Static argument fact binding; does not call a Python function.
-use super::python_literals::{literal_keys, Expr, Literals};
+use super::python_literals::{Expr, Literals, literal_keys};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -12,11 +12,15 @@ impl NameMembership for BTreeSet<String> {
         self.contains(name)
     }
 }
+pub enum UsedMask {
+    Dense(Vec<u8>),
+    Sparse(Vec<u32>),
+}
 pub enum UsedNames {
     Direct(BTreeSet<String>),
     Indexed {
         names: Arc<BTreeMap<String, usize>>,
-        mask: Arc<Vec<u8>>,
+        mask: Arc<UsedMask>,
     },
 }
 impl From<BTreeSet<String>> for UsedNames {
@@ -28,9 +32,16 @@ impl NameMembership for UsedNames {
     fn contains_name(&self, name: &str) -> bool {
         match self {
             Self::Direct(names) => names.contains(name),
-            Self::Indexed { names, mask } => names
-                .get(name)
-                .is_some_and(|&i| mask.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0)),
+            Self::Indexed { names, mask } => {
+                names.get(name).is_some_and(|&i| match mask.as_ref() {
+                    UsedMask::Dense(mask) => {
+                        mask.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0)
+                    }
+                    UsedMask::Sparse(indices) => {
+                        u32::try_from(i).is_ok_and(|i| indices.binary_search(&i).is_ok())
+                    }
+                })
+            }
         }
     }
 }
@@ -120,7 +131,7 @@ fn indexed_membership_retains_exact_names_without_expansion() {
         ("b".into(), 1),
         ("later".into(), 8),
     ]));
-    let mask = Arc::new(vec![1, 1]);
+    let mask = Arc::new(UsedMask::Dense(vec![1, 1]));
     let used = UsedNames::Indexed { names, mask };
     assert!(used.contains_name("a"));
     assert!(used.contains_name("later"));
