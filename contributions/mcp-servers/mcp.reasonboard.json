@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.reasonboard",
+  "version": "1.0.0",
+  "name": "reasonBoard",
+  "description": "Open-source MCP server for making software decisions: it shows your coding agent's comparisons as a page in your browser and returns your choice to the agent. Local stdio server: it serves the page from 127.0.0.1, opens the browser, and reads files of the project the agent names to show current code and build mockups. Its tools don't write project files. Known tools inherit Guard policy; unknown tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.karin210",
+    "displayName": "Karin (karin210)",
+    "url": "https://github.com/karin210/reasonboard"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#12161E"
+  },
+  "homepage": "https://reasonboard.site/",
+  "license": "ISC",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "reasonboard"
+  },
+  "riskClasses": [
+    "local-source-read",
+    "localhost-listener"
+  ],
+  "tools": [
+    {
+      "name": "get_block_catalog",
+      "state": "inherit"
+    },
+    {
+      "name": "request_decision",
+      "state": "inherit"
+    },
+    {
+      "name": "continue_decision",
+      "state": "inherit"
+    },
+    {
+      "name": "wait_decision",
+      "state": "inherit"
+    },
+    {
+      "name": "close_decision",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/karin210/reasonboard",
+    "https://github.com/karin210/reasonboard/blob/main/docs/tools.md",
+    "https://github.com/karin210/reasonboard/blob/main/docs/security.md",
+    "https://github.com/karin210/reasonboard/blob/main/docs/configuration.md",
+    "https://www.npmjs.com/package/reasonboard"
+  ],
+  "saferAlternatives": [
+    "Launch it as npx -y reasonboard. A cmd /c npx wrapper, which reasonboard setup registers on Windows, and a direct node path are not matched by this entry and keep normal Guard handling.",
+    "Pin a reviewed release, for example npx -y reasonboard@1.0.0, if new versions should not run without your review.",
+    "Name only the intended repository as projectRoot. Reads stay inside it and skip files whose names look like secrets, but other project code can appear on the page.",
+    "close_decision records a choice the developer gave in the chat, which the server cannot verify. Set it to review on this device to confirm each call.",
+    "The page URL carries a per-decision secret token and is returned to the agent, so it is in the conversation. It only works on this machine while the decision is open."
+  ]
+}
