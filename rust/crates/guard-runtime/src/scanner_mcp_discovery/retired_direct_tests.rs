@@ -54,8 +54,17 @@ fn retired_direct_validation_and_inventory_cases() {
     let oracle = oracle();
     for kind in ["list", "metadata", "cache", "task", "inventory"] {
         for row in oracle[kind].as_array().unwrap() {
-            let args = value(&row["args"]);
             let expected = value(&row["expected"]);
+            let raw = row["args"].as_str().expect("recorded exact JSON");
+            let Some(args) = frames::parse_json_value(raw) else {
+                // The Python direct validator was also called with nonfinite
+                // floats. They are rejected at the native JSON boundary before
+                // a task object can be constructed.
+                assert_eq!(kind, "task", "{row}");
+                assert_eq!(expected, Value::Bool(false), "{row}");
+                assert!(raw.contains(":Infinity"), "{row}");
+                continue;
+            };
             let actual = match kind {
                 "list" => pages::list_result(
                     &args[0],
