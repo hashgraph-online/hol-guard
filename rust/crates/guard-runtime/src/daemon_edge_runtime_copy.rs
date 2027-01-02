@@ -66,7 +66,7 @@ pub(super) fn prime_in_background(home: &Path) {
 /// there: whoever placed it paid its first run, and the host checks it, and
 /// the folder it sits in, before it runs it.
 pub(super) fn place(home: &Path, source: &Path) -> Option<PathBuf> {
-    let root = private_root(home)?;
+    let root = private_root(home, PRIVATE_ROOT_NAME)?;
     // The packaged manifest's digest saves a pass over 100 MB. It only names
     // the copy: the copy's own digest must match it before it is placed.
     let digest = match manifest_digest(source) {
@@ -182,9 +182,9 @@ fn first_run(copy: &Path) {
     let _ = child.wait();
 }
 
-/// `home`'s private folder, under the rules the host applies before it keeps a copy there.
+/// `home`'s private folder `name`, under the rules the host applies before it keeps a copy there.
 #[cfg(unix)]
-fn private_root(home: &Path) -> Option<PathBuf> {
+pub(super) fn private_root(home: &Path, name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let euid = nix::unistd::geteuid().as_raw();
     let closed = |metadata: &fs::Metadata, open_bits: u32| {
@@ -195,7 +195,7 @@ fn private_root(home: &Path) -> Option<PathBuf> {
     if !closed(&fs::symlink_metadata(home).ok()?, 0o022) || replaceable_above(home, euid) {
         return None;
     }
-    let root = home.join(PRIVATE_ROOT_NAME);
+    let root = home.join(name);
     match create_private_directory(&root) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -240,7 +240,7 @@ fn replaceable_above(directory: &Path, euid: u32) -> bool {
 /// On Windows, only a Guard home reached from the user's profile through
 /// plain folders, which inherit the profile's access list, keeps a copy.
 #[cfg(windows)]
-fn private_root(home: &Path) -> Option<PathBuf> {
+pub(super) fn private_root(home: &Path, name: &str) -> Option<PathBuf> {
     let profile = PathBuf::from(std::env::var_os("USERPROFILE")?);
     let relative = home.strip_prefix(&profile).ok()?;
     let mut current = profile;
@@ -250,7 +250,7 @@ fn private_root(home: &Path) -> Option<PathBuf> {
             return None;
         }
     }
-    let root = home.join(PRIVATE_ROOT_NAME);
+    let root = home.join(name);
     match fs::create_dir(&root) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -269,13 +269,13 @@ fn plain_windows_directory(path: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn create_private_directory(path: &Path) -> io::Result<()> {
+pub(super) fn create_private_directory(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new().mode(0o700).create(path)
 }
 
 #[cfg(windows)]
-fn create_private_directory(path: &Path) -> io::Result<()> {
+pub(super) fn create_private_directory(path: &Path) -> io::Result<()> {
     fs::create_dir(path)
 }
 

@@ -254,64 +254,28 @@ mod files {
         assert!(proven(&format!("export KUBECONFIG={path}")));
     }
 
+    /// A file the agent could write may hold a credential copied from
+    /// elsewhere, beside any server it likes.
     #[test]
-    fn a_login_written_in_the_file_is_accepted_anywhere() {
+    fn a_login_or_an_escape_in_a_file_an_agent_could_write_stays_reviewed() {
         let directory = Directory::new("inline");
-        for (name, login) in [
-            ("token.yaml", "token: abc.DEF-123_x"),
-            (
-                "certificate.yaml",
-                "client-certificate-data: QUJD+/==\n    client-key-data: REVG",
-            ),
-        ] {
-            let text = INERT.replace("user: {}", &format!("user:\n    {login}"));
-            let path = directory.write(name, &text);
-            for command in [
-                format!("kubectl --kubeconfig {path} get pods"),
-                format!("export KUBECONFIG={path}"),
-            ] {
-                assert!(proven(&command), "{command}");
-            }
-            // The login does not widen what the command may do.
-            for command in [
-                format!("kubectl --kubeconfig {path} delete pod web-1"),
-                format!("kubectl --kubeconfig {path} get secrets -o yaml"),
-            ] {
-                assert!(!proven(&command), "{command}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_login_beside_an_active_or_unclear_field_stays_reviewed() {
-        let directory = Directory::new("beside");
         for (index, login) in [
-            "token: abc\n    tokenFile: /home/a/.ssh/id_ed25519",
-            "token: abc\n    client-key: /home/a/.ssh/id_ed25519",
-            "client-key-data: QUJD\n    client-certificate: /home/a/cert.pem",
-            "token: abc\n    exec:\n      command: ./refresh.sh",
-            "token: abc\n    auth-provider:\n      name: gcp",
-            "token: abc\n    \"\\x65xec\":\n      command: ./refresh.sh",
+            "token: abc",
+            "client-certificate-data: QUJD\n    client-key-data: REVG",
             "\"\\x65xec\":\n      command: ./refresh.sh",
-            "{token: abc, tokenFile: /home/a/.ssh/id_ed25519}",
-            "token: *other",
-            "token: !!str abc",
-            "password: abc",
         ]
         .into_iter()
         .enumerate()
         {
             let text = INERT.replace("user: {}", &format!("user:\n    {login}"));
             let path = directory.write(&format!("{index}.yaml"), &text);
-            let command = format!("kubectl --kubeconfig {path} get pods");
-            assert!(!proven(&command), "{login}");
+            for command in [
+                format!("kubectl --kubeconfig {path} get pods"),
+                format!("export KUBECONFIG={path}"),
+            ] {
+                assert!(!proven(&command), "{command}");
+            }
         }
-        let text = INERT.replace("user: {}", "user:\n    token: abc").replace(
-            "    server:",
-            "    proxy-url: http://127.0.0.1:1\n    server:",
-        );
-        let path = directory.write("proxy.yaml", &text);
-        assert!(!proven(&format!("kubectl --kubeconfig {path} get pods")));
     }
 
     #[test]

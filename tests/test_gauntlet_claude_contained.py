@@ -7,6 +7,8 @@ import hashlib
 import json
 import shlex
 
+import pytest
+
 from ci.gauntlet import claude_contained
 from ci.gauntlet.claude_contained import is_sink_question, routed_calls, sink_flags
 
@@ -139,12 +141,13 @@ def test_a_route_without_its_sink_check_is_not_bound() -> None:
     )
 
 
-def test_a_sink_check_the_resident_answered_is_bound_when_counted() -> None:
-    case = _case(resident_direct_answers=1)
+@pytest.mark.parametrize("counter", ["resident_direct_answers", "resident_receipt_answers"])
+def test_a_sink_check_the_resident_answered_is_bound_when_counted(counter: str) -> None:
+    case = _case(**{"resident_direct_answers": 0, counter: 1})
     case["guard_rows"] = [case["guard_rows"][0], case["guard_rows"][3]]
     assert routed_calls("allow", case) == ({CALL}, None)
     for count in (0, None, True, -1):
-        case["resident_direct_answers"] = count
+        case[counter] = count
         assert routed_calls("allow", case)[1] == (
             "harness-error",
             "the sink's containment check is not a native containment deny",

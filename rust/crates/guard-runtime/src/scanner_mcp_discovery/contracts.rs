@@ -60,61 +60,89 @@ pub(super) fn same_number(a: &serde_json::Number, b: &serde_json::Number) -> boo
 }
 
 type Correction = (usize, u8, String, i64);
+enum Piece<'a> {
+    Value(&'a Value),
+    Key(&'a str),
+    Delimiter(char),
+}
+fn children<'a>(value: &'a Value, stack: &mut Vec<Piece<'a>>, sort_keys: bool) -> Option<char> {
+    match value {
+        Value::Array(items) => {
+            stack.push(Piece::Delimiter(']'));
+            for (i, item) in items.iter().enumerate().rev() {
+                stack.push(Piece::Value(item));
+                if i > 0 {
+                    stack.push(Piece::Delimiter(','));
+                }
+            }
+            Some('[')
+        }
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            if sort_keys {
+                entries.sort_by(|(a, _), (b, _)| {
+                    guard_runtime_pyjson::escaped_code_points(a)
+                        .cmp(guard_runtime_pyjson::escaped_code_points(b))
+                });
+            }
+            stack.push(Piece::Delimiter('}'));
+            for (i, (key, item)) in entries.into_iter().enumerate().rev() {
+                stack.push(Piece::Value(item));
+                stack.push(Piece::Delimiter(':'));
+                stack.push(Piece::Key(key));
+                if i > 0 {
+                    stack.push(Piece::Delimiter(','));
+                }
+            }
+            Some('{')
+        }
+        _ => None,
+    }
+}
+
 fn encode(
     value: &Value,
     out: &mut String,
     index: &mut usize,
     corrections: &mut Vec<Correction>,
 ) -> Option<()> {
-    let position = *index;
-    *index = index.checked_add(1)?;
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-        Value::Number(v) => {
-            let raw = v.to_string();
-            if raw.contains(['.', 'e', 'E']) {
-                let number: f64 = raw.parse().ok()?;
-                if !number.is_finite() {
-                    return None;
+    let mut stack = vec![Piece::Value(value)];
+    while let Some(piece) = stack.pop() {
+        match piece {
+            Piece::Delimiter(c) => out.push(c),
+            Piece::Key(key) => out.push_str(&super::pages::ascii_string(key)),
+            Piece::Value(value) => {
+                let position = *index;
+                *index = index.checked_add(1)?;
+                match value {
+                    Value::Null => out.push_str("null"),
+                    Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
+                    Value::Number(v) => {
+                        let raw = v.to_string();
+                        if raw.contains(['.', 'e', 'E']) {
+                            let number: f64 = raw.parse().ok()?;
+                            if !number.is_finite() {
+                                return None;
+                            }
+                            let repr = guard_runtime_pyjson::float_repr(number);
+                            let exact = exact_decimal(&raw)?;
+                            if exact != exact_decimal(&repr)? {
+                                corrections.push((
+                                    position,
+                                    exact.sign,
+                                    exact.coefficient,
+                                    exact.exponent,
+                                ));
+                            }
+                            out.push_str(&repr);
+                        } else {
+                            out.push_str(if raw == "-0" { "0" } else { &raw });
+                        }
+                    }
+                    Value::String(text) => out.push_str(&super::pages::ascii_string(text)),
+                    _ => out.push(children(value, &mut stack, true)?),
                 }
-                let repr = guard_runtime_pyjson::float_repr(number);
-                let exact = exact_decimal(&raw)?;
-                if exact != exact_decimal(&repr)? {
-                    corrections.push((position, exact.sign, exact.coefficient, exact.exponent));
-                }
-                out.push_str(&repr);
-            } else {
-                out.push_str(if raw == "-0" { "0" } else { &raw });
             }
-        }
-        Value::String(text) => out.push_str(&super::pages::ascii_string(text)),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                encode(item, out, index, corrections)?;
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            let mut entries = map.iter().collect::<Vec<_>>();
-            entries.sort_by(|(a, _), (b, _)| {
-                guard_runtime_pyjson::escaped_code_points(a)
-                    .cmp(guard_runtime_pyjson::escaped_code_points(b))
-            });
-            for (i, (key, item)) in entries.into_iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&super::pages::ascii_string(key));
-                out.push(':');
-                encode(item, out, index, corrections)?;
-            }
-            out.push('}');
         }
     }
     Some(())
@@ -186,36 +214,56 @@ pub fn tool_inventory(tools: &[Value]) -> Option<(String, BTreeMap<String, usize
 /// Reconstitute exact lexical numbers and Unicode codepoints for the host's
 /// existing JSON-schema / YAML validators. This is local callback evidence.
 pub fn callback_json(value: &Value) -> String {
-    fn write(value: &Value, out: &mut String) {
-        match value {
-            Value::String(s) => out.push_str(&super::pages::ascii_string(s)),
-            Value::Array(a) => {
-                out.push('[');
-                for (i, v) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write(v, out);
-                }
-                out.push(']');
-            }
-            Value::Object(m) => {
-                out.push('{');
-                for (i, (k, v)) in m.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    out.push_str(&super::pages::ascii_string(k));
-                    out.push(':');
-                    write(v, out);
-                }
-                out.push('}');
-            }
-            _ => out.push_str(&value.to_string()),
+    lexical_json(value, true)
+}
+
+/// Opaque state stays compact when transported inside the host's JSON request.
+/// Preserve lone surrogate escapes, but emit ordinary Unicode only once.
+pub(super) fn state_json(value: &Value) -> String {
+    lexical_json(value, false)
+}
+
+fn lexical_string(value: &str, ascii: bool) -> String {
+    if ascii {
+        return super::pages::ascii_string(value);
+    }
+    use std::fmt::Write;
+    let mut out = String::from("\"");
+    for code in guard_runtime_pyjson::escaped_code_points(value) {
+        match code {
+            0x22 => out.push_str("\\\""),
+            0x5c => out.push_str("\\\\"),
+            8 => out.push_str("\\b"),
+            9 => out.push_str("\\t"),
+            10 => out.push_str("\\n"),
+            12 => out.push_str("\\f"),
+            13 => out.push_str("\\r"),
+            _ => match char::from_u32(code) {
+                Some(c) if code >= 32 => out.push(c),
+                _ => write!(&mut out, "\\u{code:04x}").expect("string write"),
+            },
         }
     }
+    out.push('"');
+    out
+}
+
+fn lexical_json(value: &Value, ascii: bool) -> String {
     let mut out = String::new();
-    write(value, &mut out);
+    let mut stack = vec![Piece::Value(value)];
+    while let Some(piece) = stack.pop() {
+        match piece {
+            Piece::Delimiter(c) => out.push(c),
+            Piece::Key(key) => out.push_str(&lexical_string(key, ascii)),
+            Piece::Value(value) => match value {
+                Value::String(text) => out.push_str(&lexical_string(text, ascii)),
+                Value::Array(_) | Value::Object(_) => {
+                    out.push(children(value, &mut stack, false).expect("container"))
+                }
+                _ => out.push_str(&value.to_string()),
+            },
+        }
+    }
     out
 }
 
@@ -223,6 +271,35 @@ pub fn callback_json(value: &Value) -> String {
 mod tests {
     use super::*;
     use std::fmt::Write;
+    #[test]
+    fn compact_state_preserves_large_del_and_lossless_surrogate_values() {
+        let value = serde_json::json!({"license":"\u{7f}".repeat(252 * 1024)});
+        let compact = state_json(&value);
+        assert!(compact.len() < 256 * 1024);
+        assert_eq!(
+            super::super::frames::parse_json_value(&compact),
+            Some(value.clone())
+        );
+        assert!(callback_json(&value).contains(r"\u007f"));
+        let worst_capture = "A".repeat((256usize * 1024).div_ceil(3) * 4);
+        let request = serde_json::json!({"operation":"advance","state":{"page":{"skill":{"frontmatter":compact}}},"capture_base64":worst_capture});
+        let mut host_wire = Vec::new();
+        guard_contracts::write_canonical_json_with_limit(
+            &request,
+            &mut host_wire,
+            2 * 1024 * 1024,
+            "oversized",
+        )
+        .unwrap();
+        let mixed = super::super::frames::parse_json_value(
+            r#"{"key":"a\uD800\uF000\u007f\u0000\u0022\\雪🙂","number":0.1000000000000000001}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            super::super::frames::parse_json_value(&state_json(&mixed)),
+            Some(mixed)
+        );
+    }
     #[test]
     fn exact_historical_contract_bytes() {
         let rows: Vec<Value> = crate::scanner_mcp_discovery::test_oracle(include_bytes!(

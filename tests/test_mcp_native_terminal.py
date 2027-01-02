@@ -3,14 +3,14 @@ import hashlib
 import json
 
 import pytest
-from codex_plugin_scanner.mcp_stdio_protocol import _mcp_probe_input
-from codex_plugin_scanner.version import __version__
 
 from codex_plugin_scanner.native_mcp_discovery_session import (
     MAX_CAPTURE,
     SCHEMA,
     NativeDiscoveryExchange,
 )
+from codex_plugin_scanner.version import __version__
+from tests.support.mcp_native_wire_fixture import probe_input
 
 PROTOCOL = "2026-07-28"
 
@@ -31,7 +31,7 @@ class Reply:
             "request_sha256": hashlib.sha256(wire).hexdigest(),
             "body": {
                 "operation": request["operation"],
-                "write": _mcp_probe_input(PROTOCOL) if begin else "",
+                "write": probe_input(PROTOCOL) if begin else "",
                 "done": self.early or not begin,
                 "state": {
                     "page": {

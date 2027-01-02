@@ -2,104 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
-from .mcp_discovery_frames import _is_notification
 from .mcp_http_transport import DiscoveryStatusError, DiscoveryTransport
 from .mcp_remote_verification import RemoteURLValidator
-from .mcp_stdio_capabilities import SESSION_VERSIONS, SUPPORTED_VERSIONS
-from .mcp_stdio_protocol import (
-    _MAX_DISCOVERY_OUTPUT_BYTES,
-    _mcp_probe_input,
-    _mcp_responses_by_id,
-    _McpDiscoveryPages,
-    _parse_mcp_messages,
-)
-from .mcp_tool_schema import SchemaAnalyzerUnavailableError, valid_tool_schemas
+from .mcp_stdio_capabilities import SUPPORTED_VERSIONS
+from .mcp_tool_schema import SchemaAnalyzerUnavailableError
 from .verification_case import VerificationCase, VerificationResult
 
 _DISCOVERY_SECONDS = 12.0
-
-
-def _discover(client: DiscoveryTransport, version: str) -> set[str]:
-    pages = _McpDiscoveryPages(version)
-    outgoing = _mcp_probe_input(version).encode()
-    transcript = bytearray()
-    advertised: set[str] = set()
-    for _ in range(5):  # handshake and at most four pages per list
-        for frame in outgoing.splitlines():
-            request = json.loads(frame)
-            method = request["method"]
-            if method.endswith("/list") and method.split("/")[0] not in advertised:
-                continue
-            body = client.exchange(frame, _MAX_DISCOVERY_OUTPUT_BYTES - len(transcript) - 1)
-            if method == "notifications/initialized":
-                continue
-            advertised = accept_observed_http_reply(body, version, method, request["id"], advertised)
-            transcript.extend(body + b"\n")
-        outgoing, done = pages.advance(bytes(transcript))
-        if len(pages.sent_ids) == 1:
-            raise ValueError
-        if "skills" in pages.requests:
-            advertised.add("skills")
-        if "tasks" in pages.requests:
-            advertised.add("tasks")
-        if done or not outgoing:
-            break
-    return complete_observed_http(bytes(transcript), pages, version, advertised, client.deadline)
-
-
-def accept_observed_http_reply(
-    body: bytes, version: str, method: str, request_id: int, advertised: set[str]
-) -> set[str]:
-    """Validate an already observed reply without sending or retrying a request."""
-    march_response = version == "2025-03-26" and method.endswith("/list")
-    if not body.lstrip().startswith((b"{", b"[") if march_response else b"{"):
-        raise ValueError
-    messages = _parse_mcp_messages(body, march_response=march_response)
-    if march_response:
-        messages = [message for message in messages if not _is_notification(message)]
-    (reply,) = messages
-    if (
-        type(reply.get("id")) is not int
-        or reply["id"] != request_id
-        or "method" in reply
-        or "error" in reply
-        or not isinstance(reply.get("result"), dict)
-    ):
-        raise ValueError
-    if request_id == 1:
-        result = reply["result"]
-        assert isinstance(result, dict)
-        if version in SESSION_VERSIONS and result.get("protocolVersion") != version:
-            raise ValueError
-        caps = result.get("capabilities")
-        if not isinstance(caps, dict):
-            raise ValueError
-        advertised = set(caps).intersection(("tools", "prompts", "resources"))
-    return advertised
-
-
-def complete_observed_http(
-    transcript: bytes, pages: _McpDiscoveryPages, version: str, advertised: set[str], deadline: float
-) -> set[str]:
-    """Classify one existing read-only transcript without network access."""
-    messages = _parse_mcp_messages(transcript, session=version in SESSION_VERSIONS)
-    replies = _mcp_responses_by_id(messages)
-    complete = pages.completed_fields(replies, messages)
-    if "tools" in complete:
-        tools = []
-        for request_id in pages.requests["tools"]:
-            result = replies[request_id]["result"]
-            assert isinstance(result, dict)
-            tools.extend(result["tools"])
-        if not valid_tool_schemas(tools):
-            raise ValueError
-    if complete != advertised or time.monotonic() >= deadline:
-        raise ValueError
-    return complete
 
 
 def verify_selected_endpoint(
@@ -134,11 +46,9 @@ def verify_selected_endpoint(
 
         client = DiscoveryTransport(parsed, addresses[0], version, deadline)
         selected_native = select(deadline=deadline)
-        fields = (
-            discover_native(client, version, selected_native)
-            if selected_native is not None
-            else _discover(client, version)
-        )
+        if selected_native is None:
+            return report(False, "protocol", "The native MCP discovery runtime is unavailable.")
+        fields = discover_native(client, version, selected_native)
     except DiscoveryStatusError as exc:
         if exc.status == 429:
             return report(False, "rate-limited", "Discovery rate limited. No retry attempted.")

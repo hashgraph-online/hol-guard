@@ -3735,6 +3735,11 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           uv run --no-sync python scripts/sync_repo_version.py --version "$VERSION"
+      - name: Download the source-bound Linux native wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-guard-wheel-manylinux_2_17_x86_64
+          path: native-dist
       - name: Prepare image tags
         id: tags
         env:
@@ -3788,6 +3793,9 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          build-args: |
+            GUARD_SOURCE_SHA=${{ needs.build.outputs.source_sha }}
+            GUARD_VERSION=${{ needs.build.outputs.version }}
           push: true
           tags: ${{ steps.tags.outputs.value }}
           labels: |

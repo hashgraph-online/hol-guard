@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.synai",
+  "version": "1.0.0",
+  "name": "SynAI",
+  "description": "Stdio MCP server (stdlib JSON-RPC transport) for SynAI (v1.10.0), a Python DSL for multi-LLM DAG validation, model routing, and effect manifests. Five tools (synai_export_manifest, synai_route_profile, synai_generate_opencode_config, synai_validate_effects, synai_export_blood_stub) are in-memory and inherit Guard's handling; synai_check_graph writes temp files (also inherit); synai_blood_check (blood check/test subprocess, shell=False) and unlisted tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.linces",
+    "displayName": "Linces Marques (@linces)",
+    "url": "https://github.com/linces/SynAI"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/linces/SynAI",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "synai-mcp"
+  },
+  "riskClasses": [
+    "local-source-read",
+    "local-file-write",
+    "local-subprocess-exec"
+  ],
+  "tools": [
+    {
+      "name": "synai_export_manifest",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_check_graph",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_route_profile",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_generate_opencode_config",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_validate_effects",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_export_blood_stub",
+      "state": "inherit"
+    },
+    {
+      "name": "synai_blood_check",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/linces/SynAI",
+    "https://github.com/linces/SynAI/blob/7c40ccb/README.md",
+    "https://github.com/linces/SynAI/blob/7c40ccb/docs/AGENT_MANUAL.md",
+    "https://github.com/linces/SynAI/blob/7c40ccb/docs/BLOOD_OPENCODE_INTEROP.md",
+    "https://github.com/linces/SynAI/blob/7c40ccb/synai/mcp_server.py",
+    "https://github.com/linces/SynAI/blob/7c40ccb/setup.py",
+    "https://github.com/linces/SynAI/blob/7c40ccb/LICENSE"
+  ],
+  "saferAlternatives": [
+    "synai-mcp is Python/GitHub-only right now (setup.py install; not published on PyPI yet). The MCP transport uses stdlib JSON-RPC, while the synai package itself installs runtime dependencies.",
+    "Keep synai_blood_check and unlisted tools on review because synai_blood_check invokes blood check/test as a subprocess (shell=False) against target_path.",
+    "synai_check_graph writes a temporary file (check_linked.synx) via tempfile.TemporaryDirectory(); the other five inherited tools run in memory with no network or subprocess calls.",
+    "SynAI checks static DAGs and declared needs before execution; it does not sandbox external MCP tools at runtime, so keep Guard active for tool-call boundaries.",
+    "This entry matches stdio launches of the synai-mcp executable; python -m synai.mcp_server presets use the python basename and keep Guard's normal handling."
+  ]
+}

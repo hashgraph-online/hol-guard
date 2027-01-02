@@ -1,17 +1,21 @@
-import base64
-import hashlib
 import json
 import os
 import sys
 import time
+from dataclasses import asdict
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+
 from codex_plugin_scanner import native_mcp_discovery_stdio as stdio
 from codex_plugin_scanner.integrations.scanner_process_io import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _mcp_probe_input, _McpDiscoveryPages
-from codex_plugin_scanner.native_mcp_discovery_compat import project_observed_stdio
-from codex_plugin_scanner.native_mcp_discovery_session import SCHEMA
+from codex_plugin_scanner.native_mcp_discovery_transport import (
+    DiscoveryDeadlineExpiredError,
+    DiscoveryUnavailableError,
+    PinnedDiscoveryTransport,
+    select,
+)
 from codex_plugin_scanner.version import __version__
 
 PROTOCOL = "2026-07-28"
@@ -59,95 +63,90 @@ def captures():
     return first, second
 
 
-class NativeStub:
+def oracle():
+    return json.loads((Path(__file__).parent / "fixtures" / "mcp_discovery_deep_stdio.json").read_text())
+
+
+class NativeRecorder:
+    """Observe the real selected transport without replaying the peer."""
+
     def __init__(self):
-        self.pages = _McpDiscoveryPages(PROTOCOL)
+        self.native = select(deadline=time.monotonic() + 15)
+        assert isinstance(self.native, PinnedDiscoveryTransport)
         self.calls = []
         self.deadlines = []
+        self.failure = None
 
     def call(self, raw, **kwargs):
-        req = json.loads(raw)
-        assert req["schema"] == SCHEMA, "native finalization after known depth limit"
-        self.calls.append(req["operation"])
+        operation = json.loads(raw)["operation"]
+        self.calls.append(operation)
         self.deadlines.append(kwargs["deadline"])
-        if req["operation"] == "begin":
-            capture = b""
-            write = _mcp_probe_input(PROTOCOL)
-            done = False
-        else:
-            capture = base64.b64decode(req["capture_base64"])
-            write, done = self.pages.advance(capture)
-            write = write.decode()
-        body = {
-            "operation": req["operation"],
-            "write": write,
-            "done": done,
-            "state": {
-                "page": {
-                    "sent": sorted(self.pages.sent_ids),
-                    "pings": [],
-                    "protocol": PROTOCOL,
-                    "version": __version__,
-                    "skill": {"uri": None, "request_id": None, "reads": {}},
-                },
-                "captured_bytes": len(capture),
-                "captured_sha256": hashlib.sha256(capture).hexdigest(),
-            },
-        }
-        return json.dumps({"schema": SCHEMA, "request_sha256": hashlib.sha256(raw).hexdigest(), "body": body}).encode()
+        if operation == "advance" and self.failure is not None:
+            raise self.failure
+        return self.native.call(raw, **kwargs)
 
 
-def test_same_process_deep_capture_preserves_final_projection_without_replay():
+def assert_projection(actual, expected):
+    cases, trace = actual
+    assert json.loads(json.dumps({"cases": [asdict(case) for case in cases], "trace": asdict(trace)})) == {
+        "cases": expected["cases"],
+        "trace": expected["trace"],
+    }
+
+
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize("name", ["complete", "no_final_callback", "explicit_runner", "before_deadline"])
+def test_deep_capture_uses_one_process_and_preserves_final_projection(name):
     first, second = captures()
-    native = NativeStub()
-    prior = _McpDiscoveryPages(PROTOCOL)
-    first_write = prior.advance(first)
-    second_write = prior.advance(second)
-    result = ScannerProcessResult(0, second.decode(), "synthetic", False, second, b"synthetic")
-    expected = project_observed_stdio(result, prior, PROTOCOL, "fixture", None, None)
+    if name == "before_deadline":
+        second = b"\n".join(second.splitlines()[:-1]) + b"\n"
+    expected = oracle()[name]
+    for frame in expected["writes"]:
+        frame[0] = frame[0].replace('"version":"3.63.0"', f'"version":"{__version__}"')
+    native = NativeRecorder()
     launches = []
+    deadline = time.monotonic() + 12
+    stderr = b"synthetic" if name == "complete" else b""
+    result = ScannerProcessResult(0, second.decode(), stderr.decode(), False, second, stderr)
 
     def process(command, **kwargs):
         launches.append(command)
         assert kwargs["deny_network"] is True
-        assert kwargs["input_text"] == _mcp_probe_input(PROTOCOL)
-        kwargs["stdin_exchange_deadline"](12345.0)
-        assert kwargs["stdin_exchange"](first) == first_write
-        assert kwargs["stdin_exchange"](second) == second_write
+        initial = oracle()["input"].replace('"version":"3.63.0"', f'"version":"{__version__}"')
+        assert kwargs["input_text"] == initial
+        kwargs["stdin_exchange_deadline"](deadline)
+        assert kwargs["stdin_exchange"](first) == (
+            expected["writes"][0][0].encode(),
+            expected["writes"][0][1],
+        )
+        if name != "no_final_callback":
+            assert kwargs["stdin_exchange"](second) == (
+                expected["writes"][1][0].encode(),
+                expected["writes"][1][1],
+            )
         return result
 
-    with patch.object(stdio, "run_bounded_scanner_process", side_effect=process):
-        actual = stdio.probe_selected(["fixture"], "fixture", None, None, native)
-    assert actual == expected
-    assert native.calls == ["begin", "advance"]
-    assert len(launches) == 1
-    assert native.deadlines[1] == 12345.0
+    if name == "explicit_runner":
+        with patch.object(
+            stdio,
+            "run_bounded_scanner_process",
+            side_effect=AssertionError("unexpected alternate launch"),
+        ):
+            actual = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
+    else:
+        with patch.object(stdio, "run_bounded_scanner_process", side_effect=process):
+            actual = stdio.probe_selected(["fixture"], "fixture", None, None, native)
+    assert_projection(actual, expected)
+    assert launches == [["fixture"]]
+    advances = ["advance"] if name == "no_final_callback" else ["advance", "advance"]
+    assert native.calls == ["begin", *advances, "prepare", "finish"]
+    assert native.deadlines[1 : 1 + len(advances)] == [deadline] * len(advances)
 
 
-def test_deep_final_capture_not_advanced_if_no_callback_was_made():
-    first, second = captures()
-    native = NativeStub()
-    prior = _McpDiscoveryPages(PROTOCOL)
-    first_write = prior.advance(first)
-    result = ScannerProcessResult(0, second.decode(), "", False, second, b"")
-    expected = project_observed_stdio(result, prior, PROTOCOL, "fixture", None, None)
-    launches = []
-
-    def process(command, **kwargs):
-        launches.append(command)
-        assert kwargs["stdin_exchange"](first) == first_write
-        return result
-
-    with patch.object(stdio, "run_bounded_scanner_process", side_effect=process):
-        actual = stdio.probe_selected(["fixture"], "fixture", None, None, native)
-    assert actual == expected
-    assert native.calls == ["begin", "advance"]
-    assert len(launches) == 1
-
-
+@pytest.mark.usefixtures("native_hook_force")
 def test_changed_final_capture_after_transition_fails_without_relaunch():
     first, second = captures()
-    native = NativeStub()
+    native = NativeRecorder()
     launches = []
 
     def process(command, **kwargs):
@@ -158,32 +157,11 @@ def test_changed_final_capture_after_transition_fails_without_relaunch():
         assert changed != second
         return ScannerProcessResult(0, changed.decode(), "", False, changed, b"")
 
-    with patch.object(stdio, "run_bounded_scanner_process", side_effect=process):
-        cases, trace = stdio.probe_selected(["fixture"], "fixture", None, None, native)
+    cases, trace = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
     assert trace is None and not cases[0].passed
-    assert native.calls == ["begin", "advance"]
-    assert len(launches) == 1
-
-
-def test_native_route_uses_the_existing_bounded_process_callable():
-    first, second = captures()
-    native = NativeStub()
-    prior = _McpDiscoveryPages(PROTOCOL)
-    first_write = prior.advance(first)
-    second_write = prior.advance(second)
-    result = ScannerProcessResult(0, second.decode(), "", False, second, b"")
-    expected = project_observed_stdio(result, prior, PROTOCOL, "fixture", None, None)
-
-    def process(command, **kwargs):
-        assert kwargs["deny_network"] is True
-        assert kwargs["stdin_exchange"](first) == first_write
-        assert kwargs["stdin_exchange"](second) == second_write
-        return result
-
-    with patch.object(stdio, "run_bounded_scanner_process", side_effect=AssertionError("unexpected alternate launch")):
-        actual = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
-    assert actual == expected
-    assert native.calls == ["begin", "advance"]
+    assert native.calls[:3] == ["begin", "advance", "advance"]
+    assert "finish" not in native.calls
+    assert launches == [["fixture"]]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="passive scanner exchange requires POSIX")
@@ -223,78 +201,30 @@ def test_bounded_runner_supplies_its_exact_exchange_deadline(monkeypatch):
     assert result.returncode == 0 and not result.timed_out and result.stdout_bytes == b"fixture\n"
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize(("expired", "changed"), [(True, False), (True, True), (False, False)])
 def test_callback_deadline_preserves_bound_capture_and_never_relaunches(expired, changed):
-    from dataclasses import asdict
-
-    from codex_plugin_scanner.native_mcp_discovery_transport import (
-        DiscoveryDeadlineExpiredError,
-        DiscoveryUnavailableError,
-    )
-
     first, _ = captures()
-    native = NativeStub()
-    calls = []
-    original = native.call
-
-    def transport(raw, **kwargs):
-        if json.loads(raw)["operation"] == "advance":
-            raise (
-                DiscoveryDeadlineExpiredError("fixture deadline")
-                if expired
-                else DiscoveryUnavailableError("fixture failure")
-            )
-        return original(raw, **kwargs)
-
-    native.call = transport
+    native = NativeRecorder()
+    native.failure = (
+        DiscoveryDeadlineExpiredError("fixture deadline") if expired else DiscoveryUnavailableError("fixture failure")
+    )
+    launches = []
 
     def process(command, **kwargs):
-        calls.append(command)
+        launches.append(command)
         assert kwargs["stdin_exchange"](first) == (b"", True)
         final = first.replace(b'"ttlMs":10', b'"ttlMs":11') if changed else first
         assert (final != first) is changed
         return ScannerProcessResult(0, final.decode(), "", False, final, b"")
 
-    def finish(call, state, capture, name, returncode, timed_out, stderr, attempted_modern, origin):
-        assert state["captured_bytes"] == 0
-        assert capture == first and timed_out is True and attempted_modern is True
-        observed = ScannerProcessResult(returncode, capture.decode(), stderr.decode(), timed_out, capture, stderr)
-        cases, trace = project_observed_stdio(observed, _McpDiscoveryPages(PROTOCOL), PROTOCOL, name, None, origin)
-        return json.loads(json.dumps({"cases": [asdict(case) for case in cases], "trace": asdict(trace)}))
-
-    with patch.object(stdio, "finalize", side_effect=finish) as finalized:
-        cases, trace = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
-    assert len(calls) == 1 and not all(case.passed for case in cases)
+    actual = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
+    cases, trace = actual
+    assert launches == [["fixture"]] and not all(case.passed for case in cases)
     if expired and not changed:
-        assert finalized.call_count == 1 and trace is not None
-        assert trace.timed_out and trace.captured_stdout_bytes == len(first) and not trace.discovery_complete
+        assert native.calls == ["begin", "advance", "prepare", "finish"]
+        assert_projection(actual, oracle()["timeout"])
+        assert trace is not None and trace.timed_out and trace.captured_stdout_bytes == len(first)
+        assert not trace.discovery_complete
     else:
-        assert finalized.call_count == 0 and trace is None
-
-
-def test_complete_before_deadline_is_not_discarded():
-    from dataclasses import asdict
-
-    first, deep = captures()
-    second = b"\n".join(deep.splitlines()[:-1]) + b"\n"
-    native = NativeStub()
-    prior = _McpDiscoveryPages(PROTOCOL)
-    first_write = prior.advance(first)
-    second_write = prior.advance(second)
-    result = ScannerProcessResult(0, second.decode(), "", False, second, b"")
-    expected = project_observed_stdio(result, prior, PROTOCOL, "fixture", None, None)
-    assert expected[1].discovery_complete
-
-    def process(command, **kwargs):
-        assert kwargs["stdin_exchange"](first) == first_write
-        assert kwargs["stdin_exchange"](second) == second_write
-        return result
-
-    def finish(call, state, capture, name, returncode, timed_out, stderr, attempted_modern, origin):
-        assert capture == second and timed_out is False
-        cases, trace = expected
-        return json.loads(json.dumps({"cases": [asdict(case) for case in cases], "trace": asdict(trace)}))
-
-    with patch.object(stdio, "finalize", side_effect=finish):
-        actual = stdio.probe_selected(["fixture"], "fixture", None, None, native, process_runner=process)
-    assert actual == expected
+        assert native.calls == ["begin", "advance"] and trace is None

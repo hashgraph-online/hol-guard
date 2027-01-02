@@ -19,7 +19,7 @@ pub(super) mod node_runtime;
 /// The read-only routes: the reason the resident gives and the profile it requires.
 pub(super) type Route = (&'static str, &'static str);
 
-const ROUTES: [Route; 10] = [
+pub(super) const ROUTES: [Route; 10] = [
     (
         "native_python_eval_readonly_containment_required",
         PYTHON_EVAL_PROFILE,
@@ -123,7 +123,7 @@ fn plain_call(
             .get("command")
             .and_then(Value::as_str)
             .and_then(|command| {
-                super::wrapper::route_core(command, workspace, home, route.1 == NODE_TOOL_PROFILE)
+                super::wrapper::route_core(command, workspace, home, nested::carries(route))
             })
             .and_then(|core| program(&core))
             .is_some_and(|(_, (_, _, kind))| kind == route_kind(route))
@@ -195,6 +195,8 @@ pub(super) fn run(
     // draws the receipt, then the command behind them is asked and run as the
     // plain run it is, with the inert settings carried into its environment.
     let behind;
+    let prefixed = carried.is_some();
+    let directory = nested.as_ref().map_or(workspace, |run| run.directory);
     let (payload, settings) = match carried {
         Some(Carried {
             settings,
@@ -209,8 +211,12 @@ pub(super) fn run(
     // A package test runs as the runner its script spells, under that
     // runner's route once the call as issued names the package route again.
     let package = kind == Kind::Package;
+    let project;
+    let (mut nested, mut directory) = (nested, directory);
     if package {
-        (argv, kind) = super::program::package_test(&argv, workspace)?;
+        (argv, kind, project) = super::program::package_test(&argv, workspace, directory)?;
+        directory = project.as_path();
+        nested = nested.map(|run| nested::Nested { directory, ..run });
     }
     let timeout = super::program::run_deadline(seconds).min(signals.run_seconds);
     let home = &authority.arguments.home;
@@ -220,8 +226,7 @@ pub(super) fn run(
         Kind::NodeTest => ("prepare_node", Some(NODE_TEST_PROFILE)),
         Kind::Git => ("prepare_git", Some(GIT_PROFILE)),
         Kind::Pytest => ("prepare", Some(PYTEST_PROFILE)),
-        // A package test resolves its own kind, so a tool body needs the tool
-        // profile rather than the package route's.
+        // A tool body of a package test needs the tool profile, not the route's.
         Kind::NodeTool => (
             "prepare_node_tool",
             Some(if package { NODE_TOOL_PROFILE } else { route.1 }),
@@ -229,13 +234,7 @@ pub(super) fn run(
         Kind::Package => return Err(Failure::unauthorized_at("readonly_package_unresolved")),
     };
     let mut plan = clock::time(Stage::Profile, || {
-        prepare(
-            operation,
-            &argv,
-            workspace,
-            nested.as_ref().map_or(workspace, |run| run.directory),
-            home,
-        )
+        prepare(operation, &argv, workspace, directory, home)
     })?;
     if profile.is_some_and(|profile| plan.profile_version != profile) {
         return Err(Failure::new(SANDBOX_UNAVAILABLE, INVALID_PLAN));
@@ -243,8 +242,13 @@ pub(super) fn run(
     plan.settings = settings;
     let underlying;
     let (payload, route) = if package {
-        authorize_route(authority, payload, route, Stage::Decision)?;
-        underlying = with_command(payload, &argv, None);
+        // A call from below its manifest is asked where the script will run.
+        let mut asked = payload.clone();
+        if let Some(run) = &nested {
+            asked.insert("cwd".to_owned(), json!(path_text(run.directory)?));
+        }
+        authorize_route(authority, &asked, route, Stage::Decision)?;
+        underlying = with_command(&asked, &argv, None);
         let route = match kind {
             Kind::Vitest => VITEST_ROUTE,
             // A test script holding a read-only tool run resolves to that
@@ -256,6 +260,9 @@ pub(super) fn run(
     } else {
         (payload, route)
     };
+    if let Some(run) = &nested {
+        run.verify(authority, payload, &plan, &argv, route, prefixed)?;
+    }
     match kind {
         Kind::Vitest => {
             return super::vitest::run(payload, workspace, authority, plan, timeout, signals)
@@ -267,9 +274,7 @@ pub(super) fn run(
     }
     // Asked again after planning, then for the planned argv except Git and
     // pytest, whose plans prove their own executable.
-    if let Some(run) = nested {
-        run.verify(authority, payload, &plan, &argv, route)?;
-    } else {
+    if nested.is_none() {
         authorize_route(authority, payload, route, Stage::SinkReceipt)?;
         if !matches!(kind, Kind::Git | Kind::Pytest) {
             authorize_route(

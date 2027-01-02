@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.claude-mem",
+  "version": "1.0.0",
+  "name": "Claude-Mem",
+  "description": "Cross-session persistent memory for AI coding agents over Streamable HTTP with OAuth 2.1 + PKCE and Dynamic Client Registration at https://cmem.ai/api/mcp. Read-only recall tools (search, timeline, get_observations, context, recent, memory_hub, memory_panel) inherit Guard defaults; persisting new memories (save_memory) and unlisted future tools require review. Off until enabled locally.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "ai.cmem",
+    "displayName": "Claude-Mem (thedotmack)",
+    "url": "https://github.com/thedotmack/claude-mem"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCloud",
+    "background": "#0F172A"
+  },
+  "homepage": "https://cmem.ai/docs/claude",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://cmem.ai/api/mcp",
+    "serverNames": [
+      "claude-mem",
+      "claude_mem",
+      "cmem"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "search",
+      "state": "inherit"
+    },
+    {
+      "name": "timeline",
+      "state": "inherit"
+    },
+    {
+      "name": "get_observations",
+      "state": "inherit"
+    },
+    {
+      "name": "context",
+      "state": "inherit"
+    },
+    {
+      "name": "recent",
+      "state": "inherit"
+    },
+    {
+      "name": "memory_hub",
+      "state": "inherit"
+    },
+    {
+      "name": "memory_panel",
+      "state": "inherit"
+    },
+    {
+      "name": "save_memory",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/thedotmack/claude-mem",
+    "https://cmem.ai/docs/claude",
+    "https://registry.modelcontextprotocol.io/v0/servers?search=ai.cmem/claude-mem"
+  ],
+  "saferAlternatives": [
+    "Use progressive recall (search, then timeline, then get_observations for selected IDs) to keep read scope minimal.",
+    "Review save_memory calls before approval so secrets, credentials, or private tokens are never persisted to remote memory.",
+    "For local-only SQLite storage with no remote endpoint, run npx -y claude-mem@17.18.1 mcp locally instead of connecting to cmem.ai."
+  ]
+}

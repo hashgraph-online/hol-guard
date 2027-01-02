@@ -226,8 +226,8 @@ def write_home_tree(home: Path) -> None:
     # The live Gauntlet's web project with installed dependencies and a linked cluster config.
     write_storefront(home)
     _write(home / "kubeconfig.yaml", KUBECONFIG)
-    # A cluster file whose login is written in the file, as a managed cluster's download is.
-    _write(home / "clusters" / "login.yaml", KUBECONFIG_WITH_LOGIN)
+    # A cluster file with a login, in a project where an agent could have written it.
+    _write(home / "Code" / "org" / "login-cluster.yaml", KUBECONFIG_WITH_LOGIN)
     # Connectors Guard has no decision for: a local CLI with its state directory, and harness MCP servers.
     write_connectors(home)
     # A headless browser installed in the user's own launcher directory, which a session names by its path.

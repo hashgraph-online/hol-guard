@@ -3,7 +3,6 @@
 import json
 
 import pytest
-
 from codex_plugin_scanner import artifact_graph
 from codex_plugin_scanner.artifact_graph import build_artifact_graph
 from codex_plugin_scanner.models import PackageSummary, ScanResult
@@ -12,7 +11,9 @@ from codex_plugin_scanner.models import PackageSummary, ScanResult
 @pytest.mark.parametrize("fallback", [False, True])
 def test_public_graph_and_release_comparison_withhold_private_endpoints(monkeypatch, fallback):
     if fallback:
-        monkeypatch.setattr(artifact_graph, "_request", lambda *_args, **_kwargs: None)
+        from codex_plugin_scanner.guard.mdm import runtime_request
+
+        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
     expected = ["network_destinations:https://api.example.test:8443", "tools:search"]
     local = (
         "network_destinations:http://localhost:8080",
@@ -35,6 +36,12 @@ def test_public_graph_and_release_comparison_withhold_private_endpoints(monkeypa
         declared_capabilities=local,
         packages=(PackageSummary("mcp", "mcp-server", "example", declared_capabilities=local),),
     )
+    if fallback:
+        with pytest.raises(artifact_graph.ArtifactGraphUnavailableError):
+            artifact_graph.project_artifact_graph(result)
+        with pytest.raises(artifact_graph.ArtifactGraphUnavailableError):
+            artifact_graph.public_capabilities(local, snapshot=True)
+        return
     graph, labels = artifact_graph.project_artifact_graph(result)
     assert labels == expected
     assert artifact_graph.public_capabilities(local, snapshot=True) == expected

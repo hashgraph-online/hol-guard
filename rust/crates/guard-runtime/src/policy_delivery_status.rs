@@ -242,6 +242,54 @@ fn render(payload: &Value) -> String {
     lines.join("\n")
 }
 
+// A passive display operation has no Guard-home access, lease, or authority
+// effects. A verified bundled scanner helper can project these supplied facts
+// without starting a second resident or borrowing the selected runtime's role.
+pub(crate) const DISPLAY_FEATURE: &str = "native-policy-passive-display-v1";
+pub(crate) const COMMAND: &str = "policy-passive-display";
+const SCHEMA: &str = "guard.policy-passive-display.v1";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisplayRequest {
+    schema: String,
+    operation: String,
+    facts: Value,
+}
+
+pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
+    use sha2::{Digest, Sha256};
+    const INVALID: &str = "policy_passive_display_invalid";
+    if bytes.len() > crate::MAX_NATIVE_REQUEST_BYTES {
+        return Err(INVALID.to_owned());
+    }
+    let input: DisplayRequest = serde_json::from_slice(bytes).map_err(|_| INVALID.to_owned())?;
+    if input.schema != SCHEMA || !input.facts.is_object() {
+        return Err(INVALID.to_owned());
+    }
+    let result = match input.operation.as_str() {
+        "report" => dispatch(&input.facts).map_err(str::to_owned)?,
+        "local" => project_local(&input.facts),
+        "delivery" => project_delivery(&input.facts),
+        "render" => json!({"text":render(&input.facts)}),
+        _ => return Err(INVALID.to_owned()),
+    };
+    let reply = json!({
+        "schema": SCHEMA,
+        "request_sha256": format!("{:x}", Sha256::digest(bytes)),
+        "operation":input.operation,
+        "result":result
+    });
+    if serde_json::to_vec(&reply)
+        .map_err(|_| INVALID.to_owned())?
+        .len()
+        >= crate::MAX_NATIVE_RESPONSE_BYTES
+    {
+        return Err(INVALID.to_owned());
+    }
+    Ok(reply)
+}
+
 #[cfg(test)]
 #[path = "policy_delivery_status_tests.rs"]
 mod tests;

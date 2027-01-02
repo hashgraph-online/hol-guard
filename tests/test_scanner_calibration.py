@@ -4,7 +4,6 @@ import json
 from copy import deepcopy
 
 import pytest
-
 from codex_plugin_scanner.integrations.cisco_mcp_scanner import CiscoIntegrationStatus, CiscoMcpScanSummary
 from codex_plugin_scanner.models import CategoryResult, CheckResult, ScanResult
 from codex_plugin_scanner.verification import VerificationResult
@@ -14,7 +13,13 @@ from scripts.scanner_calibration import compare_reports, run_calibration, summar
 
 @pytest.fixture(scope="module")
 def report():
-    return run_calibration()
+    # Module-scoped setup precedes the function-scoped native-regression env.
+    from tests.native_runtime_fixtures import _resolve_native_hook_runtime
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("HOL_GUARD_NATIVE", "force")
+        patch.setenv("HOL_GUARD_NATIVE_BINARY", str(_resolve_native_hook_runtime()))
+        return run_calibration()
 
 
 def test_corpus_reports_labeled_outcomes_without_fixture_contents(report):

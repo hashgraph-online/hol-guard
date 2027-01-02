@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result, _parse_mcp_messages, _tool_inventory
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 from codex_plugin_scanner.mcp_tool_schema import valid_tool_schemas
 from codex_plugin_scanner.verification import _prefixed_traces
@@ -100,6 +99,7 @@ def test_local_schema_targets_in_older_drafts(keyword, target, valid):
     assert valid_tool_schemas([{"inputSchema": schema}]) is valid
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("failure", [ImportError, KeyError])
 def test_missing_schema_analyzer_withholds_discovery(tmp_path, monkeypatch, failure):
     def unavailable():
@@ -121,6 +121,7 @@ def test_missing_schema_analyzer_withholds_discovery(tmp_path, monkeypatch, fail
     assert "private-marker" not in repr((cases, trace))
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize(("exit_code", "timeout"), [(1, False), (-9, False), (0, True)])
 def test_complete_replies_cannot_override_process_failure(tmp_path, monkeypatch, exit_code, timeout):
     stdout = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
@@ -141,6 +142,7 @@ def test_complete_replies_cannot_override_process_failure(tmp_path, monkeypatch,
     assert not trace.capabilities and trace.tool_inventory_sha256 is None
 
 
+@pytest.mark.usefixtures("native_hook_force")
 def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path, monkeypatch):
     stdout = b'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
     stdout += b'{"jsonrpc":"2.0","id":2,"result":{"tools":[],"extra":"\xc3\xa9"}}'
@@ -162,6 +164,7 @@ def test_stdio_receipt_counts_captured_bytes_before_diagnostic_escaping(tmp_path
     assert capture(b"")
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("framed", [False, True])
 @pytest.mark.parametrize(
     "fields",
@@ -210,94 +213,7 @@ def test_repository_detects_tool_swaps_even_with_duplicate_display_names():
     assert bound("first", "a") in before
 
 
-def test_contract_digest_ignores_order_and_page_boundaries_but_tracks_same_count_changes():
-    first = {"name": "fixture-one", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}
-    second = {"name": "fixture-two", "inputSchema": {"type": "object"}}
-
-    def inventory(*pages):
-        replies = {index: {"result": {"tools": tools}} for index, tools in enumerate(pages)}
-        return _tool_inventory(replies, list(replies))
-
-    baseline = inventory([first, second])
-    assert inventory([second], [dict(reversed(first.items()))]) == baseline
-    assert baseline[1] == {"readOnly": 1, "unknown": 1}
-    for change in (
-        {"name": "fixture-replacement"},
-        {"inputSchema": {"type": "object", "required": ["value"]}},
-        {"outputSchema": {"type": "object"}},
-        {"description": "Updated fixture description"},
-        {"annotations": {"destructiveHint": True}},
-    ):
-        assert inventory([first | change, second])[0] != baseline[0]
-
-
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        ("0.0", "1e-400"),
-        ("1.0", "1.00000000000000001"),
-        ("0.5", "0.50000000000000001"),
-        ("9007199254740992.0", "9007199254740993.0"),
-    ],
-)
-def test_inventory_preserves_numeric_schema_changes_lost_by_float_rounding(before, after):
-    def digest(left, right):
-        schema = {"type": "object", "properties": {"amount": {"minimum": "LEFT", "maximum": "RIGHT"}}}
-        result = {"tools": [{"name": "fixture", "inputSchema": schema}]}
-        raw = json.dumps({"jsonrpc": "2.0", "id": 2, "result": result})
-        (message,) = _parse_mcp_messages(raw.replace('"LEFT"', left).replace('"RIGHT"', right))
-        return _tool_inventory({2: message}, [2])[0]
-
-    assert digest(before, before) != digest(after, before)
-    assert digest(before, after) != digest(after, before)
-    equivalent = "10e-401" if after == "1e-400" else after + "0"
-    assert digest(after, before) == digest(equivalent, before)
-
-
-def test_hints_never_infer_read_only_from_missing_invalid_or_conflicting_metadata():
-    tools = [
-        {"name": "fixture", "inputSchema": {"type": "object"}, "annotations": hints}
-        for hints in (
-            None,
-            {},
-            {"idempotentHint": True},
-            {"readOnlyHint": 1},
-            {"readOnlyHint": True, "destructiveHint": "false"},
-            {"readOnlyHint": True, "destructiveHint": True},
-            {"readOnlyHint": False, "destructiveHint": False},
-        )
-    ]
-    _, counts = _tool_inventory({2: {"result": {"tools": tools}}}, [2])
-    assert counts == {"unknown": 5, "destructive": 1, "write": 1}
-
-
-@pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
-@pytest.mark.parametrize(
-    ("fields", "modern_pass", "legacy_pass"),
-    [
-        ({"name": ""}, False, False),
-        ({"name": " "}, False, False),
-        ({"name": 5}, False, False),
-        ({"name": None}, False, False),
-        ({"inputSchema": None}, False, False),
-        ({"inputSchema": {"type": "array"}}, False, False),
-        ({"outputSchema": []}, False, False),
-        ({"outputSchema": {"type": "array"}}, True, False),
-        ({"outputSchema": {"type": "object"}}, True, True),
-        ({}, True, True),
-    ],
-)
-def test_tool_list_schema_shapes(protocol, fields, modern_pass, legacy_pass):
-    tool = {"name": "fixture-reader", "inputSchema": {"type": "object"}} | fields
-    tool = {key: value for key, value in tool.items() if value is not None}
-    result = {"tools": [tool]}
-    if protocol == "2026-07-28":
-        result.update(resultType="complete", ttlMs=0, cacheScope="private")
-    expected = modern_pass if protocol == "2026-07-28" else legacy_pass
-
-    assert (_complete_list_result({"result": result}, "tools", protocol) is not None) is expected
-
-
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 @pytest.mark.parametrize("protocol", ["2026-07-28", "2025-11-25"])
 @pytest.mark.parametrize(
