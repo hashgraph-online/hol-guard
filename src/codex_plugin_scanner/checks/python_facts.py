@@ -106,7 +106,7 @@ class ParserFacts:
         # Explicit breadth-first order preserves the historical CPython walk
         # while guaranteeing each descendant ID is greater than its ancestor.
         self.ids = {}
-        pending = deque([tree])
+        pending: deque[ast.AST] = deque([tree])
         count = 0
         while pending:
             node = pending.popleft()
