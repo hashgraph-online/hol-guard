@@ -327,3 +327,57 @@ fn a_stalled_evidence_submission_retires_the_library_without_retrying() {
         resident.stop();
     }
 }
+
+#[test]
+fn full_queue_returns_unavailable_without_retiring_healthy_resident() {
+    let _registry = RESIDENT_REGISTRY_TEST_LOCK.lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let guard_home = home.path().join("guard-home").display().to_string();
+    let script = r#"
+        while IFS= read -r line; do
+            id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9]*\).*/\1/p')
+            printf '{"id":%s,"ok":"alive"}\n' "$id"
+        done
+    "#;
+    let config = ReadConfig::from_line(
+        &serde_json::to_vec(&json!({
+            "schema": crate::daemon_edge::reads::HANDSHAKE_SCHEMA,
+            "auth_token": "library-test-value",
+            "guard_home": guard_home,
+            "store_path": home.path().join("guard.db"),
+            "source": "default",
+            "busy_timeout_ms": 2000,
+            "cli_command": ["/bin/sh", "-c", script],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let resident = start_resident(&config).unwrap();
+    residents()
+        .lock()
+        .unwrap()
+        .insert(guard_home.clone(), Arc::clone(&resident));
+    // Simulate a momentarily full input queue.
+    resident
+        .queued_bytes
+        .store(MAX_QUEUED_BYTES, Ordering::SeqCst);
+    assert_eq!(
+        call_resident_within(&config, "hook.warm", json!({}), Duration::from_secs(2)),
+        Err(CallError::Unavailable)
+    );
+    // The healthy resident must remain registered and serve subsequent calls once drained.
+    let still_same = residents()
+        .lock()
+        .unwrap()
+        .get(&guard_home)
+        .is_some_and(|current| Arc::ptr_eq(current, &resident));
+    assert!(still_same, "full queue must not retire a healthy resident");
+    resident.queued_bytes.store(0, Ordering::SeqCst);
+    assert_eq!(
+        call_resident_within(&config, "hook.warm", json!({}), Duration::from_secs(2)),
+        Ok(json!("alive"))
+    );
+    if let Some(resident) = residents().lock().unwrap().remove(&guard_home) {
+        resident.stop();
+    }
+}
