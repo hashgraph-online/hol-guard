@@ -49,6 +49,10 @@ runs:
   - run: uv sync --frozen --no-dev --group ci-test --python ${{ inputs.python-version }}
     shell: bash
   - name: Run cross-version compatibility contracts
+    # The scanner no longer has a Python implementation. Use the current
+    # compiled runtime already verified and downloaded above for this suite.
+    env:
+      HOL_GUARD_NATIVE_REGRESSION: "1"
     run: uv run --no-sync pytest tests/test_cli.py tests/test_verification.py tests/test_action_runner.py tests/test_cisco_install_surfaces.py
       tests/test_policy.py --tb=short
     shell: bash
