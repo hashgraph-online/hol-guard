@@ -131,7 +131,12 @@ fn digest(consent: &Consent, asker: &str, text: &str, continues: Option<&str>) -
 fn clean(text: &str) -> bool {
     let limit = Instant::now() + Duration::from_secs(2);
     let scan = guard_scanner::scan_text(text, true, false, text.len(), Some(limit));
-    !scan.budget_exhausted && scan.bytes_scanned == text.len() && scan.matches.is_empty()
+    let read = !scan.budget_exhausted && scan.bytes_scanned == text.len();
+    // The second scan also decodes text, so an encoded key is found too.
+    read && scan.matches.is_empty()
+        && guard_scanner::secret_detection::scan_secret_text(text, "", "text", None, 1)
+            .findings
+            .is_empty()
 }
 
 fn gone(question: &str) -> Value {

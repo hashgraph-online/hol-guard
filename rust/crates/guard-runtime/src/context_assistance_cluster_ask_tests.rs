@@ -135,6 +135,23 @@ fn a_question_with_a_key_in_it_is_not_sent() {
     assert!(clean("Should I lease or buy a car?"));
     let key = format!("ghp_{}", "aB3dE5gH7j".repeat(4));
     assert!(!clean(&format!("Why does {key} not work?")));
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&key);
+    assert!(!clean(&format!("What does {encoded} mean?")), "encoded");
+}
+
+#[test]
+fn ordinary_questions_are_sent() {
+    for text in [
+        "How do I keep my password safe?",
+        "What changed in commit 3f2a9c1d5e7b8a6f4c0d9e2b1a7f6c5d4e3b2a19?",
+        "Is 123e4567-e89b-42d3-a456-426614174000 a valid id?",
+        "Is https://example.com/docs/getting-started?tab=install a good guide?",
+        "Why does `const token = await getToken()` return undefined?",
+        "What does aGVsbG8gd29ybGQsIGhvdyBhcmUgeW91PyE= say?",
+    ] {
+        assert!(clean(text), "{text}");
+    }
 }
 
 #[test]

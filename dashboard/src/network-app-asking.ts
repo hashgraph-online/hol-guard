@@ -24,9 +24,10 @@ function useReturn(back: () => void) {
   }, [back]);
 }
 
-/** Guard’s own answer that there is nothing to show: an older version, or a device that isn’t in this Cluster. */
+/** Guard’s own answer that there is nothing to show: an older version, or a device that isn’t in this Cluster. Its codes carry a prefix, such as context_scope_denied. */
 function nothingToShow(cause: unknown) {
-  return cause instanceof ContextAssistanceApiError && /(^invalid_context_input|^demo_unavailable|request_invalid|scope_denied)$/.test(cause.code);
+  return cause instanceof ContextAssistanceApiError
+    && ["invalid_context_input", "demo_unavailable", "request_invalid", "scope_denied"].some(code => cause.code.endsWith(code));
 }
 
 /** Whether your apps can ask this Cluster, and the way to stop them. */
