@@ -1647,6 +1647,7 @@ mod skill_identity_inspect;
 mod skill_identity_platform;
 mod skill_identity_walk;
 mod skill_workflow_preflight_op;
+mod sqlite_schema_literals;
 mod sqlite_store_approval_schema;
 mod sqlite_store_auxiliary_schema;
 mod sqlite_store_command_activity_schema;

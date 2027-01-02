@@ -10,6 +10,7 @@ from .store_local_cli_capabilities import ensure_local_cli_capability_table
 from .store_local_cli_context import ensure_local_cli_context_columns
 from .store_local_cli_regroup import regroup_pending_connector_reviews
 from .store_mcp_catalog import rebuild_tool_authority
+from .store_structural_sql import schema_sql as _schema_sql
 
 LOCAL_CLI_SCHEMA_VERSION: Final = 14
 _V1_CHECKSUM: Final = hashlib.sha256(b"hol-guard.local-cli-allowlist.schema.v1").hexdigest()
@@ -69,15 +70,7 @@ def ensure_local_cli_schema(connection: sqlite3.Connection, *, for_read: bool = 
                 # A current schema needs no writes. In particular, INSERT OR
                 # IGNORE would acquire a writer lock on an authorization read.
                 return
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_schema_migration (
-            singleton integer primary key check (singleton = 1),
-            version integer not null,
-            checksum text not null
-        )
-        """
-    )
+    _ = connection.execute(_schema_sql("LOCAL_CLI_MARKER_0", "first", 8))
     row = cast(
         object,
         connection.execute("select version, checksum from local_cli_schema_migration where singleton = 1").fetchone(),
@@ -179,48 +172,9 @@ def ensure_local_cli_schema(connection: sqlite3.Connection, *, for_read: bool = 
                 store_version=version,
                 supported_version=LOCAL_CLI_SCHEMA_VERSION,
             )
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_observation (
-            cli_id text primary key,
-            identity_hash text not null,
-            kind text not null check (kind in ('executable', 'script')),
-            name text not null,
-            interpreter_name text,
-            example_label text not null,
-            observed_count integer not null check (observed_count >= 1),
-            last_seen_at text not null,
-            source_path text,
-            help_status text,
-            surface text not null default 'cli' check (surface in ('cli', 'mcp', 'package-scripts')),
-            server_identity_hash text,
-            server_command text,
-            server_args_hash text,
-            source_label text,
-            remote_origin text,
-            declared_sources_json text
-        )
-        """
-    )
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_grant (
-            cli_id text primary key,
-            identity_hash text not null,
-            state text not null check (state in ('allowed', 'blocked')),
-            revision integer not null check (revision >= 1),
-            updated_at text not null
-        )
-        """
-    )
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_authority (
-            singleton integer primary key check (singleton = 1),
-            revision integer not null check (revision >= 0)
-        )
-        """
-    )
+    _ = connection.execute(_schema_sql("LOCAL_CLI_OBSERVATION_0", "first", 8))
+    _ = connection.execute(_schema_sql("LOCAL_CLI_GRANT_0", "first", 8))
+    _ = connection.execute(_schema_sql("LOCAL_CLI_AUTHORITY_0", "first", 8))
     _ = connection.execute("insert or ignore into local_cli_authority (singleton, revision) values (1, 0)")
     _ensure_command_tables(connection)
     _ensure_mcp_catalog_table(connection)
@@ -260,26 +214,7 @@ def _migrate_v2_to_v3(connection: sqlite3.Connection) -> None:
 
 def _migrate_v3_to_v4(connection: sqlite3.Connection) -> None:
     _ = connection.execute("alter table local_cli_observation rename to local_cli_observation_v3")
-    _ = connection.execute(
-        """
-        create table local_cli_observation (
-            cli_id text primary key,
-            identity_hash text not null,
-            kind text not null check (kind in ('executable', 'script')),
-            name text not null,
-            interpreter_name text,
-            example_label text not null,
-            observed_count integer not null check (observed_count >= 1),
-            last_seen_at text not null,
-            source_path text,
-            help_status text,
-            surface text not null default 'cli' check (surface in ('cli', 'mcp', 'package-scripts')),
-            server_identity_hash text,
-            server_command text,
-            server_args_hash text
-        )
-        """
-    )
+    _ = connection.execute(_schema_sql("LOCAL_CLI_OBSERVATION_V4_0", "first", 8))
     _ = connection.execute(
         """
         insert into local_cli_observation (
@@ -359,109 +294,34 @@ def _migrate_v7_to_v8(connection: sqlite3.Connection) -> None:
 def _ensure_mcp_provider_catalog_table(connection: sqlite3.Connection) -> None:
     _ensure_mcp_provider_grant_table(connection)
     _ensure_provider_authority_table(connection)
-    connection.execute(
-        """create table if not exists local_mcp_provider_action (
-            cli_id text not null,
-            identity_hash text not null,
-            provider text not null check (provider = 'composio'),
-            tool_slug text not null,
-            toolkit text not null,
-            description text not null,
-            input_schema_json text not null,
-            authority_hash text not null,
-            full_schema integer not null check (full_schema in (0, 1)),
-            source_tool text not null,
-            revision integer not null check (revision >= 1),
-            updated_at text not null,
-            primary key (cli_id, identity_hash, provider, tool_slug)
-        )"""
-    )
+    connection.execute(_schema_sql("LOCAL_CLI_PROVIDER_ACTION_0"))
 
 
 def _ensure_mcp_provider_grant_table(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        """create table if not exists local_mcp_provider_grant (
-            cli_id text not null,
-            identity_hash text not null,
-            tool_slug text not null,
-            state text not null check (state in ('review', 'block')),
-            updated_at text not null,
-            primary key (cli_id, identity_hash, tool_slug)
-        )"""
-    )
+    connection.execute(_schema_sql("LOCAL_CLI_PROVIDER_GRANT_0"))
 
 
 def _ensure_provider_authority_table(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        """create table if not exists local_mcp_provider_authority (
-            cli_id text not null, identity_hash text not null, digest text not null,
-            primary key (cli_id, identity_hash)
-        )"""
-    )
+    connection.execute(_schema_sql("LOCAL_CLI_PROVIDER_AUTHORITY_0"))
 
 
 def _ensure_mcp_catalog_table(connection: sqlite3.Connection) -> None:
     _ensure_mcp_tool_authority_table(connection)
     _ensure_workflow_proposal_table(connection)
-    _ = connection.execute(
-        """
-        create table if not exists local_mcp_catalog (
-            cli_id text primary key,
-            identity_hash text not null,
-            catalog_json text not null,
-            revision integer not null check (revision >= 1),
-            updated_at text not null,
-            last_complete_at text
-        )
-        """
-    )
+    _ = connection.execute(_schema_sql("LOCAL_CLI_MCP_CATALOG_0", "first", 8))
 
 
 def _ensure_mcp_tool_authority_table(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        """create table if not exists local_mcp_tool_authority (
-            cli_id text not null, identity_hash text not null, tool_name text not null,
-            catalog_revision integer not null, authority_hash text not null,
-            primary key (cli_id, identity_hash, tool_name)
-        )"""
-    )
+    connection.execute(_schema_sql("LOCAL_CLI_TOOL_AUTHORITY_0"))
 
 
 def _ensure_workflow_proposal_table(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        """create table if not exists local_mcp_workflow_proposal (
-            cli_id text not null, identity_hash text not null, proposal_id text not null,
-            proposal_json text not null, seen_at text not null,
-            primary key (cli_id, identity_hash, proposal_id)
-        )"""
-    )
+    connection.execute(_schema_sql("LOCAL_CLI_WORKFLOW_PROPOSAL_0"))
 
 
 def _ensure_command_tables(connection: sqlite3.Connection) -> None:
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_command (
-            cli_id text not null,
-            command_id text not null,
-            name text not null,
-            usage text not null,
-            description text not null,
-            parent_id text,
-            sort_index integer not null check (sort_index >= 0),
-            primary key (cli_id, command_id)
-        )
-        """
-    )
-    _ = connection.execute(
-        """
-        create table if not exists local_cli_command_grant (
-            cli_id text not null,
-            command_id text not null,
-            state text not null check (state in ('inherit', 'allow', 'review', 'block')),
-            primary key (cli_id, command_id)
-        )
-        """
-    )
+    _ = connection.execute(_schema_sql("LOCAL_CLI_COMMAND_0", "first", 8))
+    _ = connection.execute(_schema_sql("LOCAL_CLI_COMMAND_GRANT_0", "first", 8))
 
 
 def _table_column_names(connection: sqlite3.Connection, table: str) -> set[str]:
