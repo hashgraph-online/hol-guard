@@ -83,6 +83,8 @@ pub(crate) enum Request {
     ConnectClusterPeers {
         #[serde(default)]
         task_coordination: bool,
+        #[serde(default)]
+        task_introductions: bool,
         request_id: String,
         scope_id: String,
         network_id: String,

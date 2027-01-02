@@ -1,8 +1,23 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
-// The adapter supplies the existing shared task key. Only a pair-specific
-// tag crosses the encrypted link. An omitted key means project-wide progress.
+// Only a peer send and a stop share this fence. Never hold the journal or
+// state mutex across transport. Contention is reported before claiming a stop.
+pub(super) fn ordered<T>(
+    home: &Path,
+    operation: impl FnOnce() -> Result<T, (u16, Value)>,
+) -> Result<T, (u16, Value)> {
+    let lock =
+        crate::resident_state::private_lock_file(&home.join(".cluster-peer-send.lock"), home)
+            .map_err(|_| changed())?;
+    #[cfg(windows)]
+    let (lock, _directory_binding) = lock;
+    crate::resident_state::try_lock_exclusive_briefly(&lock)
+        .map_err(|_| (409, json!({"error":"peer_delivery_busy"})))?;
+    operation()
+}
+
+// Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
 pub(super) fn task_tag(link: &str, task: Option<&str>) -> Result<Option<String>, (u16, Value)> {
     task.map(|key| {
         if key.is_empty()
@@ -28,24 +43,34 @@ pub(super) fn status_value(value: &str) -> bool {
 
 // Accept a closed vocabulary in both directions. The receiver resolves
 // the opaque tag against its own approved CIGAR records.
-fn question_kind(text: &str, coordination: bool) -> Option<&str> {
+fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
     if text == "status" {
         return Some("status");
     }
     let (kind, tag) = text.split_once(':')?;
+    // An introduction carries only an opaque task reference. A recipient
+    // must never infer or disclose an existing note from this request.
+    if kind == "invite_help" {
+        return (peer.task_coordination
+            && peer.task_introductions
+            && project_brief::shared_reference(tag))
+        .then_some(kind);
+    }
     if !delivery::is_digest(tag) {
         return None;
     }
     match kind {
         "status" => Some("status"),
-        "offer_help" | "request_help" | "request_review" if coordination => Some(kind),
+        "offer_help" | "request_help" | "request_review" if peer.task_coordination => Some(kind),
         _ => None,
     }
 }
 
 pub(super) fn decision(kind: &str, text: &str) -> bool {
     match kind {
-        "request_help" | "offer_help" => matches!(text, "available" | "declined" | "unknown"),
+        "invite_help" | "request_help" | "offer_help" => {
+            matches!(text, "available" | "declined" | "unknown")
+        }
         "request_review" => matches!(text, "ready" | "needs_changes" | "unknown"),
         _ => false,
     }
@@ -82,7 +107,10 @@ pub(super) fn return_route(
             project,
             ..
         } => {
-            if !is_uuid(conversation) || !delivery::is_digest(project) {
+            if !is_uuid(conversation)
+                || !delivery::is_digest(project)
+                || task.as_ref() == Some(conversation)
+            {
                 return Err(changed());
             }
             let original = hex::encode(Sha256::digest(
@@ -136,6 +164,47 @@ pub(super) struct Dispatch<'a> {
 }
 
 impl Dispatch<'_> {
+    pub(super) fn save_note(
+        &self,
+        slot: String,
+        expiry: &str,
+        action: &Step,
+    ) -> Result<(Endpoint, Value), (u16, Value)> {
+        let Step::SetTeammateNote {
+            task,
+            local_task,
+            text,
+            ..
+        } = action
+        else {
+            return Err(changed());
+        };
+        if !text.is_empty() && !status_value(text) {
+            return Err((409, json!({"error":"peer_status_only"})));
+        }
+        if local_task.is_some() && task.is_none() {
+            return Err(changed());
+        }
+        let mut updated = self.endpoint.clone();
+        let binding = task_tag(&self.peer.link, task.as_deref())?
+            .zip(task.clone())
+            .map(|(tag, shared_key)| project_brief::Task {
+                tag,
+                shared_key,
+                local_task: local_task.clone(),
+            });
+        let result = project_brief::set_peer_note(
+            self.home,
+            &mut updated.peer_notes,
+            slot,
+            binding,
+            self.epoch,
+            expiry,
+            text,
+        )?;
+        Ok((updated, result))
+    }
+
     pub(super) fn ask(
         &self,
         request: &str,
@@ -144,6 +213,15 @@ impl Dispatch<'_> {
         expiry: &str,
         origin: Option<String>,
     ) -> Reply {
+        if text == "invite_help" {
+            let task = task.ok_or_else(changed)?;
+            if task == request || task == self.handle || task == self.peer.link {
+                return Err(changed());
+            }
+            let mut receipt = self.send(request, &format!("invite_help:{task}"), expiry, origin)?;
+            receipt["task"] = json!(task);
+            return Ok(receipt);
+        }
         let tag = task_tag(&self.peer.link, task)?;
         if text != "status"
             && !(self.peer.task_coordination
@@ -194,7 +272,7 @@ impl Dispatch<'_> {
         let text = doc["text"]
             .as_str()
             .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
-        question_kind(text, self.peer.task_coordination)?;
+        question_kind(text, self.peer)?;
         Some((id, text.to_owned()))
     }
 
@@ -222,11 +300,7 @@ impl Dispatch<'_> {
         let kind = if reply {
             None
         } else {
-            Some(
-                question_kind(text, peer.task_coordination)
-                    .ok_or_else(changed)?
-                    .to_owned(),
-            )
+            Some(question_kind(text, peer).ok_or_else(changed)?.to_owned())
         };
         if let Some(done) = endpoint.completed.iter().find(|e| {
             e.request == request
