@@ -304,3 +304,89 @@ fn an_inclusion_glob_or_disabled_ignores_widen_an_rg_search() {
         assert!(!rg_widens_reach(&words(arguments)), "{arguments}");
     }
 }
+
+/// Folders removed when the test ends, passed or not.
+struct Removed([PathBuf; 2]);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        for folder in &self.0 {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
+/// A live GnuPG lock is two names of one file in one folder and holds no key.
+/// A name that only looks like a lock, or a lock with a name elsewhere, counts.
+#[test]
+fn a_gnupg_lock_hides_no_second_name() {
+    use crate::shell_secret_read_links::no_credential_has_a_second_name as proven;
+    let ws = workspace("protected-lock", true).canonicalize().unwrap();
+    let home = guard_home("lock-home", &[]);
+    let _removed = Removed([ws.clone(), home.clone()]);
+    let store = home.join(".gnupg");
+    std::fs::create_dir_all(&store).unwrap();
+    let lock = store.join("pubring.kbx.lock");
+    std::fs::write(&lock, "1\n").unwrap();
+    std::fs::hard_link(&lock, store.join(".#lk0x1.example.1")).unwrap();
+    let proven = || proven(&ws, Some(&home), std::time::Duration::from_secs(5));
+    assert!(proven());
+    for name in ["recovery.locked.key", "recovery.lock"] {
+        let key = store.join(name);
+        std::fs::write(&key, "SYNTHETIC_MARKER_ONLY\n").unwrap();
+        assert!(proven(), "{name}");
+        let linked = ws.join("notes.txt");
+        std::fs::hard_link(&key, &linked).unwrap();
+        assert!(!proven(), "{name}");
+        assert!(
+            super::searches_a_linked_secret(
+                &model("grep -rn marker ."),
+                &ws,
+                Some(home.to_str().unwrap())
+            ),
+            "{name}"
+        );
+        std::fs::remove_file(linked).unwrap();
+        std::fs::remove_file(key).unwrap();
+    }
+}
+
+/// A package tree too large to scan does not stop a search when no credential
+/// has a second name. One that has keeps the stop, whether it is the
+/// project's own or one of the home folder, and so does a proof that ran out
+/// of time.
+#[test]
+fn a_large_project_is_searched_unless_a_credential_has_a_second_name() {
+    use crate::shell_secret_read_links::no_credential_has_a_second_name as proven;
+    use std::time::Duration;
+    let ws = workspace("protected-large", true).canonicalize().unwrap();
+    let home = guard_home("large-home", &[]);
+    let _removed = Removed([ws.clone(), home.clone()]);
+    std::fs::write(ws.join(".env"), "KEY=SYNTHETIC_MARKER_ONLY\n").unwrap();
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_ed25519"), "SYNTHETIC_MARKER_ONLY\n").unwrap();
+    for folder in 0..21 {
+        let package = ws.join(format!("node_modules/p{folder}"));
+        std::fs::create_dir_all(&package).unwrap();
+        for file in 0..1_000 {
+            std::fs::write(package.join(format!("f{file}.js")), "").unwrap();
+        }
+    }
+    let stops = |command: &str| {
+        super::searches_a_linked_secret(&model(command), &ws, Some(home.to_str().unwrap()))
+    };
+    let searches = ["rg -n marker", "grep -rn marker ."];
+    for command in searches {
+        assert!(!stops(command), "{command}");
+    }
+    assert!(!proven(&ws, Some(&home), Duration::ZERO));
+    for credential in [ws.join(".env"), home.join(".ssh/id_ed25519")] {
+        let linked = ws.join("node_modules/p3/notes.txt");
+        std::fs::hard_link(&credential, &linked).unwrap();
+        for command in searches {
+            assert!(stops(command), "{command} {}", credential.display());
+        }
+        std::fs::remove_file(linked).unwrap();
+    }
+    assert!(!stops("rg -n marker"));
+}

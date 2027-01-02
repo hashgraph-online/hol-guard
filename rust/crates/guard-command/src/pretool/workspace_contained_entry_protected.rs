@@ -317,9 +317,8 @@ fn search_reaches_credential_file(
     };
     let ignores = match name {
         // An inclusion glob overrides the ignore rules, as do the flags that
-        // switch them off, so such a search is modeled as reaching every
-        // file below its folder. `--hidden` keeps the ignore rules, and the
-        // ripgrep walk already counts hidden files.
+        // switch them off, so such a search reaches every file below its
+        // folder. The ripgrep walk already counts hidden files.
         "rg" if rg_widens_reach(&segment.arguments) => Ignores::None,
         "rg" => Ignores::Ripgrep,
         "grep" | "egrep" | "fgrep" if recursive_grep(&segment.arguments) => Ignores::None,
@@ -343,8 +342,7 @@ fn search_reaches_credential_file(
         return true;
     }
     roots.iter().any(|root| {
-        // The walk stops where the hook's own deadline would leave no time
-        // for the rest of the decision; a stopped walk names no blocker.
+        // A walk stopped by the hook's deadline names no blocker.
         let mut blocker: Option<PathBuf> = None;
         walk_scope_with(
             root,
@@ -393,10 +391,9 @@ pub(in crate::pretool) fn searches_a_linked_secret(
 const MAX_LINK_SCAN_ENTRIES: usize = 20_000;
 
 /// Whether a file below `root` that the search may open is another name of
-/// a credential. Every such file is counted, ignored or not, and a scan that
-/// cannot finish answers `true`, since only a finished scan proves no such
-/// name is reached. An `rg` that lists names only, or whose globs leave a
-/// file out, does not open it.
+/// a credential. None is when no credential has a second name. Otherwise every
+/// such file is counted, ignored or not, and a scan that cannot finish answers
+/// `true`. An `rg` opens no file it only lists or its globs leave out.
 #[cfg(unix)]
 fn reaches_linked_secret(
     root: &Path,
@@ -406,6 +403,9 @@ fn reaches_linked_secret(
     rg: bool,
 ) -> bool {
     use std::os::unix::fs::MetadataExt;
+    if crate::pretool::search::no_second_names(cwd, home.map(Path::new)) {
+        return false;
+    }
     let stop = crate::pretool::search_scope_budget::submission_walk_stop();
     let mut pending = vec![root.to_path_buf()];
     let mut linked = std::collections::HashSet::new();

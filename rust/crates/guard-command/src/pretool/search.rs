@@ -45,6 +45,8 @@ pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Optio
 }
 pub(super) use git_metadata::safe_git_entry;
 pub(super) use grep::creates_nothing;
+#[cfg(unix)]
+pub(super) use linked::no_second_names;
 pub(super) use linked::{credentials as linked_credentials, prints_linked_credential};
 pub(super) use named_files::safe_named_file_search;
 use options::unsafe_search_value;
