@@ -253,7 +253,11 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
         match &event {
             Event::Alias(_) => {
                 aliases += 1;
-                if aliases > if skill { 256 } else { MAX_ALIASES } {
+                // Count alias events against the bounded node budget, then
+                // charge their actual expanded nodes, depth and retained bytes
+                // before cloning. A small valid alias is not a large expansion.
+                nodes += 1;
+                if aliases > if skill { MAX_NODES } else { MAX_ALIASES } {
                     return fail(Failure::Alias);
                 }
             }
@@ -318,9 +322,23 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
             }
         }
     }
+    fn height(n: &Node) -> usize {
+        match n {
+            Node::Scalar { .. } | Node::RecursiveAlias => 0,
+            Node::Seq { items, .. } => 1 + items.iter().map(height).max().unwrap_or(0),
+            Node::Map { pairs, .. } => {
+                1 + pairs
+                    .iter()
+                    .map(|(k, v)| height(k).max(height(v)))
+                    .max()
+                    .unwrap_or(0)
+            }
+        }
+    }
     // Account for all copies retained by the anchor table and the expanded
     // tree, not just node count: one scalar can contain many UTF-8 bytes.
     let mut copied_bytes = 0usize;
+    let mut copied_nodes = 0usize;
     fn bytes(n: &Node) -> usize {
         match n {
             Node::RecursiveAlias => 0,
@@ -339,7 +357,8 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
     }
     let mut charge = |node: &Node| {
         copied_bytes = copied_bytes.saturating_add(bytes(node));
-        copied_bytes <= 8 * 1024 * 1024
+        copied_nodes = copied_nodes.saturating_add(size(node));
+        copied_bytes <= 8 * 1024 * 1024 && copied_nodes <= 2 * MAX_NODES
     };
     for (position, (event, start)) in events.into_iter().enumerate() {
         match event {
@@ -415,6 +434,9 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
                     }
                     return fail(Failure::Alias);
                 };
+                if stack.len().saturating_add(height(node)) > MAX_DEPTH {
+                    return fail(Failure::Depth);
+                }
                 expanded = expanded.saturating_add(size(node));
                 if expanded > MAX_NODES || !charge(node) {
                     return fail(Failure::Nodes);

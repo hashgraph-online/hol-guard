@@ -308,6 +308,12 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     )
     if not isinstance(answer, dict):
         raise _fail()
+    if "required_evidence_unavailable" in answer:
+        # Discovery may have retained a package that disappeared. Do not
+        # let a partial inventory stand in for a completed required scan.
+        if answer == {"required_evidence_unavailable": "package-root-missing"}:
+            raise NativeEcosystemUnavailableError("native_scanner_package_root_missing")
+        raise _fail()
     if candidate.ecosystem is Ecosystem.CODEX and answer.get("native_wrapper_kind") not in (
         "authored",
         "compatible",

@@ -95,6 +95,29 @@ mod tests {
         assert!(parse_raw("---\nname: ok\ntools: &recur [*recur]\n---\n").is_err());
     }
     #[test]
+    fn small_aliases_use_actual_expansion_budget_not_arbitrary_count() {
+        let values = std::iter::repeat_n("*safe", 257)
+            .collect::<Vec<_>>()
+            .join(",");
+        let input = format!("---\nname: ok\nsource: &safe read\ntools: [{values}]\n---\n");
+        let parsed = parse_raw(&input).unwrap();
+        let tools = parsed.get("tools").unwrap().as_list().unwrap();
+        assert_eq!(tools.len(), 257);
+        assert!(tools.iter().all(|v| v.as_str() == Some("read")));
+    }
+
+    #[test]
+    fn alias_depth_is_bounded_even_when_events_are_shallow() {
+        let mut input = "---\nname: ok\na0: &a0 read\n".to_owned();
+        for i in 1..=40 {
+            let j = i - 1;
+            input.push_str(&format!("a{i}: &a{i} [*a{j}]\n"));
+        }
+        input.push_str("---\n");
+        assert!(parse_raw(&input).is_err());
+    }
+
+    #[test]
     fn alias_scalar_bytes_are_bounded_before_cloning() {
         let scalar = "𐀀".repeat(30000);
         let mut text = format!("---\nname: ok\na0: &a0 {scalar}\n");

@@ -100,7 +100,13 @@ pub(crate) fn manifest_path(root: &Path, relative: &Value) -> Option<PathBuf> {
     Some(root.join(p))
 }
 pub fn run(d: &Value) -> Option<Value> {
-    let root = fs::canonicalize(super::path_codec::decode(d["root"].as_str()?)?).ok()?;
+    let root = match fs::canonicalize(super::path_codec::decode(d["root"].as_str()?)?) {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Some(json!({"required_evidence_unavailable":"package-root-missing"}));
+        }
+        Err(_) => return None,
+    };
     let eco = d["ecosystem"].as_str()?;
     if eco == "opencode" {
         return super::fs_opencode::run(&root, d);

@@ -7,18 +7,23 @@ use super::{
 use serde_json::{json, Map, Value};
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 fn abs(root: &Path, v: &Value) -> Option<PathBuf> {
     let p = PathBuf::from(path_codec::decode(v.as_str()?)?);
-    if p.is_absolute() {
+    if p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
+    {
         return None;
     }
     Some(root.join(p))
 }
+fn identity(path: &Path) -> String {
+    path_codec::encode(path.as_os_str()).replace(std::path::MAIN_SEPARATOR, "/")
+}
 fn canonical(p: &Path) -> Option<String> {
-    let path = fs::canonicalize(p).ok()?;
-    Some(path_codec::encode(path.as_os_str()).replace(std::path::MAIN_SEPARATOR, "/"))
+    fs::canonicalize(p).ok().map(|path| identity(&path))
 }
 fn wrapper(root: &Path, manifest: &Path) -> Value {
     let (m, _) = config(root, manifest, 1024 * 1024);
@@ -51,13 +56,28 @@ pub fn run(d: &Value) -> Option<Value> {
         return Some(candidates);
     }
     let root = fs::canonicalize(path_codec::decode(d["root"].as_str()?)?).ok()?;
+    dedupe_rows(&root, rows)
+}
+fn dedupe_rows(root: &Path, rows: &[Value]) -> Option<Value> {
     let mut facts = Vec::new();
+    let mut available = Vec::new();
+    let mut disappeared = Vec::new();
     let mut portable = Map::new();
     for c in rows {
-        let package = abs(&root, &c["root"])?;
-        let r = canonical(&package)?;
-        let manifest = abs(&root, &c["manifest"]);
-        let market = abs(&root, &c["marketplace_manifest"]);
+        let package = abs(root, &c["root"])?;
+        let r = match fs::canonicalize(&package) {
+            Ok(path) if path.starts_with(root) => identity(&path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Keep the discovered identity for an explicit parse refusal.
+                // A missing package cannot authorize suppression of another.
+                disappeared.push(c.clone());
+                continue;
+            }
+            _ => return None,
+        };
+        available.push(c);
+        let manifest = abs(root, &c["manifest"]);
+        let market = abs(root, &c["marketplace_manifest"]);
         let key = market.as_ref().or(manifest.as_ref());
         let eco = c["ecosystem"].as_str()?;
         if eco == "agent-plugins" {
@@ -69,22 +89,56 @@ pub fn run(d: &Value) -> Option<Value> {
                     && super::registry(&config(&package, p, 2 * 1024 * 1024).0)
             });
         facts.push(json!({"ecosystem":eco,"kind":c["kind"],"root":path_codec::encode(package.as_os_str()),"resolved_root":r,
-            "manifest":manifest.as_ref().and_then(|p|rel(&root,p)),"resolved_manifest":manifest.as_ref().and_then(|p|canonical(p)),
+            "manifest":manifest.as_ref().and_then(|p|rel(root,p)),"resolved_manifest":manifest.as_ref().and_then(|p|canonical(p)),
             "manifest_key":key.map(|p|path_codec::encode(p.as_os_str())),"resolved_manifest_key":key.and_then(|p|canonical(p)),
             "entry_name":c["entry"]["name"],"wrapper":if eco=="codex"{manifest.as_ref().map(|p|wrapper(&package,p)).unwrap_or(json!("authored"))}else{json!("authored")},
             "registry":registry}));
     }
     let indexes = super::detect::dedupe(&json!({"candidates":facts,"portable_skills":portable}));
-    Some(json!(indexes
+    let mut result = indexes
         .as_array()?
         .iter()
-        .map(|i| rows.get(i.as_u64()? as usize).cloned())
-        .collect::<Option<Vec<_>>>()?))
+        .map(|i| available.get(i.as_u64()? as usize).map(|c| (*c).clone()))
+        .collect::<Option<Vec<_>>>()?;
+    result.extend(disappeared);
+    Some(json!(result))
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disappeared_package_does_not_discard_readable_neighbor() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        for name in ["first", "second"] {
+            let dir = root.join(name);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("SKILL.md"), "# fixture").unwrap();
+        }
+        let request = json!({"root":path_codec::encode(root.as_os_str()),"ecosystem":"skill"});
+        let candidates = super::super::fs_discovery::run(&request).unwrap();
+        fs::remove_dir_all(root.join("first")).unwrap();
+        let rows = dedupe_rows(&root, candidates.as_array().unwrap()).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert!(rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["root"] == "second"));
+        let missing = json!({"root":path_codec::encode(root.join("first").as_os_str()),"manifest":"SKILL.md","ecosystem":"skill","kind":"skill"});
+        let result = super::super::fs_parse::run(&missing).unwrap();
+        assert_eq!(
+            result["required_evidence_unavailable"],
+            "package-root-missing"
+        );
+        let readable = json!({"root":path_codec::encode(root.join("second").as_os_str()),"manifest":"SKILL.md","ecosystem":"skill","kind":"skill"});
+        assert!(super::super::fs_parse::run(&readable)
+            .unwrap()
+            .get("required_evidence_unavailable")
+            .is_none());
+    }
 
     #[test]
     fn linked_cursor_marketplace_does_not_authorize_hidden_child() {

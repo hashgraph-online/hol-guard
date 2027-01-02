@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.ecosystems.native_projection import parse_adapter
+from codex_plugin_scanner.ecosystems.native_projection import NativeEcosystemUnavailableError, parse_adapter
 from codex_plugin_scanner.ecosystems.types import Ecosystem, PackageCandidate
 
 
@@ -100,3 +100,14 @@ def test_command_component_paths_use_platform_separators(
     command.write_text("fixture", encoding="utf-8")
     package = parse_adapter(PackageCandidate(ecosystem, kind, tmp_path, manifest))
     assert str(Path(command_name)) in package.components["commands"]
+
+
+def test_disappearing_package_refuses_completed_normalization(tmp_path: Path) -> None:
+    root = tmp_path / "missing"
+    root.mkdir()
+    manifest = root / "SKILL.md"
+    manifest.write_text("# fixture", encoding="utf-8")
+    manifest.unlink()
+    root.rmdir()
+    with pytest.raises(NativeEcosystemUnavailableError, match="native_scanner_package_root_missing"):
+        parse_adapter(PackageCandidate(Ecosystem.SKILL, "skill", root, manifest))
