@@ -1743,6 +1743,7 @@ jobs:
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_structural_sql_contract.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
         if: matrix.runtime == 'previous'
         env:
@@ -1760,6 +1761,7 @@ jobs:
           HOL_GUARD_NATIVE=force "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_structural_sql_contract.py --tb=short
       - name: Prove installed consumer history on the current runtime
         if: matrix.runtime == 'current'
         env:
@@ -2513,11 +2515,12 @@ jobs:
         run: uv run --no-sync python -m pytest --noconftest tests/test_ci_source_ids.py tests/test_ci_source_identity_windows.py tests/test_ci_source_workers.py --tb=short -rs
 
   cross-platform:
-    needs: [plan, native-command-evaluators, windows-native-runtime]
+    needs: [plan, native-command-evaluators, windows-native-runtime, macos-native-runtime]
     if: >-
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       needs.windows-native-runtime.result == 'success' &&
+      needs.macos-native-runtime.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ${{ matrix.os }}
@@ -2731,6 +2734,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_structural_sql_contract.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
@@ -2777,6 +2782,8 @@ jobs:
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_runtime_identity_launch_groups.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_structural_sql_contract.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_fleet_inventory_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

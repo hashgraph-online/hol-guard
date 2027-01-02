@@ -12,7 +12,7 @@ longer fails, so the list only shrinks.
 
 Set ``HOL_GUARD_BOX_CORPUS_REPORT`` to a path to keep the differential. The report holds case ids,
 exit statuses, verdicts and, for a failed contained run, the reason code and fixed refusal site Guard
-printed. It never holds a command or its output.
+printed, plus the check recorded for that run. It never holds a command or its output.
 
 The gate fixture's ``node``, ``bun`` and virtual-environment interpreters are stand-in shell scripts
 that exit 0. Guard admits a contained test runner only on a native runtime, so it refuses those
@@ -28,11 +28,13 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -231,6 +233,32 @@ def authorization_cause(stderr: str, reason: str | None) -> str | None:
     return cause if cause in _AUTHORIZATION_CAUSES else None
 
 
+def last_event(guard_home: Path) -> int:
+    with closing(sqlite3.connect(guard_home / "guard.db")) as db:
+        return int(db.execute("select coalesce(max(event_id), 0) from guard_events").fetchone()[0])
+
+
+def refusing_check(guard_home: Path, after: int, patience: float = 3.0) -> str | None:
+    """The check Guard recorded for a refusal since event ``after``.
+
+    One reason code covers many checks, so without this a failure here does not say what to look at.
+    """
+    deadline = time.monotonic() + patience
+    while True:
+        with closing(sqlite3.connect(guard_home / "guard.db")) as db:
+            row = db.execute(
+                "select payload_json from guard_events where event_name = 'contained_run_failed' and event_id > ? "
+                "order by event_id desc limit 1",
+                (after,),
+            ).fetchone()
+        if row is not None:
+            cause = json.loads(row[0]).get("cause")
+            return cause if isinstance(cause, str) else None
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.1)
+
+
 def verdict(box: int | None, host: int, reason: str | None = None) -> str:
     if box is None:
         return "not-contained"
@@ -266,6 +294,7 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
             set_case_environment(case, fixture.tokens(), patch)
             result, _approvals = _review(case, fixture, worker)
             routed = _routed_command(result)
+            before = last_event(fixture.guard_home)
             box, reason, cause = _run(routed, cwd) if routed else (None, None, None)
             # The host twin starts from the same fixture the box run did.
             fixture_state.restore()
@@ -273,6 +302,8 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         row = {"id": case.case_id, "box_exit": box, "host_exit": host, "verdict": verdict(box, host, reason)}
         if box not in (None, 0) and reason:
             row["box_reason"] = reason
+            if row["verdict"] == "box-failed" and (check := refusing_check(fixture.guard_home, before)):
+                row["box_check"] = check
         if box not in (None, 0) and cause:
             row["box_cause"] = cause
         rows.append(row)
@@ -295,7 +326,8 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         for row in rows
         if str(row["id"]) in unexpected and "box_cause" in row
     }
-    assert unexpected == {}, {"verdicts": summary["verdicts"], "authorization_causes": causes}
+    checks = {str(row["id"]): row["box_check"] for row in rows if row["id"] in unexpected and "box_check" in row}
+    assert unexpected == {}, {"verdicts": summary["verdicts"], "authorization_causes": causes, "checks": checks}
     assert sorted(set(BOX_KNOWN_GAPS) - set(failed)) == [], "known box gaps that pass now"
 
 
@@ -327,6 +359,27 @@ def test_a_refused_stand_in_runtime_is_not_a_box_failure() -> None:
     assert verdict(126, 0, "node_test_restricted_invalid_command") == "stand-in-runtime"
     assert verdict(126, 0, "contained_run_authorization_failed") == "box-failed"
     assert verdict(0, 0, "node_test_restricted_invalid_command") == "same"
+
+
+def test_a_refusal_names_the_check_recorded_for_this_run(tmp_path: Path) -> None:
+    def record(name: str, payload: dict[str, str]) -> None:
+        with closing(sqlite3.connect(tmp_path / "guard.db")) as db, db:
+            db.execute("insert into guard_events (event_name, payload_json) values (?, ?)", (name, json.dumps(payload)))
+
+    with closing(sqlite3.connect(tmp_path / "guard.db")) as db, db:
+        db.execute(
+            "create table guard_events (event_id integer primary key autoincrement, event_name text, payload_json text)"
+        )
+    assert last_event(tmp_path) == 0
+    record("contained_run_failed", {"cause": "an_earlier_check"})
+    before = last_event(tmp_path)
+    assert refusing_check(tmp_path, before, patience=0) is None
+    record("another_event", {"cause": "not_a_refusal"})
+    assert refusing_check(tmp_path, before, patience=0) is None
+    record("contained_run_failed", {"cause": "cd_receipt_mismatch"})
+    assert refusing_check(tmp_path, before, patience=0) == "cd_receipt_mismatch"
+    record("contained_run_failed", {"reason_code": "no_cause_recorded"})
+    assert refusing_check(tmp_path, before, patience=0) is None
 
 
 def test_reason_code_reads_only_a_leading_code() -> None:

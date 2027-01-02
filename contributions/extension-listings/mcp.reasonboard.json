@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "guard.extension-listing.v3",
+  "extensionId": "mcp.reasonboard",
+  "tagline": "Open-source MCP server for weighing software decisions visually, in your browser.",
+  "summary": "Open-source MCP server for making software decisions. Ask your agent something like \"suggest design alternatives for my hero section\" or \"what database is best for this project?\", and it opens a page in your browser with charts and visuals, instead of just raw text, to help you weigh your options.",
+  "category": "specialized-tools",
+  "limitations": [
+    "Coverage is limited to the listed reasonBoard tools and the surrounding Guard policy. Tools it does not list require review.",
+    "Matching uses the reasonboard npm package name when npx is the launch command. A cmd /c npx wrapper, which reasonboard setup registers on Windows, and a direct node path keep Guard's normal handling.",
+    "A publisher profile or badge is not a security certification or an endorsement by HOL."
+  ],
+  "icon": {
+    "url": "https://raw.githubusercontent.com/karin210/reasonboard/550178affa05cbeec018aa38099386e17276d86b/ui/logo.svg",
+    "alt": "reasonBoard logo"
+  },
+  "documentationUrl": "https://reasonboard.site/guide",
+  "tags": ["mcp", "decisions", "architecture", "design", "visualization"],
+  "contributors": [
+    {
+      "githubId": "95765898",
+      "githubLogin": "karin210",
+      "roles": ["author"]
+    }
+  ],
+  "originalContributions": [],
+  "upstream": {
+    "name": "reasonBoard",
+    "url": "https://github.com/karin210/reasonboard"
+  }
+}

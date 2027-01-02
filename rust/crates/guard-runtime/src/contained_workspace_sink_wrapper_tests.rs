@@ -68,7 +68,10 @@ fn the_edge_sends_a_core_the_sink_runs_from_the_root() {
         None
     );
     let nested_pytest = format!("cd {canonical}/sub && pytest -q");
-    assert_eq!(route_core(&nested_pytest, workspace, home, true), None);
+    assert_eq!(
+        route_core(&nested_pytest, workspace, home, true).as_deref(),
+        Some("pytest -q")
+    );
     for (command, expected) in [
         ("pytest -q", "pytest -q"),
         ("pytest -q 2>&1", "pytest -q"),
@@ -92,6 +95,84 @@ fn the_edge_sends_a_core_the_sink_runs_from_the_root() {
     ] {
         assert_eq!(core(&command), None, "{command}");
     }
+}
+
+/// Guard launches a build or a test run started in a folder below the
+/// workspace on the same checked route as a read-only tool there. Git and
+/// inline programs never take it.
+#[test]
+fn a_build_or_test_run_below_the_workspace_takes_the_nested_route() {
+    let home = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let root = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    let outside = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+    std::fs::create_dir(root.path().join("sub")).unwrap();
+    let (home, workspace) = (home.path().to_str().unwrap(), root.path().to_str().unwrap());
+    let canonical = std::fs::canonicalize(workspace).unwrap();
+    let outside = std::fs::canonicalize(outside.path()).unwrap();
+    let below = |tool: &str| format!("cd {}/sub && {tool}", canonical.display());
+    for tool in [
+        "npx vite build",
+        "node node_modules/vite/bin/vite.js build",
+        "npx vitest run",
+        "CI=1 npx vitest run",
+        "node --test",
+        "npm test",
+        "python3 -m pytest -q",
+    ] {
+        for command in [below(tool), below(&format!("{tool} 2>&1 | tail -15"))] {
+            assert_eq!(
+                route_core(&command, workspace, home, true).as_deref(),
+                Some(tool),
+                "{command}"
+            );
+            assert_eq!(
+                route_core(&command, workspace, home, false),
+                None,
+                "{command}"
+            );
+        }
+    }
+    for tool in ["git status", "node -e 1", "python3 -c 1"] {
+        let command = below(tool);
+        assert_eq!(route_core(&command, workspace, home, true), None, "{tool}");
+    }
+    std::os::unix::fs::symlink(&outside, root.path().join("linked")).unwrap();
+    std::os::unix::fs::symlink(root.path().join("sub"), root.path().join("alias")).unwrap();
+    for tool in ["npx vite build", "npx vitest run", "npm test", "pytest -q"] {
+        let elsewhere = format!("cd {} && {tool}", outside.display());
+        assert_eq!(
+            route_core(&elsewhere, workspace, home, true),
+            None,
+            "{tool}"
+        );
+        let linked = format!("cd {}/linked && {tool}", canonical.display());
+        assert_eq!(route_core(&linked, workspace, home, true), None, "{tool}");
+        // A link to a folder inside the project runs in the folder it names.
+        let alias = format!("cd {}/alias && {tool}", canonical.display());
+        let plan =
+            contained_wrapper_plan(&alias, canonical.to_str().unwrap(), None, Some(home), None);
+        assert_eq!(
+            plan.plan.map(|core| core.directory),
+            Some(canonical.join("sub")),
+            "{tool}"
+        );
+    }
+    let carried: Vec<&str> = readonly::ROUTES
+        .iter()
+        .filter(|route| readonly::nested::carries(**route))
+        .map(|route| route.1)
+        .collect();
+    assert_eq!(
+        carried,
+        [
+            "vitest-readonly-v1",
+            "node-test-readonly-v1",
+            "pytest-readonly-v2",
+            "node-tool-readonly-v1",
+            "node-build-output-v1",
+            "package-test-readonly-v1",
+        ]
+    );
 }
 
 #[test]

@@ -1,0 +1,288 @@
+{
+  "graph": {
+    "schemaVersion": "artifact-graph.v1",
+    "nodes": [
+      {
+        "id": "root",
+        "kind": "artifact",
+        "artifactKind": "plugin"
+      },
+      {
+        "id": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+        "kind": "package",
+        "ecosystem": "skill",
+        "packageKind": "skill",
+        "version": "1.0",
+        "declaredCapabilities": [
+          "tools:forecast"
+        ]
+      },
+      {
+        "id": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+        "kind": "capability",
+        "value": "tools:forecast"
+      }
+    ],
+    "edges": [
+      {
+        "from": "root",
+        "to": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+        "type": "contains"
+      },
+      {
+        "from": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+        "to": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+        "type": "declares"
+      }
+    ],
+    "truncated": false
+  },
+  "labels": [
+    "component:skill:skills/example.md",
+    "tools:forecast"
+  ],
+  "report": {
+    "schema_version": "scan-result.v1",
+    "contributorReview": {
+      "schemaVersion": "contributor-review.v1",
+      "purpose": "report-only",
+      "automaticApproval": false,
+      "sourceBoundAttestation": false,
+      "scannerVersion": "3.63.0",
+      "findingCount": 0,
+      "distinctEvidenceCount": 0,
+      "groups": [],
+      "steps": []
+    },
+    "tool_version": "3.63.0",
+    "profile": "default",
+    "policy_pass": true,
+    "verify_pass": true,
+    "scope": "plugin",
+    "score": 85,
+    "raw_score": 85,
+    "effective_score": 85,
+    "grade": "B",
+    "ecosystems": [],
+    "packages": [
+      {
+        "ecosystem": "skill",
+        "packageKind": "skill",
+        "rootPath": "/fixture/checkout/example",
+        "manifestPath": null,
+        "name": null,
+        "version": "1.0"
+      }
+    ],
+    "summary": {
+      "gradeLabel": "Good",
+      "findings": {},
+      "integrations": []
+    },
+    "trust": {
+      "total": 0.0,
+      "execution": {
+        "includeExternal": false,
+        "computedAt": "2026-01-01T00:00:00Z"
+      },
+      "domains": []
+    },
+    "categories": [],
+    "findings": [],
+    "timestamp": "2026-01-01T00:00:00Z",
+    "pluginDir": "/fixture/checkout",
+    "universal": {
+      "schemaVersion": "universal-scan-result.v1",
+      "artifact": {
+        "artifactKind": "plugin",
+        "sourceRevision": null,
+        "releaseVersion": null,
+        "packageDigest": null,
+        "surfaces": []
+      },
+      "evidence": [
+        {
+          "type": "static",
+          "producer": "plugin-scanner",
+          "scannerVersion": "3.63.0",
+          "rulesetVersion": "security-score.v4",
+          "sourceRevision": null,
+          "packageDigest": null,
+          "collectedAt": "2026-01-01T00:00:00Z",
+          "expiresAt": "2026-01-31T00:00:00Z",
+          "redactionState": "redacted",
+          "coverage": {
+            "applicableCheckCount": 0,
+            "completedCheckCount": 0,
+            "integrationCount": 0,
+            "incompleteIntegrationCount": 0,
+            "pointsCovered": 0,
+            "pointsAvailable": 0,
+            "coveragePercent": 0,
+            "checkCoveragePercent": 0,
+            "coverageFingerprint": "74775197e5017680808ee622c38361f12da94a9d51be8647284b27dff59b18bd",
+            "analyzerGapCount": 0,
+            "analyzerGaps": []
+          },
+          "evidenceHash": "4429b1399f6bcef212cdaf4dcab69fd1450b52a224a276806d79978b85d82be6"
+        }
+      ],
+      "dimensionEvidence": {
+        "securityBehavior": {
+          "coverage": "missing",
+          "confidence": "unknown",
+          "evidenceHash": null,
+          "collectedAt": null,
+          "expiresAt": null
+        },
+        "packageProtocolConformance": {
+          "coverage": "missing",
+          "confidence": "unknown",
+          "evidenceHash": null,
+          "collectedAt": null,
+          "expiresAt": null
+        },
+        "sourceDependencyProvenance": {
+          "coverage": "missing",
+          "confidence": "unknown",
+          "evidenceHash": null,
+          "collectedAt": null,
+          "expiresAt": null
+        },
+        "runtimeBehavior": {
+          "coverage": "missing",
+          "confidence": "unknown",
+          "evidenceHash": null,
+          "collectedAt": null,
+          "expiresAt": null
+        },
+        "maintenanceReliability": {
+          "coverage": "missing",
+          "confidence": "unknown",
+          "evidenceHash": null,
+          "collectedAt": null,
+          "expiresAt": null
+        },
+        "transparency": {
+          "coverage": "partial",
+          "confidence": "low",
+          "evidenceHash": "4429b1399f6bcef212cdaf4dcab69fd1450b52a224a276806d79978b85d82be6",
+          "collectedAt": "2026-01-01T00:00:00Z",
+          "expiresAt": "2026-01-31T00:00:00Z"
+        }
+      },
+      "decision": {
+        "eligibility": "eligible",
+        "safetyGate": "review",
+        "securityScore": 0,
+        "weightedScore": 5,
+        "rawSecurityScore": 85,
+        "scoreVersion": "security-score.v4",
+        "scoreDimensions": {
+          "securityBehavior": {
+            "score": 0,
+            "weight": 30,
+            "evidence": "static-findings"
+          },
+          "packageProtocolConformance": {
+            "score": 0,
+            "weight": 20,
+            "evidence": "coverage"
+          },
+          "sourceDependencyProvenance": {
+            "score": 0,
+            "weight": 15,
+            "evidence": "no-provenance-evidence"
+          },
+          "runtimeBehavior": {
+            "score": 0,
+            "weight": 15,
+            "evidence": "no-behavior-receipt"
+          },
+          "maintenanceReliability": {
+            "score": 0,
+            "weight": 10,
+            "evidence": "no-maintenance-evidence"
+          },
+          "transparency": {
+            "score": 50,
+            "weight": 10,
+            "evidence": "redacted-evidence"
+          }
+        },
+        "confidence": "low",
+        "freshness": "fresh",
+        "tier": "reviewed",
+        "reasonCodes": [
+          "check_coverage_incomplete",
+          "source_identity_missing"
+        ],
+        "profile": "default"
+      },
+      "drift": {
+        "status": "unknown",
+        "changedCapabilities": []
+      },
+      "coverage": {
+        "applicableCheckCount": 0,
+        "completedCheckCount": 0,
+        "integrationCount": 0,
+        "incompleteIntegrationCount": 0,
+        "pointsCovered": 0,
+        "pointsAvailable": 0,
+        "coveragePercent": 0,
+        "checkCoveragePercent": 0,
+        "coverageFingerprint": "74775197e5017680808ee622c38361f12da94a9d51be8647284b27dff59b18bd",
+        "analyzerGapCount": 0,
+        "analyzerGaps": []
+      },
+      "artifactGraph": {
+        "schemaVersion": "artifact-graph.v1",
+        "nodes": [
+          {
+            "id": "root",
+            "kind": "artifact",
+            "artifactKind": "plugin"
+          },
+          {
+            "id": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+            "kind": "package",
+            "ecosystem": "skill",
+            "packageKind": "skill",
+            "version": "1.0",
+            "declaredCapabilities": [
+              "tools:forecast"
+            ]
+          },
+          {
+            "id": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+            "kind": "capability",
+            "value": "tools:forecast"
+          }
+        ],
+        "edges": [
+          {
+            "from": "root",
+            "to": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+            "type": "contains"
+          },
+          {
+            "from": "package-30b26723d52173c5343506e97fd108d5f75e8503c5b10fb8784eadf055fb7645",
+            "to": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+            "type": "declares"
+          }
+        ],
+        "truncated": false
+      },
+      "capabilitySnapshot": {
+        "declared": [
+          "component:skill:skills/example.md",
+          "tools:forecast"
+        ],
+        "observed": [],
+        "digest": "93df12caebf2aa5a4073f48412bba0118c708db4e560b89fad147855698ea2dc"
+      },
+      "resultHash": "94d3f1fde2eb3e300b2ead3210d6a08ccf113afadbc026e99d3b73b4f763c8e7"
+    }
+  }
+}

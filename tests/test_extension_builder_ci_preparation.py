@@ -439,8 +439,14 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
             "test_installed_consumer_history",
             "test_installed_extension_control_prepare",
             "test_installed_settings_policy_view",
+            "test_structural_sql_contract",
         }
     )
+    structural_sql_command = re.compile(
+        r"^[ \t]*& \$python -m pytest -q tests/test_structural_sql_contract\.py --tb=short[ \t]*$",
+        re.MULTILINE,
+    )
+    assert all(len(structural_sql_command.findall(step["run"])) == 1 for step in relays)
     assert all(lane.count("test_installed_settings_policy_view") == 1 for lane in files)
     assert all(lane.count("test_installed_runtime_identity_launch_groups") == 1 for lane in files)
     for step, kind in zip(relays, ("current", "previous"), strict=True):
@@ -455,7 +461,7 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     assert "test_windows_installed_mcp_session_watchdog_retires_child" in relays[0]["run"]
     assert all(step["run"].count("tests/test_installed_fleet_inventory_projection.py") == 1 for step in relays)
     # The mixed-runtime proof in the current lane must bind the real prior package too.
-    assert '$env:HOL_GUARD_MCP_PREVIOUS_BINARY = $priorRuntime' in relays[0]["run"]
+    assert "$env:HOL_GUARD_MCP_PREVIOUS_BINARY = $priorRuntime" in relays[0]["run"]
     assert '"windows-mcp-previous/Scripts/python.exe"' in relays[0]["run"]
     assert 's.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"' in relays[0]["run"]
     assert job["needs"] == ["plan", "windows-installed-wheel"]

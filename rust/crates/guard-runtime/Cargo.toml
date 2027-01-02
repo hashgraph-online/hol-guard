@@ -127,3 +127,7 @@ tempfile = "3.10"
 
 [lints]
 workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+sha2.workspace = true

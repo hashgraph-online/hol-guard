@@ -102,6 +102,7 @@ def _run(
     monkeypatch.setattr(harness_case, "run_process", session)
     monkeypatch.setattr(harness_case, "install_harness_hooks", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(harness_case, "resident_direct_answers", lambda *_args: 0)
+    monkeypatch.setattr(harness_case, "resident_receipt_answers", lambda *_args: 0)
     monkeypatch.setattr(harness_case, "cleanup_case_resources", lambda *_args: {"cleanup_ok": True})
 
     def start(**options: object) -> object:

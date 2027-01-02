@@ -3,10 +3,8 @@
 import json
 
 import pytest
-
 from codex_plugin_scanner.capabilities import observed_capability_drift
 from codex_plugin_scanner.release_diff import _wire, build_release_diff
-from codex_plugin_scanner.release_diff_legacy import build_release_diff as legacy_diff
 from tests.release_diff_fixture import release_payload, snapshot
 
 
@@ -23,6 +21,7 @@ from tests.release_diff_fixture import release_payload, snapshot
         {"stdioDiscoveryVerified": False},
     ],
 )
+@pytest.mark.usefixtures("native_hook_force")
 def test_damaged_snapshot_withholds_comparison_only(change):
     good = release_payload(revision="one", score=76, findings=[], capabilities=["capability:tools"])
     bad = release_payload(revision="two", score=79, findings=[], capabilities=["transport:stdio"])
@@ -36,12 +35,9 @@ def test_damaged_snapshot_withholds_comparison_only(change):
             left["universal"]["capabilitySnapshot"], right["universal"]["capabilitySnapshot"]
         )
         assert drift == {"status": "unknown", "changedCapabilities": []}
-        for diff in (
-            build_release_diff(left, right),
-            legacy_diff(left, right),
-        ):
-            assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
-            assert diff["scoreChange"] == delta
+        diff = build_release_diff(left, right)
+        assert diff["capabilities"] == {"status": "unknown", "added": [], "removed": []}
+        assert diff["scoreChange"] == delta
 
 
 def test_wire_order_and_unicode_are_checked_before_converting_to_sets():

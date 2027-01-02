@@ -1,0 +1,597 @@
+{
+  "nested": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unknown",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "after",
+      "releaseVersion": "after",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "before",
+      "releaseVersion": "before",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": [
+        {
+          "ruleId": "sample-rule",
+          "filePath": "catalog/plugin.json",
+          "lineNumber": null,
+          "from": {
+            "medium": 2,
+            "low": 1
+          },
+          "to": {
+            "medium": 2,
+            "high": 1
+          }
+        }
+      ]
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    }
+  },
+  "invalid": {
+    "schemaVersion": "release-diff.v1",
+    "status": "unknown",
+    "comparable": false,
+    "current": {
+      "sourceRevision": null,
+      "releaseVersion": null,
+      "packageDigest": null,
+      "artifactKind": null,
+      "securityScore": null
+    },
+    "baseline": {
+      "sourceRevision": null,
+      "releaseVersion": null,
+      "packageDigest": null,
+      "artifactKind": null,
+      "securityScore": null
+    },
+    "scoreChange": null,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    },
+    "reason": "invalid_universal_result",
+    "mcpToolInventory": "unknown"
+  },
+  "large": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unknown",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 1,
+    "findings": {
+      "new": [
+        {
+          "ruleId": "fixture-rule",
+          "severity": "low",
+          "filePath": "catalog/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/0500.json",
+          "lineNumber": null,
+          "count": 1
+        },
+        {
+          "ruleId": "fixture-rule",
+          "severity": "low",
+          "filePath": "catalog/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/2300.json",
+          "lineNumber": null,
+          "count": 1
+        }
+      ],
+      "resolved": [
+        {
+          "ruleId": "fixture-rule",
+          "severity": "low",
+          "filePath": "catalog/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/0000.json",
+          "lineNumber": null,
+          "count": 1
+        }
+      ],
+      "severityChanged": [
+        {
+          "ruleId": "fixture-rule",
+          "filePath": "catalog/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr/1500.json",
+          "lineNumber": null,
+          "from": {
+            "low": 1
+          },
+          "to": {
+            "medium": 1
+          }
+        }
+      ]
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    }
+  },
+  "task-2025-03-26-False-False": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": []
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "task-2025-03-26-False-True": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": [
+        "capability:tasks"
+      ]
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "task-2025-03-26-True-False": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "scoreChange": -1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": [
+        "capability:resources"
+      ]
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "task-2025-03-26-True-True": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "scoreChange": -1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [
+        "capability:tasks"
+      ],
+      "removed": [
+        "capability:resources"
+      ]
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "feature-2025-03-26": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": []
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "task-2025-11-25-False-False": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "compared",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": [
+        "capability:tasks"
+      ]
+    }
+  },
+  "task-2025-11-25-False-True": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "compared",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": [
+        "capability:tasks"
+      ]
+    }
+  },
+  "task-2025-11-25-True-False": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "scoreChange": -1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "compared",
+      "added": [
+        "capability:tasks"
+      ],
+      "removed": [
+        "capability:resources"
+      ]
+    }
+  },
+  "task-2025-11-25-True-True": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 81
+    },
+    "scoreChange": -1,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "compared",
+      "added": [
+        "capability:tasks"
+      ],
+      "removed": [
+        "capability:resources"
+      ]
+    }
+  },
+  "feature-2025-11-25": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "compared",
+      "added": [
+        "capability:resources"
+      ],
+      "removed": [
+        "capability:tasks"
+      ]
+    }
+  },
+  "batch-False": {
+    "schemaVersion": "release-diff.v1",
+    "status": "unknown",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "batch-True": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unchanged",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "baseline": {
+      "sourceRevision": "same",
+      "releaseVersion": "same",
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 80
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [
+        {
+          "ruleId": "fixture-059",
+          "severity": "low",
+          "filePath": "file.py",
+          "lineNumber": null,
+          "count": 1
+        }
+      ],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    },
+    "reason": "task_coverage_unavailable"
+  },
+  "cli": {
+    "schemaVersion": "release-diff.v1",
+    "status": "changed",
+    "mcpToolInventory": "unknown",
+    "comparable": true,
+    "current": {
+      "sourceRevision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "releaseVersion": null,
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 73
+    },
+    "baseline": {
+      "sourceRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "releaseVersion": null,
+      "packageDigest": null,
+      "artifactKind": "plugin",
+      "securityScore": 73
+    },
+    "scoreChange": 0,
+    "findings": {
+      "new": [],
+      "resolved": [],
+      "severityChanged": []
+    },
+    "capabilities": {
+      "status": "unknown",
+      "added": [],
+      "removed": []
+    }
+  }
+}

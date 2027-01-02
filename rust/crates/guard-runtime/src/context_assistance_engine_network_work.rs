@@ -22,6 +22,7 @@ impl Engine {
         &mut self,
         runtime: &mut VerifiedRuntime,
         task_coordination: bool,
+        task_introductions: bool,
         request_id: &str,
         scope_id: &str,
         network: &str,
@@ -39,19 +40,20 @@ impl Engine {
         if scope.revoked || scope.app != "dashboard" {
             return Err(RuntimeError::ScopeDenied);
         }
-        if request_id.len() != 36 || !request_id.is_ascii() {
+        if request_id.len() != 36
+            || !request_id.is_ascii()
+            || (task_introductions && !task_coordination)
+        {
             return Err(RuntimeError::RequestInvalid);
         }
+        // Preserve retries for grants created before new tasks were supported.
+        let permission = if task_introductions {
+            json!("introduce_tasks")
+        } else {
+            json!(task_coordination)
+        };
         let key = hex::encode(Sha256::digest(
-            json!([
-                network,
-                epoch,
-                routes,
-                generation,
-                request_id,
-                task_coordination
-            ])
-            .to_string(),
+            json!([network, epoch, routes, generation, request_id, permission]).to_string(),
         ));
         let now = chrono::Utc::now();
         scope.peer_permissions.retain(|_, v| {
@@ -73,6 +75,7 @@ impl Engine {
             routes,
             scope_id,
             task_coordination,
+            task_introductions,
         )?;
         let expires_at = a.expires_at.clone();
         let first =

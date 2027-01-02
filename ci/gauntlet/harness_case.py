@@ -100,7 +100,7 @@ from .host_process import clean_environment, realistic_environment, run_process
 from .input_evidence import redact_value
 from .kubernetes_allow_fixtures import KUBERNETES_ALLOW_CASES, configure_kubernetes_allow_controls
 from .loopback_page import LoopbackPage
-from .native_routes import resident_direct_answers
+from .native_routes import resident_direct_answers, resident_receipt_answers
 from .piece_fault_cases import BROKER_FAULT_CASES, piece_fault, stage_piece_fault_case
 from .provider import LoopbackCollector
 from .recorded_hooks import recorded_hook_environment
@@ -615,6 +615,7 @@ def run_harness_case(
             if harness == CLAUDE_HARNESS:
                 # A live resident may answer the contained sink's own question, which the tap never sees.
                 case["resident_direct_answers"] = resident_direct_answers(worker, CLAUDE_HARNESS)
+                case["resident_receipt_answers"] = resident_receipt_answers(worker, CLAUDE_HARNESS)
             case["approval_delta"] = worker.store.count_approval_requests(status=None) - before
             case["approval_rows"] = approval_rows(worker.store, approval_ids_before)
             record_shim_launch(case, scenario.id, fixture.workspace, shim_launch)

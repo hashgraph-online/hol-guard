@@ -107,6 +107,20 @@ def test_resident_matches_the_recorded_expectations_for_every_bundled_package(
     assert not mismatches, mismatches[:5]
 
 
+def test_reasonboard_unlisted_tools_require_review_only_after_local_enablement() -> None:
+    catalog_id = "command.mcp-reasonboard"
+    identity = _identity("npx", "reasonboard")
+    decide = extension_driver.apply_contributed_mcp_decision
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    call = _artifact(identity, "future_tool")
+    assert decide(_AuthorityStore(), call, "allow") is None
+    assert decide(cloud, call, "allow") is None
+    assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+    assert decide(local, _artifact(identity, "get_block_catalog"), "allow") is None
+
+
 def test_simplelogin_github_launch_reviews_writes_only_after_local_enable() -> None:
     catalog_id = "command.mcp-simplelogin-mcp"
     decide = extension_driver.apply_contributed_mcp_decision
