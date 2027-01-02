@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ContextAssistanceApiError } from "./context-assistance/api";
 import { requestContextWorkspace } from "./context-assistance/workspaces-api";
 import { settable, startsGuard } from "./network-quick-run";
 
@@ -23,22 +24,32 @@ function useReturn(back: () => void) {
   }, [back]);
 }
 
+/** Guard’s own answer that there is nothing to show: an older version, or a device that isn’t in this Cluster. */
+function nothingToShow(cause: unknown) {
+  return cause instanceof ContextAssistanceApiError && /(^invalid_context_input|^demo_unavailable|request_invalid|scope_denied)$/.test(cause.code);
+}
+
 /** Whether your apps can ask this Cluster, and the way to stop them. */
 export function useAppAsk(network: string | undefined, device: string | undefined) {
   const [asks, setAsks] = useState<AppAsk>();
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [unread, setUnread] = useState(false);
   const [reads, setReads] = useState(0);
   useEffect(() => {
     setAsks(undefined);
     setChecked(false);
+    setUnread(false);
   }, [network, device]);
   useEffect(() => {
     if (!network || !device) return;
     const controller = new AbortController();
-    // Older runtimes don’t know this question. The page works as before without it.
     void requestContextWorkspace("workspace", { action: "cluster_ask", network_id: network, device_ref: device }, undefined, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setAsks(result as AppAsk); }).catch(() => {})
+      .then(result => {
+        if (controller.signal.aborted) return;
+        setAsks(result as AppAsk);
+        setUnread(false);
+      }).catch(cause => { if (!controller.signal.aborted) setUnread(!nothingToShow(cause)); })
       .finally(() => { if (!controller.signal.aborted) setChecked(true); });
     return () => controller.abort();
   }, [network, device, reads]);
@@ -53,7 +64,7 @@ export function useAppAsk(network: string | undefined, device: string | undefine
       again();
     } catch { setFailed(true); }
   }
-  return { asks, checked, failed, stop };
+  return { asks, checked, unread, reread: again, failed, stop };
 }
 
 /**

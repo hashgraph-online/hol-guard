@@ -141,8 +141,8 @@ export function NetworkConnectApps({ helpers, found, used, existing, navigate, m
     setError(null);
     setStep("checking");
     const last = run.current;
-    // Settings can change between tries, so each one confirms them again.
-    run.current = { joined: [], network, device, ...last, ready: [], apps: chosen, helpers: answering };
+    // Settings and the typed approval can change between tries, so each one confirms them again.
+    run.current = { joined: [], network, device, ...last, ready: [], approved: false, apps: chosen, helpers: answering };
     run.current.joined = run.current.joined.filter(app => chosen.includes(app));
     onStart();
     const controller = live.current = new AbortController();

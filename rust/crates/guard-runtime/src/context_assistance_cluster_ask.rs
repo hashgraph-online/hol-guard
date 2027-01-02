@@ -120,8 +120,10 @@ fn full(log: &[Asked], now: u64) -> bool {
     log.iter().filter(|e| within(e, now, WINDOW)).count() >= PER_WINDOW
 }
 
-fn digest(asker: &str, text: &str, continues: Option<&str>) -> String {
-    let question = json!([asker, text, continues]).to_string();
+/// The choice is part of it, so the same words under a new choice reach the
+/// apps that answer now.
+fn digest(consent: &Consent, asker: &str, text: &str, continues: Option<&str>) -> String {
+    let question = json!([consent, asker, text, continues]).to_string();
     format!("{:x}", Sha256::digest(question))
 }
 
@@ -371,7 +373,7 @@ impl Engine {
                 return Ok(gone(question));
             }
         }
-        let digest = digest(asker, &text, continues.as_deref());
+        let digest = digest(&consent, asker, &text, continues.as_deref());
         self.retire_threads(runtime, false);
         let running = self.threads.get(&consent.network);
         let busy = running.is_some_and(|t| !t.ended());

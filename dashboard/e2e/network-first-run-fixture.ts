@@ -29,7 +29,7 @@ export async function firstRun(page: Page, options: { gated?: boolean; cluster?:
       ...(done || (made.ended && made.earlier.length) ? { follow_up_scopes: participants.map(app => "scope-" + app) } : {}), message: question.message, participants, folders: participants.map(() => starter),
       replies: made.replies, ...(made.fromApp ? { from_app: true } : {}), next: participants[made.replies.length] ?? null, requested: true, ...(made.ended ? { ended: true } : {}) };
   };
-  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, loseSave: false, statusDown: false, projectsDown: false, checksDown: false, settings: 0, unsafe: [] as string[] };
+  const hold = { allow: undefined as Promise<void> | undefined, read: undefined as Promise<void> | undefined, roster: undefined as Promise<void> | undefined, failAllow: false, loseCreate: false, loseSave: false, statusDown: false, projectsDown: false, checksDown: false as boolean | "unavailable", askDown: false, settings: 0, unsafe: [] as string[] };
   let saved = { revision: revision(0), message: "", unconfirmed: false };
   const result = (value: unknown) => ({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: value } });
   const scope = (app: string) => ({ workspace: starter, app, scope_id: "scope-" + app, sources: [], policy_revision: "f".repeat(64),
@@ -65,6 +65,7 @@ export async function firstRun(page: Page, options: { gated?: boolean; cluster?:
     const { action } = route.request().postDataJSON().input;
     if (action === "cluster_thread") await hold.read;
     if (action === "cluster_thread") return route.fulfill(result({ thread: thread() }));
+    if (action === "cluster_ask" && hold.askDown) return route.fulfill({ status: 503, json: { code: "native_context_assistance_unavailable" } });
     if (action === "cluster_ask") return route.fulfill(result(made.ask));
     if (hold.projectsDown) return route.abort();
     return route.fulfill(result({ agent_sessions: [], proposals: [], scopes: [...made.grants.map(scope),
@@ -120,6 +121,7 @@ export async function firstRun(page: Page, options: { gated?: boolean; cluster?:
   await page.route("**/v1/agent-network/app-setup", route => {
     const { action, app, review_id, approval_password, network_id, device_ref } = route.request().postDataJSON();
     expect({ network_id, device_ref }).toEqual({ network_id: "home", device_ref: device });
+    if (action === "check" && hold.checksDown === "unavailable") return route.fulfill({ status: 409, json: { error: "app_setup_unavailable" } });
     if (action === "check" && hold.checksDown) return route.fulfill({ status: 503, json: {} });
     if (action === "check") return route.fulfill({ json: { state: made.settings.includes(app) ? "configured" : "not_added" } });
     if (action === "preview") {

@@ -140,6 +140,46 @@ test("apps Guard can’t check are not called unable to ask", async ({ page }) =
   await expect(page.getByLabel("Message to agents")).toBeVisible();
 });
 
+test("settings Guard can’t read are not called missing", async ({ page }) => {
+  const { hold } = await firstRun(page, ready);
+  hold.checksDown = "unavailable";
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Guard couldn’t check your apps" })).toBeVisible();
+});
+
+test("asking can still be stopped when Guard couldn’t check it", async ({ page }) => {
+  const { made, hold } = await firstRun(page, ready);
+  hold.askDown = true;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Guard couldn’t check if your apps can ask" })).toBeVisible();
+  hold.askDown = false;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByRole("heading", { name: "You’re connected. Now go ask something." })).toBeVisible();
+  hold.askDown = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Stop apps from asking" }).click();
+  await expect.poll(() => made.ask.state).toBe("off");
+});
+
+test("a mistyped approval on a second try changes nothing more", async ({ page }) => {
+  const { made, hold, connect } = await firstRun(page, { gated: true });
+  const dialog = page.getByRole("dialog");
+  const approve = async (typed: string) => {
+    await dialog.locator('input[type="password"]').fill(typed);
+    await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+  };
+  await page.getByRole("checkbox", { name: "Oh My Pi" }).uncheck();
+  hold.failAllow = true;
+  await connect.click();
+  await approve(password);
+  await expect(page.getByRole("alert")).toContainText("What’s done is saved");
+  await page.getByRole("checkbox", { name: "Oh My Pi" }).check();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await approve("not it");
+  await expect(dialog.getByText("That didn’t match. Try again.")).toBeVisible();
+  expect(made.apps).toEqual(["codex"]);
+});
+
 test("an approval Guard couldn’t check stops before anything is made", async ({ page }) => {
   const { made, hold, connect } = await firstRun(page, { gated: true });
   hold.settings = 503;

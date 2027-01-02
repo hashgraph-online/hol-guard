@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-D0ZEY0Wr.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-BiFNjSOJ.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BUMGQoGx.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-CJaeNmvB.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as setupClusterTeam, b as readProjectStatus, p as projectSessions, c as appList, f as focusNetworkName, d as useAppAsk, e as useAskingApps } from "./network-workspace-BiFNjSOJ.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as setupClusterTeam, b as readProjectStatus, p as projectSessions, c as appList, f as focusNetworkName, d as useAppAsk, e as useAskingApps } from "./network-workspace-CJaeNmvB.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -781,7 +781,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D0ZEY0Wr.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BUMGQoGx.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function useTeamInboxes(all, inboxes, epoch, network, device, thread, localAgents, fresh, codex, choose, setup) {
   const [picked, setPicked] = reactExports.useState();
   const [sender, setSender] = reactExports.useState();
@@ -1012,7 +1012,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D0ZEY0Wr.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BUMGQoGx.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -1374,9 +1374,9 @@ function Notice({ title, children, action, press, more }) {
     more
   ] });
 }
-function AppAskPanel({ asks, failed, stop, apps, unclear, recheck, started, connect, tryHere }) {
-  if (!asks) return null;
+function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear, recheck, started, connect, tryHere }) {
   const off = /* @__PURE__ */ jsxRuntimeExports.jsx(Stop, { stop, failed, className: quiet });
+  if (!asks) return unread ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "Guard couldn’t check if your apps can ask", action: "Check again", press: reread, more: off, children: "They may still be able to. Nothing was changed." }) : null;
   if (asks.state === "on" && asks.paused) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "Asking is paused", action: "Turn it back on", press: connect, more: off, children: "Guard’s shared notes are off, so your apps can’t ask right now." });
   if (asks.state === "on" && !apps) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-slate-600", children: "Checking your apps…" });
   const others = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [

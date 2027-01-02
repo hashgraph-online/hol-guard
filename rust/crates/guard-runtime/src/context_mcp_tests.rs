@@ -35,7 +35,9 @@ fn catalog_lists_every_tool_with_strict_schemas() {
     assert_eq!(tools.len(), 7 + cluster_tools);
     for tool in tools {
         assert_eq!(tool["input_schema"]["additionalProperties"], false);
-        assert_eq!(tool["annotations"]["open_world"], false);
+        // Only a question to other AI services leaves this computer.
+        let leaves = tool["name"] == "ask_cluster";
+        assert_eq!(tool["annotations"]["open_world"], leaves);
     }
     let action = tools
         .iter()

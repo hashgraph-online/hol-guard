@@ -22,7 +22,7 @@ fn entry(at: u64, question: &str) -> Asked {
     Asked {
         at,
         question: question.into(),
-        digest: digest("app", question, None),
+        digest: digest(&consent(), "app", question, None),
     }
 }
 
@@ -110,11 +110,21 @@ fn setting_the_clock_back_keeps_the_hourly_limit() {
 
 #[test]
 fn only_the_same_question_counts_as_a_repeat() {
-    let soup = digest("app", "Soup?", None);
-    assert_eq!(soup, digest("app", "Soup?", None));
-    assert_ne!(soup, digest("app", "Soup?", Some("first")));
-    assert_ne!(soup, digest("app", "Stew?", None));
-    assert_ne!(soup, digest("other", "Soup?", None), "another app's words");
+    let choice = consent();
+    let soup = digest(&choice, "app", "Soup?", None);
+    assert_eq!(soup, digest(&choice, "app", "Soup?", None));
+    assert_ne!(soup, digest(&choice, "app", "Soup?", Some("first")));
+    assert_ne!(soup, digest(&choice, "app", "Stew?", None));
+    assert_ne!(
+        soup,
+        digest(&choice, "other", "Soup?", None),
+        "another app's words"
+    );
+    let mut other = consent();
+    other.apps = vec!["omp".into()];
+    other.ids = vec!["id-omp".into()];
+    let moved = digest(&other, "app", "Soup?", None);
+    assert_ne!(soup, moved, "other apps answer now");
     assert!(within(&entry(100, "q"), 100 + RETRY - 1, RETRY));
     assert!(!within(&entry(100, "q"), 100 + RETRY, RETRY));
     assert!(!within(&entry(100, "q"), 99, RETRY), "the clock went back");

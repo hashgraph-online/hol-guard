@@ -182,7 +182,7 @@ async function appSetup({ network, device }: Place, app: string, signal: AbortSi
 
 /** Whether this app’s settings already start Guard, or undefined when Guard couldn’t look. Reading them changes nothing. */
 export async function startsGuard(place: Place, app: string, signal: AbortSignal): Promise<boolean | undefined> {
-  return appSetup(place, app, signal, { action: "check" }).then(found => found ? found.state === "configured" : undefined, () => undefined);
+  return appSetup(place, app, signal, { action: "check" }).then(found => typeof found?.state === "string" ? found.state === "configured" : undefined, () => undefined);
 }
 
 /** Adds Guard to each app’s own settings. An app that can’t be changed safely is left alone. */

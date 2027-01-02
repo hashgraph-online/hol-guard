@@ -68,8 +68,12 @@ function Notice({ title, children, action, press, more }: { title: string; child
   </section>;
 }
 
-export function AppAskPanel({ asks, failed, stop, apps, unclear, recheck, started, connect, tryHere }: {
-  asks?: AppAsk; failed: boolean; stop: () => Promise<void>;
+export function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear, recheck, started, connect, tryHere }: {
+  asks?: AppAsk;
+  /** Guard couldn’t say whether apps can ask. */
+  unread: boolean;
+  reread: () => void;
+  failed: boolean; stop: () => Promise<void>;
   /** Apps with Guard in their settings. Missing until Guard has looked. */
   apps?: string[];
   /** Guard couldn’t look at their settings. */
@@ -81,8 +85,10 @@ export function AppAskPanel({ asks, failed, stop, apps, unclear, recheck, starte
   /** Opens Guard’s own question box. */
   tryHere?: () => void;
 }) {
-  if (!asks) return null;
   const off = <Stop stop={stop} failed={failed} className={quiet} />;
+  if (!asks) return unread ? <Notice title="Guard couldn’t check if your apps can ask" action="Check again" press={reread} more={off}>
+    They may still be able to. Nothing was changed.
+  </Notice> : null;
   if (asks.state === "on" && asks.paused) return <Notice title="Asking is paused" action="Turn it back on" press={connect} more={off}>
     Guard’s shared notes are off, so your apps can’t ask right now.
   </Notice>;

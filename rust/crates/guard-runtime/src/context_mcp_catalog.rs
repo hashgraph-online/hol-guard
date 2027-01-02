@@ -170,7 +170,9 @@ pub(super) fn definitions() -> Vec<Value> {
                     "read_only": read_only,
                     "destructive": destructive,
                     "idempotent": idempotent,
-                    "open_world": false,
+                    // A question leaves for the AI services behind the other
+                    // apps, so an app that honors this asks the person first.
+                    "open_world": tool.name == "ask_cluster",
                 },
             })
         })
