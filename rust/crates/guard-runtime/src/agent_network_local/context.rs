@@ -199,6 +199,7 @@ fn load_current_context(home: &Path) -> Result<State, (u16, Value)> {
 
 mod list;
 pub(crate) use list::list_context;
+#[cfg(all(test, feature = "agent_network_mls"))]
 pub(super) use list::proposal_metadata;
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
