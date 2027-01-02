@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import TypedDict, cast
 
 from .artifact_graph_wire import graph_input, without_private_endpoints
-from .models import ScanResult
+from .models import RequiredScanEvidenceUnavailableError, ScanResult
 
 _SCHEMA = "guard.scanner-artifact-graph.v1"
 _LIMIT = 1024 * 1024
@@ -62,7 +62,7 @@ def _node_value(field: str, value: object) -> bool:
     return _nonempty_string(value)
 
 
-class ArtifactGraphUnavailableError(RuntimeError):
+class ArtifactGraphUnavailableError(RequiredScanEvidenceUnavailableError):
     """The selected runtime did not produce a valid public projection."""
 
 
