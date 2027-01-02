@@ -161,6 +161,21 @@ test("asking can still be stopped when Guard couldn’t check it", async ({ page
   await expect.poll(() => made.ask.state).toBe("off");
 });
 
+test("an old answer isn’t shown as current when a later check fails", async ({ page }) => {
+  const { made, hold } = await firstRun(page, ready);
+  await page.getByRole("button", { name: "Stop apps from asking" }).click();
+  await expect(page.getByRole("heading", { name: "Ask from the apps you already use" })).toBeVisible();
+  hold.askDown = true;
+  Object.assign(made.ask, { state: "on" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "Guard couldn’t check if your apps can ask" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ask from the apps you already use" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Stop apps from asking" })).toBeVisible();
+  hold.askDown = false;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByRole("heading", { name: "You’re connected. Now go ask something." })).toBeVisible();
+});
+
 test("a mistyped approval on a second try changes nothing more", async ({ page }) => {
   const { made, hold, connect } = await firstRun(page, { gated: true });
   const dialog = page.getByRole("dialog");

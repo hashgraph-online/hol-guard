@@ -21,6 +21,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     }
     let project: fn(&[u8]) -> Result<serde_json::Value, String> = match args {
         [command, flag]
+            if command == crate::scanner_security_category::wire::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_security_category::wire::project
+        }
+        [command, flag]
             if command == crate::scanner_static_verification::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_static_verification::project
@@ -64,6 +69,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             if command == crate::scanner_packaged_binary_op::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_packaged_binary_op::project
+        }
+        [command, flag]
+            if command == crate::scanner_mcp_discovery_op::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_mcp_discovery_op::project
         }
         _ => return None,
     };

@@ -50,7 +50,12 @@ export function useAppAsk(network: string | undefined, device: string | undefine
         if (controller.signal.aborted) return;
         setAsks(result as AppAsk);
         setUnread(false);
-      }).catch(cause => { if (!controller.signal.aborted) setUnread(!nothingToShow(cause)); })
+      }).catch(cause => {
+        if (controller.signal.aborted) return;
+        const nothing = nothingToShow(cause);
+        setUnread(!nothing);
+        if (nothing) setAsks(undefined);
+      })
       .finally(() => { if (!controller.signal.aborted) setChecked(true); });
     return () => controller.abort();
   }, [network, device, reads]);

@@ -86,14 +86,16 @@ export function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear,
   tryHere?: () => void;
 }) {
   const off = <Stop stop={stop} failed={failed} className={quiet} />;
-  if (!asks) return unread ? <Notice title="Guard couldn’t check if your apps can ask" action="Check again" press={reread} more={off}>
+  const others = <>{tryHere && <button type="button" onClick={tryHere} className={quiet + " text-sm"}>Try it here</button>}{off}</>;
+  // An earlier answer may be out of date, so it isn’t shown as if it were true now.
+  if (unread) return <Notice title="Guard couldn’t check if your apps can ask" action="Check again" press={reread} more={others}>
     They may still be able to. Nothing was changed.
-  </Notice> : null;
+  </Notice>;
+  if (!asks) return null;
   if (asks.state === "on" && asks.paused) return <Notice title="Asking is paused" action="Turn it back on" press={connect} more={off}>
     Guard’s shared notes are off, so your apps can’t ask right now.
   </Notice>;
   if (asks.state === "on" && !apps) return <p role="status" className="text-sm text-slate-600">Checking your apps…</p>;
-  const others = <>{tryHere && <button type="button" onClick={tryHere} className={quiet + " text-sm"}>Try it here</button>}{off}</>;
   if (asks.state === "on" && unclear) return <Notice title="Guard couldn’t check your apps" action="Check again" press={recheck} more={others}>
     They may still be able to ask. Nothing was changed.
   </Notice>;

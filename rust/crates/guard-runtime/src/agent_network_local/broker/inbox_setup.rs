@@ -19,7 +19,13 @@ enum Step {
     SetTeammateNote {
         handle: String,
         task: Option<String>,
+        local_task: Option<String>,
         text: String,
+    },
+    ResolveTeammateTask {
+        handle: String,
+        project: String,
+        local_task: String,
     },
     AskTeammate {
         handle: String,
@@ -153,6 +159,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }
         | Step::SetTeammateNote { .. }
+        | Step::ResolveTeammateTask { .. }
         | Step::AskTeammate { .. }
         | Step::CheckTeammate { .. }
         | Step::PendingTeammateQuestions { .. }

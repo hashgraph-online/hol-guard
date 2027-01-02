@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import bisect
 import json
 import os
 import re
 import stat
-from itertools import pairwise
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -21,90 +20,30 @@ from ..path_support import (
     resolves_within_root,
 )
 from .mcp_credential_paths import check_mcp_credential_paths
-from .security_approval_defaults import RISKY_APPROVAL_PATTERNS, is_sandbox_mode_type_alias
+from .security_approval_legacy import _has_risky_approval_default
 from .security_archives import ArchiveCoverage, exclude_binary
 from .security_binaries import UninspectedBinary, inspect_packaged_binary, uninspected_binary_check
+from .security_credential_legacy import _first_hardcoded_secret_line as _legacy_first_secret_line
+from .security_credential_legacy import _is_bracketed_placeholder_text as _is_bracketed_placeholder_text
+from .security_credential_legacy import _should_skip_secret_match as _should_skip_secret_match
+from .security_failures import ScanBudgetExceededError as ScanBudgetExceededError
 from .security_failures import ScanInputUnreadableError, unreadable_scan_input_failure
 from .security_mcp_transport import check_mcp_transport_urls
-from .security_python_reads import python_credential_reads
+from .security_python_reads import _coverage_limit, python_credential_reads
+from .security_scan_batch import FileObservation, OrderedScan
 from .security_secret_patterns import (
-    DOCUMENTATION_EXTS,
-    SECRET_PATTERNS,
-    SecretPattern,
-    _documented_step_spans,
-    _field_name_map_spans,
-    _is_generated_token_expression,
-    _is_symbolic_reference_literal,
-    _python_symbolic_reference_spans,
-    _screen_route_map_spans,
-    _token_union_spans,
-    is_pipeline_variable,
+    SecretPattern as SecretPattern,
+)
+from .security_secret_patterns import (
+    _field_name_map_spans as _field_name_map_spans,
 )
 from .security_shell_reads import ShellCredentialRead, _runtime_credential_findings, _shell_credential_reads
 from .security_test_values import (
-    TEST_FILE_RE,
-    is_complete_literal,
-    is_readable_payload,
-    is_self_described_test_value,
-    is_test_surface,
+    TEST_FILE_RE as TEST_FILE_RE,
 )
+from .security_transport import select as select_security_runtime
+from .security_wire import SecurityProjectionError
 
-EXAMPLE_PATH_HINTS = {
-    "docs",
-    "doc",
-    "skills",
-    "skill",
-    "prompts",
-    "prompt",
-    "instructions",
-    "instruction",
-    "examples",
-    "example",
-    "samples",
-    "sample",
-    "guides",
-    "guide",
-    "tutorials",
-    "tutorial",
-    "rules",
-    "tests",
-    "test",
-    "__tests__",
-    "fixtures",
-    "fixture",
-}
-PLACEHOLDER_MARKERS = (
-    "redacted",
-    "changeme",
-    "set-at-runtime",
-    "set_at_runtime",
-)
-EXAMPLE_GENERIC_VALUES = {
-    "admin123",
-    "adminpass123",
-    "mypassword123",
-    "password123",
-    "secret-value",
-    "secure123",
-    "securep@ss1",
-    "testpass123",
-}
-ILLUSTRATIVE_PATH_HINTS = {"commands", "examples", "prompts", "rules", "skills"}
-ILLUSTRATIVE_CONTEXT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:assert|fixture|mock|pytest|test\(|writeandstage|detectsecrets)\b", re.I),
-    re.compile(r"\b(?:example|sample|demo|bad|wrong|good|correct|never|always)\b", re.I),
-    re.compile(r"hardcoded secret|in source code|environment variable|env var|set via|\.env", re.I),
-)
-PROVIDER_PREFIX_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
-    (re.compile(r"^AKIA(?P<payload>[0-9A-Z]+)$"), 16),
-    (re.compile(r"^(?:ghp_|gho_|ghu_|ghs_)(?P<payload>[A-Za-z0-9]+)$"), 36),
-    (re.compile(r"^github_pat_(?P<payload>[A-Za-z0-9_]+)$"), 20),
-    (re.compile(r"^glpat-(?P<payload>[A-Za-z0-9\-]+)$"), 20),
-    (re.compile(r"^(?:xox[bpas]-|xoxe-|xoxr-|xapp-)(?P<payload>[A-Za-z0-9\-]+)$"), 10),
-    (re.compile(r"^sk-(?:proj-|ant-)?(?P<payload>[A-Za-z0-9_-]+)$"), 20),
-)
-PRIVATE_KEY_HEADER_RE = re.compile(r"-----BEGIN (?P<label>(?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY)-----")
-PRIVATE_KEY_FOOTER_TEMPLATE = "-----END {label}-----"
 MAX_SCAN_ENTRIES = 200_000
 MAX_SCAN_FILES = 50_000
 MAX_SCAN_FILE_BYTES = 16 * 1024 * 1024
@@ -125,65 +64,8 @@ DANGEROUS_MCP_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"cmd\s*/c", re.I),
 ]
 
-# Markdown can name a risky value without setting it, as a rule or a changelog
-# does: "sandbox `danger-full-access`". Only a bare value alone in an inline code
-# span, outside fenced and indented code and not after an assignment or a flag,
-# counts as such a mention. Files that instruct an agent never qualify.
-# Any indentation opens a fence: a fence nested in a list item sits deeper than
-# three spaces, and an indented fence outside a list is code either way.
-# A closing marker counts only when it is no deeper than the fence it opened,
-# so a four-space marker does not close a top-level fence.
-MARKDOWN_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-MARKDOWN_BLOCKQUOTE_PREFIX_RE = re.compile(r"^(?: {0,3}>[ \t]?)+")
-MARKDOWN_LIST_MARKER_RE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+")
-# How much of a line before an inline code span is read for an assignment or a
-# flag. A bounded window keeps long lines with many spans linear.
-APPROVAL_CONTEXT_WINDOW = 256
-# Prose that tells the reader to turn the value on, checked on the sentence
-# before an inline code span. The last such verb before the span governs it.
-# A negation governs that verb only when it sits immediately before it ("never
-# enable", "do not use", "avoid using"). A risk word anywhere in the sentence
-# also keeps the mention. Words such as "without", "instead", or "avoid" in
-# front of a different phrase do not.
-APPROVAL_INSTRUCTION_RE = re.compile(
-    r"\b(?:select(?:ing|ed)?|set(?:ting)?|use|using|enable|enabling|switch(?:ing)? to|choose|choosing"
-    r"|pick(?:ing)?|configure|configuring|pass(?:ing)?|turn(?:ing)? on|run(?:ning)? with|start(?:ing)? with"
-    r"|launch(?:ing)? with|opt(?:ing)? (?:in|for)|change (?:it )?to|allow(?:ing)?)\b",
-    re.I,
-)
-APPROVAL_NEGATION_RE = re.compile(r"\b(?:never|avoid|don'?t|do not|not)\s+$", re.I)
-APPROVAL_RISK_RE = re.compile(r"\b(?:unsafe|insecure|dangerous|risky|risks?)\b", re.I)
-APPROVAL_SENTENCE_END_RE = re.compile(r"[.!?;]")
-APPROVAL_ASSIGNMENT_TAIL_RE = re.compile(r"(?:[=:]|(?:^|\s)--?[A-Za-z][\w-]*)\s*$")
-AGENT_INSTRUCTION_FILENAMES = {"agent.md", "agents.md", "claude.md", "gemini.md", "skill.md"}
-AGENT_INSTRUCTION_STEMS = {"context", "system-prompt", "system_prompt"}
-AGENT_INSTRUCTION_PATH_HINTS = {
-    ".agents",
-    ".claude",
-    ".codex",
-    ".cursor",
-    ".gemini",
-    ".github",
-    ".kiro",
-    ".windsurf",
-    "agent",
-    "agents",
-    "command",
-    "commands",
-    "instruction",
-    "instructions",
-    "prompt",
-    "prompts",
-    "skill",
-    "skills",
-}
-
 APACHE_LICENSE_VERSION_RE = re.compile(r"apache\s+license\s*,?\s*version\s+2\.0", re.I)
 LICENSE_URL_RE = re.compile(r"https?://[^\s<>()\"']+")
-
-
-class ScanBudgetExceededError(RuntimeError):
-    """Raised when analysis would be incomplete because a scan budget was exhausted."""
 
 
 def _raise_walk_error(error: OSError) -> None:
@@ -274,364 +156,12 @@ def _scan_all_files(
     return scannable
 
 
-def _is_example_surface(relative_path: Path) -> bool:
-    path_parts = {part.lower() for part in relative_path.parts}
-    return (
-        relative_path.suffix.lower() in DOCUMENTATION_EXTS
-        or bool(path_parts & EXAMPLE_PATH_HINTS)
-        or bool(TEST_FILE_RE.search(relative_path.name))
-    )
-
-
-def _extract_secret_candidate(detector: SecretPattern, match: re.Match[str]) -> str:
-    return match.group(detector.value_group).strip()
-
-
-def _normalize_secret_candidate(value: str) -> str:
-    normalized = value.strip().strip("\"'`")
-    if normalized.lower().startswith("bearer "):
-        normalized = normalized[7:].strip()
-    return normalized
-
-
-_PURE_SHELL_EXPANSION_RE = re.compile(
-    r"^\$\{[A-Za-z_][A-Za-z0-9_]*"
-    r"(?:(?::-|-|:=|=|:\?|\?|:\+|\+)(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*)?)?"
-    r"\}$"
-)
-_PURE_TEMPLATE_EXPANSION_RE = re.compile(r"^\{\{[^}]+\}\}$")
-
-
-def _looks_like_interpolated_secret(value: str) -> bool:
-    """True only for complete env/template references with no literal payload."""
-    normalized = _normalize_secret_candidate(value)
-    return bool(_PURE_SHELL_EXPANSION_RE.fullmatch(normalized) or _PURE_TEMPLATE_EXPANSION_RE.fullmatch(normalized))
-
-
-BRACKETED_PLACEHOLDER_RE = re.compile(
-    r"^(?:<[A-Za-z][A-Za-z0-9 _.,:()/\-]{0,80}>|\[[A-Za-z][A-Za-z0-9 _.,:()/\-]{0,120}\])$"
-)
-
-
-def _is_bracketed_placeholder_text(candidate: str) -> bool:
-    """True if a fully-captured string is an enclosed, word-like bracketed placeholder.
-
-    Credential-shaped contents do not qualify: a bare alphanumeric token containing
-    a digit (e.g. [hunter2hunter2]) or any alphanumeric run mixing case and digits
-    (e.g. [Xk9q-2mZ7], <Prod_Db.Pass2024>) looks like a real secret, not wording.
-    """
-    if not BRACKETED_PLACEHOLDER_RE.fullmatch(candidate):
-        return False
-    inner = candidate[1:-1]
-    segments = re.findall(r"[A-Za-z0-9]+", inner)
-    return not any(
-        re.search(r"[0-9]", segment)
-        and (len(segments) == 1 or (re.search(r"[a-z]", segment) and re.search(r"[A-Z]", segment)))
-        for segment in segments
-    )
-
-
-def _is_bracketed_placeholder_literal(content: str, detector: SecretPattern, match: re.Match[str]) -> bool:
-    """True if the matched generic secret value is an enclosed bracketed placeholder.
-
-    Valid placeholders must have matching delimiters (<...> or [...]) and word-like
-    placeholder text (e.g. <password>, [redacted - retrieve token via auth]), preventing
-    unclosed or real bracket-prefixed credentials from bypassing security checks.
-    """
-    start = match.start(detector.value_group)
-    if start == 0 or content[start - 1] not in "\"'`":
-        candidate = match.group(detector.value_group).strip().strip("\"'`")
-        return _is_bracketed_placeholder_text(candidate)
-
-    quote = content[start - 1]
-    end = content.find(quote, start)
-    if end == -1 or "\n" in content[start:end]:
-        return False
-
-    literal = content[start:end].strip()
-    return _is_bracketed_placeholder_text(literal)
-
-
-def _looks_like_placeholder_secret(value: str) -> bool:
-    """Check if a candidate string matches placeholder heuristic markers on example surfaces."""
-    normalized = _normalize_secret_candidate(value)
-    lowered = normalized.lower()
-    if not normalized:
-        return True
-    if _looks_like_interpolated_secret(normalized) or _is_bracketed_placeholder_text(normalized):
-        return True
-    if "..." in normalized or "…" in normalized:
-        return True
-    if lowered.startswith(("your-", "your_", "your", "example-", "sample-", "demo-")):
-        return True
-    if lowered.endswith(("-here", "_here", "example", "sample")):
-        return True
-    if lowered in PLACEHOLDER_MARKERS:
-        return True
-    return bool(re.search(r"(?i)(?:^|[-_])(x{4,}|\*{3,})(?:[-_]|$)", normalized))
-
-
-def _normalized_alnum(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", _normalize_secret_candidate(value).lower())
-
-
-def _ascending_run_stats(value: str) -> tuple[int, int]:
-    if not value:
-        return 0, 0
-    longest = 1
-    current = 1
-    coverage = 0
-    for previous, token in pairwise(value):
-        if ord(token) == ord(previous) + 1:
-            current += 1
-            longest = max(longest, current)
-        else:
-            if current >= 4:
-                coverage += current
-            current = 1
-    if current >= 4:
-        coverage += current
-    return longest, coverage
-
-
-def _provider_payload(value: str) -> tuple[str, int] | None:
-    normalized = _normalize_secret_candidate(value)
-    for pattern, minimum_length in PROVIDER_PREFIX_PATTERNS:
-        match = pattern.fullmatch(normalized)
-        if match:
-            return match.group("payload"), minimum_length
-    return None
-
-
-def _looks_like_synthetic_provider_candidate(value: str) -> bool:
-    provider_payload = _provider_payload(value)
-    if provider_payload is None:
-        return False
-    payload, _minimum_length = provider_payload
-    normalized = _normalized_alnum(payload)
-    if len(normalized) < 8:
-        return False
-    longest_run, coverage = _ascending_run_stats(normalized)
-    return longest_run >= 8 and coverage / len(normalized) >= 0.6
-
-
-def _looks_like_incomplete_provider_candidate(value: str) -> bool:
-    provider_payload = _provider_payload(value)
-    if provider_payload is None:
-        return False
-    payload, minimum_length = provider_payload
-    normalized = _normalized_alnum(payload)
-    return len(normalized) < minimum_length
-
-
-def _looks_like_example_generic_secret(value: str) -> bool:
-    normalized = _normalize_secret_candidate(value).lower()
-    return normalized in EXAMPLE_GENERIC_VALUES
-
-
-def _newline_offsets(content: str) -> tuple[int, ...]:
-    return tuple(match.start() for match in re.finditer("\n", content))
-
-
-def _line_number_for_offset(content: str, offset: int, offsets: tuple[int, ...] | None = None) -> int:
-    newline_offsets = offsets if offsets is not None else _newline_offsets(content)
-    return bisect.bisect_left(newline_offsets, offset) + 1
-
-
-def _has_illustrative_context(
-    relative_path: Path,
-    content: str,
-    offset: int,
-    *,
-    lines: list[str] | None = None,
-    offsets: tuple[int, ...] | None = None,
-) -> bool:
-    if {part.lower() for part in relative_path.parts} & ILLUSTRATIVE_PATH_HINTS:
-        return True
-    context_lines = lines if lines is not None else content.splitlines()
-    line_number = _line_number_for_offset(content, offset, offsets)
-    start = max(0, line_number - 3)
-    end = min(len(context_lines), line_number + 2)
-    context = "\n".join(context_lines[start:end])
-    return any(pattern.search(context) for pattern in ILLUSTRATIVE_CONTEXT_PATTERNS)
-
-
-def _private_key_looks_like_placeholder(body_lines: list[str]) -> bool:
-    body_text = "\n".join(body_lines)
-    if _looks_like_placeholder_secret(body_text):
-        return True
-    placeholder_lines = {"mii...", "[redacted]", "redacted", "secret-key-material"}
-    lowered_lines = [line.lower() for line in body_lines]
-    return any(line in placeholder_lines or "redacted" in line for line in lowered_lines)
-
-
-def _extract_inline_private_key_body(line: str, header: str) -> list[str]:
-    header_index = line.find(header)
-    if header_index == -1:
-        return []
-    tail = line[header_index + len(header) :]
-    if "\\n" not in tail:
-        return []
-    body_lines: list[str] = []
-    for fragment in tail.split("\\n")[1:]:
-        cleaned = fragment.strip().strip("\"'`),;}]")
-        if cleaned:
-            body_lines.append(cleaned)
-    return body_lines
-
-
-def _first_private_key_line(
-    relative_path: Path,
-    content: str,
-    *,
-    lines: list[str] | None = None,
-    offsets: tuple[int, ...] | None = None,
-) -> int | None:
-    content_lines = lines if lines is not None else content.splitlines()
-    example_surface = _is_example_surface(relative_path)
-    for match in PRIVATE_KEY_HEADER_RE.finditer(content):
-        line_number = _line_number_for_offset(content, match.start(), offsets)
-        label = match.group("label")
-        footer = PRIVATE_KEY_FOOTER_TEMPLATE.format(label=label)
-        header = match.group(0)
-        body_lines = _extract_inline_private_key_body(content_lines[line_number - 1], header)
-        has_footer = False
-        for candidate_line in content_lines[line_number:]:
-            stripped = candidate_line.strip()
-            if not stripped:
-                if body_lines:
-                    break
-                continue
-            if stripped == footer:
-                has_footer = True
-                break
-            if stripped.startswith("-----END ") or stripped.startswith("-----BEGIN ") or stripped == "```":
-                break
-            body_lines.append(stripped)
-        if not body_lines:
-            continue
-        body_text = "".join(body_lines)
-        if example_surface and _private_key_looks_like_placeholder(body_lines):
-            continue
-        if len(body_text) >= 32:
-            return line_number
-        if has_footer:
-            return line_number
-    return None
-
-
-def _should_skip_secret_match(
-    relative_path: Path,
-    content: str,
-    detector: SecretPattern,
-    match: re.Match[str],
-    *,
-    lines: list[str] | None = None,
-    offsets: tuple[int, ...] | None = None,
-    field_name_spans: tuple[tuple[int, int], ...] = (),
-    python_reference_spans: frozenset[tuple[int, int]] = frozenset(),
-    shell_read_spans: tuple[tuple[int, int], ...] = (),
-) -> bool:
-    """Decide whether a match qualifies for a scoped non-secret or example exemption."""
-    candidate = _extract_secret_candidate(detector, match)
-    if _looks_like_interpolated_secret(candidate):
-        return True
-    # Fully-enclosed bracketed placeholders (<password>, [redacted...]) are universal documentation
-    # markers allowed across all scanned paths, but bare prefix unclosed credentials remain guarded.
-    if detector.kind == "generic" and _is_bracketed_placeholder_literal(content, detector, match):
-        return True
-    if detector.kind == "generic" and _provider_payload(candidate) is None:
-        if _is_symbolic_reference_literal(relative_path, content, match, python_reference_spans):
-            return True
-        if _is_generated_token_expression(relative_path, content, match):
-            return True
-        if is_pipeline_variable(content, *match.span(detector.value_group)):
-            return True
-        for spans in (field_name_spans, shell_read_spans):
-            span_index = bisect.bisect_right(spans, (match.start(), len(content))) - 1
-            if span_index >= 0:
-                start, end = spans[span_index]
-                if start <= match.start() and match.end() <= end:
-                    return True
-    if not _is_example_surface(relative_path):
-        return False
-    if _looks_like_placeholder_secret(candidate):
-        return True
-    effective_kind = detector.kind
-    if effective_kind == "generic" and _provider_payload(candidate) is not None:
-        effective_kind = "provider"
-    if effective_kind == "generic":
-        return _looks_like_example_generic_secret(candidate) or (
-            is_test_surface(relative_path)
-            and is_complete_literal(content, *match.span(detector.value_group))
-            and is_self_described_test_value(_normalize_secret_candidate(candidate))
-        )
-    if effective_kind == "provider":
-        payload = _provider_payload(candidate)
-        if (
-            payload is not None
-            and is_test_surface(relative_path)
-            and _looks_like_incomplete_provider_candidate(candidate)
-            and is_complete_literal(content, *match.span(detector.value_group))
-            and is_readable_payload(payload[0])
-        ):
-            return True
-        if not _has_illustrative_context(relative_path, content, match.start(), lines=lines, offsets=offsets):
-            return False
-        return _looks_like_synthetic_provider_candidate(candidate) or _looks_like_incomplete_provider_candidate(
-            candidate
-        )
-    return False
-
-
 def _first_hardcoded_secret_line(
     relative_path: Path, content: str, *, shell_reads: tuple[ShellCredentialRead, ...] | None = None
 ) -> int | None:
-    """Find the first retained secret line while enforcing the per-file match budget."""
-    offsets = _newline_offsets(content)
-    lines = content.splitlines()
-    python_reference_spans = _python_symbolic_reference_spans(relative_path, content)
-    reads = _shell_credential_reads(relative_path, content) if shell_reads is None else shell_reads
-    shell_read_spans = tuple(read.span for read in reads)
-    field_name_spans = tuple(
-        sorted(
-            _field_name_map_spans(relative_path, content)
-            + _screen_route_map_spans(relative_path, content)
-            + _token_union_spans(relative_path, content)
-            + _documented_step_spans(relative_path, content)
-        )
+    return _legacy_first_secret_line(
+        relative_path, content, shell_reads=shell_reads, max_matches=MAX_SECRET_MATCHES_PER_FILE
     )
-    first_line = _first_private_key_line(relative_path, content, lines=lines, offsets=offsets)
-    first_offset: int | None = None
-    matches_seen = 0
-    for detector in SECRET_PATTERNS:
-        if detector.kind == "private_key":
-            continue
-        for match in detector.pattern.finditer(content):
-            matches_seen += 1
-            if matches_seen > MAX_SECRET_MATCHES_PER_FILE:
-                raise ScanBudgetExceededError(
-                    f"secret matches exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}"
-                )
-            if first_offset is not None and match.start() >= first_offset:
-                break
-            if _should_skip_secret_match(
-                relative_path,
-                content,
-                detector,
-                match,
-                lines=lines,
-                offsets=offsets,
-                field_name_spans=field_name_spans,
-                python_reference_spans=python_reference_spans,
-                shell_read_spans=shell_read_spans,
-            ):
-                continue
-            first_offset = match.start()
-            line_number = _line_number_for_offset(content, match.start(), offsets)
-            if first_line is None or line_number < first_line:
-                first_line = line_number
-    return first_line
 
 
 def _has_canonical_apache_license_reference(content: str) -> bool:
@@ -744,6 +274,57 @@ def check_license(plugin_dir: Path) -> CheckResult:
         )
 
 
+def _consume_security_file(
+    observation: FileObservation,
+    receipt,
+    findings: list[tuple[str, int]],
+    runtime_findings: list[Finding],
+) -> None:
+    relative_path, content = observation.path, observation.text
+    if receipt is None:
+        shell_reads = _shell_credential_reads(relative_path, content)
+        python_reads = python_credential_reads(relative_path, content)
+        if len(shell_reads) + len(python_reads) > MAX_SECRET_MATCHES_PER_FILE:
+            raise ScanBudgetExceededError(f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
+        runtime_findings.extend(_runtime_credential_findings(relative_path, content, shell_reads))
+        runtime_findings.extend(python_reads)
+        line_number = _first_hardcoded_secret_line(relative_path, content, shell_reads=shell_reads)
+    else:
+        if receipt["runtime_budget"]:
+            raise ScanBudgetExceededError(f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
+        starts = [0, *(match.end() for match in re.finditer("\n", content))]
+        reads = tuple(
+            ShellCredentialRead((starts[row["line"] - 1], starts[row["line"] - 1]), row["kind"], True)
+            for row in receipt["shell_findings"]
+        )
+        runtime_findings.extend(_runtime_credential_findings(relative_path, content, reads))
+        runtime_findings.extend(
+            Finding(
+                rule_id="RUNTIME_CREDENTIAL_ACCESS",
+                severity=Severity.LOW,
+                category="security",
+                title="Runtime credential access",
+                description="Python reads an environment variable named like a credential. Its value is unknown.",
+                remediation="Check where the value goes. Keep credentials out of exports, logs and responses.",
+                file_path=relative_path.as_posix(),
+                line_number=line,
+            )
+            for line in receipt["python_lines"]
+        )
+        if receipt["python_incomplete"]:
+            reason = {
+                "size_limit": "This file exceeds the source size limit for Python credential read analysis.",
+                "parse_or_fact_limit": "The scanner could not parse this Python file for credential reads.",
+                "parsed": "The scanner reached its limit for analyzing calls in this file.",
+            }[receipt["python_state"]]
+            runtime_findings.append(_coverage_limit(relative_path, reason))
+        if receipt["literal_budget"]:
+            raise ScanBudgetExceededError(f"secret matches exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}")
+        line_number = receipt["literal"]
+    if line_number is not None:
+        findings.append((relative_path.as_posix(), line_number))
+
+
 def _check_no_hardcoded_secrets(
     plugin_dir: Path,
     files: tuple[Path, ...] | None,
@@ -754,6 +335,9 @@ def _check_no_hardcoded_secrets(
     findings: list[tuple[str, int]] = []
     resolved_plugin_dir = plugin_dir.resolve()
     try:
+        scan = OrderedScan(
+            select_security_runtime(deadline=time.monotonic() + 10.0), max_matches=MAX_SECRET_MATCHES_PER_FILE
+        )
         for fpath in _scan_all_files(resolved_plugin_dir, files, uninspected, archives):
             relative_path = fpath.relative_to(resolved_plugin_dir)
             try:
@@ -764,20 +348,25 @@ def _check_no_hardcoded_secrets(
                     errors="ignore",
                 )
             except (OSError, UnicodeError):
+                for observation, receipt in scan.flush():
+                    _consume_security_file(observation, receipt, findings, runtime_findings)
                 return unreadable_scan_input_failure(
                     "No hardcoded secrets", max_points=7, path=relative_path.as_posix()
                 )
-            shell_reads = _shell_credential_reads(relative_path, content)
-            python_reads = python_credential_reads(relative_path, content)
-            if len(shell_reads) + len(python_reads) > MAX_SECRET_MATCHES_PER_FILE:
-                raise ScanBudgetExceededError(
-                    f"runtime reads exceeded {MAX_SECRET_MATCHES_PER_FILE} in {relative_path}"
-                )
-            runtime_findings.extend(_runtime_credential_findings(relative_path, content, shell_reads))
-            runtime_findings.extend(python_reads)
-            line_number = _first_hardcoded_secret_line(relative_path, content, shell_reads=shell_reads)
-            if line_number is not None:
-                findings.append((relative_path.as_posix(), line_number))
+            try:
+                completed = scan.push(FileObservation(relative_path, content))
+            except SecurityProjectionError:
+                for observation, receipt in scan.flush():
+                    _consume_security_file(observation, receipt, findings, runtime_findings)
+                raise
+            for observation, receipt in completed:
+                _consume_security_file(observation, receipt, findings, runtime_findings)
+        for observation, receipt in scan.flush():
+            _consume_security_file(observation, receipt, findings, runtime_findings)
+    except SecurityProjectionError:
+        return unreadable_scan_input_failure(
+            "No hardcoded secrets", max_points=7, reason="native static scanner unavailable"
+        )
     except ScanInputUnreadableError as exc:
         return unreadable_scan_input_failure(
             "No hardcoded secrets",
@@ -1036,151 +625,6 @@ def check_mcp_transport_security(plugin_dir: Path, mcp_config_path: Path | None 
     return check_mcp_transport_urls(urls, _mcp_config_display_path(plugin_dir, mcp_path))
 
 
-def _is_agent_instruction_surface(relative_path: Path) -> bool:
-    """Whether an agent loads this file as instructions, judged by its name and directories."""
-    directories = {part.lower() for part in relative_path.parts[:-1]}
-    if relative_path.name.lower() in AGENT_INSTRUCTION_FILENAMES:
-        return True
-    stem = relative_path.stem.lower()
-    if stem in AGENT_INSTRUCTION_STEMS or stem in AGENT_INSTRUCTION_PATH_HINTS:
-        return True
-    return bool(directories & AGENT_INSTRUCTION_PATH_HINTS)
-
-
-def _is_documented_approval_value(line: str, start: int, end: int) -> bool:
-    """Whether line[start:end] is a bare value quoted alone in an inline code span of prose.
-
-    An assignment or a flag right before the span, in prose or at the end of an
-    earlier code span, makes it a setting rather than a mention. So does a
-    sentence that tells the reader to select or enable the value, unless a
-    negation governs that verb or the sentence names the risk.
-    """
-    if any(separator in line[start:end] for separator in "=:"):
-        return False
-    opens_span = start >= 1 and line[start - 1] == "`" and (start < 2 or line[start - 2] != "`")
-    closes_span = line[end : end + 1] == "`" and line[end + 1 : end + 2] != "`"
-    if not (opens_span and closes_span):
-        return False
-    # Step back over the padding and an earlier span's closing backticks first,
-    # then read a bounded window: padding cannot push a flag out of it, and
-    # each step covers only the gap since the previous span.
-    cut = start - 1
-    while cut > 0 and line[cut - 1] in " \t":
-        cut -= 1
-    while cut > 0 and line[cut - 1] == "`":
-        cut -= 1
-    while cut > 0 and line[cut - 1] in " \t":
-        cut -= 1
-    before = line[max(0, cut - APPROVAL_CONTEXT_WINDOW) : cut]
-    if APPROVAL_ASSIGNMENT_TAIL_RE.search(before):
-        return False
-    sentence_start = max(before.rfind(mark) for mark in ".!?;") + 1
-    prefix = before[sentence_start:]
-    suffix = APPROVAL_SENTENCE_END_RE.split(line[end + 1 : end + 1 + APPROVAL_CONTEXT_WINDOW], maxsplit=1)[0]
-    verbs = list(APPROVAL_INSTRUCTION_RE.finditer(prefix))
-    if not verbs:
-        return True
-    negated = APPROVAL_NEGATION_RE.search(prefix[: verbs[-1].start()]) is not None
-    risky = APPROVAL_RISK_RE.search(f"{prefix} {suffix}") is not None
-    return negated or risky
-
-
-def _markdown_fence_marker(line: str) -> tuple[str, int] | None:
-    """The fence token and the column of its first character, if this line is a fence.
-
-    A list marker on the same line is skipped, so ``- ```bash`` is a fence at the
-    token's column. Closing compares that column with the opening fence.
-    """
-    match = MARKDOWN_FENCE_RE.match(line)
-    if match:
-        return match.group(1), match.start(1)
-    without_list_marker = MARKDOWN_LIST_MARKER_RE.sub("", line, count=1)
-    if without_list_marker == line:
-        return None
-    match = MARKDOWN_FENCE_RE.match(without_list_marker)
-    if match is None:
-        return None
-    column = len(line) - len(without_list_marker) + match.start(1)
-    return match.group(1), column
-
-
-def _markdown_code_lines(lines: list[str]) -> list[bool]:
-    """Mark the lines of fenced or indented code, fence lines included.
-
-    Block-quote prefixes are removed first, and a list marker on the fence line
-    is skipped, so a fence inside a quote or a list item still counts. A closing
-    marker ends the fence only when it sits under the same number of quote
-    markers as the opening fence and is indented no deeper, so a marker one
-    quote level deeper, or quoted inside an unquoted fence, is text. An
-    indented line starts a code block only after a blank line or a heading, or
-    continues one, because indented code cannot interrupt a paragraph.
-    """
-    code_lines: list[bool] = []
-    fence: str | None = None
-    fence_column = 0
-    fence_quote_depth = 0
-    can_start_indented_code = True
-    for raw_line in lines:
-        quote_match = MARKDOWN_BLOCKQUOTE_PREFIX_RE.match(raw_line)
-        quote_depth = quote_match.group(0).count(">") if quote_match else 0
-        line = raw_line[quote_match.end() :] if quote_match else raw_line
-        marker = _markdown_fence_marker(line)
-        if fence is not None:
-            is_code = True
-            if marker is not None:
-                token, column = marker
-                remainder = line[column + len(token) :]
-                if (
-                    quote_depth == fence_quote_depth
-                    and column <= fence_column
-                    and token[0] == fence[0]
-                    and len(token) >= len(fence)
-                    and not remainder.strip()
-                ):
-                    fence = None
-        elif marker is not None:
-            fence, fence_column = marker
-            fence_quote_depth = quote_depth
-            is_code = True
-        else:
-            is_code = line.startswith(("    ", "\t")) and can_start_indented_code
-        code_lines.append(is_code)
-        stripped = line.strip()
-        can_start_indented_code = is_code or not stripped or stripped.startswith("#")
-    return code_lines
-
-
-def _has_risky_approval_default(relative_path: Path, content: str, *, declared: bool = False) -> bool:
-    """Whether the file sets a risky approval or sandbox default.
-
-    Documentation may name a value in an inline code span or a sandbox mode type alias.
-    A file an ecosystem declares as package content (``declared``), an agent
-    instruction file, and every non-Markdown file are matched as before.
-    """
-    if (
-        declared
-        or relative_path.suffix.lower() not in DOCUMENTATION_EXTS
-        or _is_agent_instruction_surface(relative_path)
-    ):
-        return any(pattern.search(content) for pattern in RISKY_APPROVAL_PATTERNS)
-    lines = content.split("\n")
-    line_starts = [0]
-    for line in lines[:-1]:
-        line_starts.append(line_starts[-1] + len(line) + 1)
-    code_lines = _markdown_code_lines(lines)
-    for pattern in RISKY_APPROVAL_PATTERNS:
-        for match in pattern.finditer(content):
-            index = bisect.bisect_right(line_starts, match.start()) - 1
-            line_start = line_starts[index]
-            if code_lines[index] and is_sandbox_mode_type_alias(MARKDOWN_BLOCKQUOTE_PREFIX_RE.sub("", lines[index])):
-                continue
-            if "\n" in match.group(0) or code_lines[index]:
-                return True
-            if not _is_documented_approval_value(lines[index], match.start() - line_start, match.end() - line_start):
-                return True
-    return False
-
-
 def _instruction_file_keys(
     plugin_dir: Path, resolved_plugin_dir: Path, instruction_files: tuple[Path, ...]
 ) -> frozenset[str]:
@@ -1218,7 +662,21 @@ def check_no_approval_bypass_defaults(
     findings: list[str] = []
     resolved_plugin_dir = plugin_dir.resolve()
     strict_paths = _instruction_file_keys(plugin_dir, resolved_plugin_dir, instruction_files)
+
+    def consume(rows):
+        for observation, receipt in rows:
+            risky = (
+                _has_risky_approval_default(observation.path, observation.text, declared=observation.declared)
+                if receipt is None
+                else receipt["approval"]
+            )
+            if risky:
+                findings.append(observation.path.as_posix())
+
     try:
+        scan = OrderedScan(
+            select_security_runtime(deadline=time.monotonic() + 10.0), max_matches=MAX_SECRET_MATCHES_PER_FILE
+        )
         for file_path in _scan_all_files(resolved_plugin_dir, files, []):
             relative_path = file_path.relative_to(resolved_plugin_dir)
             declared = files is not None or relative_path.as_posix() in strict_paths
@@ -1234,13 +692,23 @@ def check_no_approval_bypass_defaults(
                     errors="ignore",
                 )
             except (OSError, UnicodeError):
+                consume(scan.flush())
                 return unreadable_scan_input_failure(
                     "No approval bypass defaults",
                     max_points=3,
                     path=relative_path.as_posix(),
                 )
-            if _has_risky_approval_default(relative_path, content, declared=declared):
-                findings.append(relative_path.as_posix())
+            try:
+                completed = scan.push(FileObservation(relative_path, content, declared))
+            except SecurityProjectionError:
+                consume(scan.flush())
+                raise
+            consume(completed)
+        consume(scan.flush())
+    except SecurityProjectionError:
+        return unreadable_scan_input_failure(
+            "No approval bypass defaults", max_points=3, reason="native static scanner unavailable"
+        )
     except ScanInputUnreadableError as exc:
         return unreadable_scan_input_failure(
             "No approval bypass defaults",

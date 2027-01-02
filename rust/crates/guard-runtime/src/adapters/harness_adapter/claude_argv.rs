@@ -64,6 +64,19 @@ fn required_text(value: Option<&PyVal>) -> Step<String> {
 
 /// The facts merged into this request, or the reply that asks for them.
 pub(super) fn facts(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Facts> {
+    facts_from(ctx, fields, proxy_launch::bridge)
+}
+
+/// [`facts`] for a check that must not write a runtime copy.
+pub(super) fn published_facts(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Facts> {
+    facts_from(ctx, fields, proxy_launch::published_bridge)
+}
+
+fn facts_from(
+    ctx: &Ctx,
+    fields: &Map<String, Value>,
+    bridge_of: fn(&Ctx, &str, Option<&Path>) -> Step<Option<String>>,
+) -> Step<Facts> {
     let Some(raw) = fields.get("facts") else {
         return Err(Failure::Reply(json!({ "facts": null })));
     };
@@ -73,8 +86,8 @@ pub(super) fn facts(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Facts> {
     };
     let frozen = super::caller::frozen(ctx)?;
     let guard_home = Some(ctx.guard_home.as_path());
-    let bridge = proxy_launch::bridge(ctx, HOOK_FEATURE, guard_home)?;
-    let session_runtime = proxy_launch::bridge(ctx, SESSION_START_FEATURE, guard_home)?;
+    let bridge = bridge_of(ctx, HOOK_FEATURE, guard_home)?;
+    let session_runtime = bridge_of(ctx, SESSION_START_FEATURE, guard_home)?;
     // One runtime carries both hooks, so its build is the running binary's.
     let runtime_build = (bridge.is_some() && bridge == session_runtime)
         .then(crate::claude_session_start::runtime_build);

@@ -6,8 +6,7 @@ import sys
 from unittest.mock import patch
 
 import pytest
-
-from codex_plugin_scanner import mcp_stdio_protocol as protocol
+from codex_plugin_scanner import mcp_stdio_verification as verification
 from codex_plugin_scanner.mcp_stdio_capabilities import valid_task
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 
@@ -103,7 +102,27 @@ for line in sys.stdin:
     ],
 )
 def test_task_discovery(tmp_path, version, advertised, mode, complete):
-    with patch.object(protocol, "_mcp_frame", wraps=protocol._mcp_frame) as frames:
+    methods = []
+    run = verification.run_bounded_scanner_process
+
+    def observe_frames(raw):
+        methods.extend(json.loads(line)["method"] for line in raw.splitlines())
+
+    def observe_runner(command, **kwargs):
+        # Observe the exact bytes offered to the existing bounded process
+        # exchange, regardless of whether Rust or Python constructed them.
+        # Keep the real containment launcher and callback, not a mock probe.
+        observe_frames(kwargs["input_text"])
+        advance = kwargs["stdin_exchange"]
+
+        def observed_exchange(capture):
+            outgoing, done = advance(capture)
+            observe_frames(outgoing)
+            return outgoing, done
+
+        return run(command, **{**kwargs, "stdin_exchange": observed_exchange})
+
+    with patch.object(verification, "run_bounded_scanner_process", side_effect=observe_runner):
         cases, trace = probe_mcp_stdio_server(
             tmp_path, "fixture", {"command": sys.executable, "args": ["-c", SERVER, version, advertised, mode]}
         )
@@ -122,7 +141,7 @@ def test_task_discovery(tmp_path, version, advertised, mode, complete):
     expected += ["tools/list", "resources/list", "prompts/list"]
     if listing:
         expected += ["tasks/list", "tasks/list"]
-    assert [call.args[0]["method"] for call in frames.call_args_list] == expected
+    assert methods == expected
 
 
 @pytest.mark.parametrize(

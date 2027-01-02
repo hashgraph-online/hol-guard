@@ -36,6 +36,10 @@ pub(super) fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        [command, flag] if command == guard_cli_grammar::COMMAND && flag == "--stdin" => {
+            let bytes = read_stdin_bounded()?;
+            write_json(&guard_cli_grammar::project(&bytes)?)
+        }
         [command, flag] if command == abom_export::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_bytes_response(&abom_export::run(&bytes)?)

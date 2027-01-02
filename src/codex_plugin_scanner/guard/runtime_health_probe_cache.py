@@ -40,6 +40,7 @@ def installs_cache_signature(installs: Sequence[Mapping[str, object]]) -> str:
                 str(install.get("harness") or ""),
                 install.get("active") is True,
                 install.get("manifest"),
+                install.get("workspace"),
             )
             for install in installs
         ],
