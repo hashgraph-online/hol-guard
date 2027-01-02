@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import tempfile
 import time
 from pathlib import Path
 from zipfile import ZipFile
@@ -63,6 +65,23 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     outcomes: list[dict[str, object]] = []
     projection_errors: list[str] = []
     original_result = native_runtime._run_native_process_result
+    original_popen = subprocess.Popen
+    large_launches: list[dict[str, object]] = []
+    capture = None
+    expected_helper = native_runtime._bundled_runtime_candidate().resolve()
+
+    def observe_popen(args, *positional, **kwargs):
+        if (
+            capture is not None
+            and isinstance(args, (tuple, list))
+            and len(args) == 3
+            and list(args[1:]) == ["hook-launch", "--stdin"]
+        ):
+            large_launches.append({"launcher_is_bundled": Path(args[0]).resolve() == expected_helper})
+            kwargs["stderr"] = capture
+        return original_popen(args, *positional, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", observe_popen)
 
     def observe_result(path, args, **kwargs):
         result = original_result(path, args, **kwargs)
@@ -98,6 +117,7 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     monkeypatch.setattr(security_scan_batch, "batch_results", observe_projection(security_scan_batch.batch_results))
 
     def observe(path, args, **kwargs):
+        nonlocal capture
         if args in ((security_transport.COMMAND, "--stdin"), (security_transport.LARGE_COMMAND, "--stdin")):
             request = json.loads(kwargs["input_text"])
             if request["schema"] == "guard.scanner-security-batch.v1":
@@ -109,7 +129,32 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
             assert all(item["schema"] == "guard.scanner-security-category.v2" for item in files)
             assert all("lexical_text_spans" not in item for item in files)
             calls.append((Path(path).resolve(), args[0], names))
-        return original(path, args, **kwargs)
+        if args != (security_transport.LARGE_COMMAND, "--stdin"):
+            return original(path, args, **kwargs)
+        # Only the synthetic large-file launch: collect a fixed error code, never raw stderr.
+        with tempfile.TemporaryFile() as stream:
+            capture = stream
+            try:
+                return original(path, args, **kwargs)
+            finally:
+                capture = None
+                stream.seek(0)
+                error = stream.read(4096)
+                allowed_codes = (
+                    b"hook_launch_request_invalid",
+                    b"hook_launch_request_too_large",
+                    b"hook_launch_request_unreadable",
+                    b"hook_launch_scanner_frame_invalid",
+                    b"hook_launch_scanner_frame_timed_out",
+                    b"hook_launch_response_encode_failed",
+                )
+                large_launches.append(
+                    {
+                        "requested_bundled": Path(path).resolve() == expected_helper,
+                        "fixed_error_codes": [code.decode("ascii") for code in allowed_codes if code in error],
+                        "stderr_present": bool(error),
+                    }
+                )
 
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     actual_literals, actual_runtime = security.check_credential_access(tmp_path)
@@ -121,6 +166,7 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
                     "calls": [(command, names) for _, command, names in calls],
                     "outcomes": outcomes,
                     "projection_errors": projection_errors,
+                    "large_launches": large_launches,
                     "completed": [actual_literals.completed, actual_runtime.completed, actual_approval.completed],
                 },
                 indent=2,
