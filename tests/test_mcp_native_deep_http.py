@@ -1,11 +1,11 @@
-import base64
-import hashlib
 import json
 import time
+from pathlib import Path
 
-from codex_plugin_scanner.mcp_http_discovery import _discover
-from codex_plugin_scanner.mcp_stdio_protocol import _mcp_probe_input, _McpDiscoveryPages
+import pytest
+
 from codex_plugin_scanner.native_mcp_discovery_http import discover_native
+from codex_plugin_scanner.native_mcp_discovery_transport import PinnedDiscoveryTransport, select
 from codex_plugin_scanner.version import __version__
 
 PROTOCOL = "2026-07-28"
@@ -45,72 +45,34 @@ class Client:
         return body
 
 
-class NativeStub:
-    def __init__(self):
-        self.pages = _McpDiscoveryPages(PROTOCOL)
-        self.calls = []
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize("deep_handshake", [False, True])
+def test_deep_discovery_preserves_exact_http_exchanges_no_replay(deep_handshake, monkeypatch):
+    rows = json.loads((Path(__file__).parent / "fixtures" / "mcp_discovery_deep_http.json").read_text())
+    row = next(r for r in rows if r["deep_handshake"] == deep_handshake)
+    client = Client(deep_handshake)
+    selected = select(deadline=client.deadline)
+    assert isinstance(selected, PinnedDiscoveryTransport)
+    original = PinnedDiscoveryTransport.call
+    operations = []
 
     def call(self, raw, **kwargs):
-        req = json.loads(raw)
-        operation = req["operation"]
-        self.calls.append(operation)
-        if operation in ("begin", "advance"):
-            if operation == "begin":
-                capture, write, done = b"", _mcp_probe_input(PROTOCOL), False
-            else:
-                capture = base64.b64decode(req["capture_base64"])
-                write, done = self.pages.advance(capture)
-                write = write.decode()
-            body = {
-                "operation": operation,
-                "write": write,
-                "done": done,
-                "state": {
-                    "page": {
-                        "sent": sorted(self.pages.sent_ids),
-                        "pings": [],
-                        "protocol": PROTOCOL,
-                        "version": __version__,
-                        "skill": {"uri": None, "request_id": None, "reads": {}},
-                        "requests": [{"field": field} for field in self.pages.requests],
-                    },
-                    "captured_bytes": len(capture),
-                    "captured_sha256": hashlib.sha256(capture).hexdigest(),
-                },
-            }
-        elif operation == "http_exchange":
-            assert req["request_id"] == 1, "native operation must not receive deep response"
-            transcript = base64.b64decode(req["transcript_base64"]) + base64.b64decode(req["body_base64"]) + b"\n"
-            body = {
-                "operation": operation,
-                "advertised": ["tools"],
-                "transcript_base64": base64.b64encode(transcript).decode(),
-            }
-        else:
-            raise AssertionError("native completion must not be used after positive depth switch")
-        return json.dumps(
-            {"schema": req["schema"], "request_sha256": hashlib.sha256(raw).hexdigest(), "body": body}
-        ).encode()
+        operations.append(json.loads(raw)["operation"])
+        return original(self, raw, **kwargs)
 
-
-def test_deep_list_switch_preserves_exact_http_exchanges_no_replay():
-    legacy = Client()
-    expected = _discover(legacy, PROTOCOL)
-    native = NativeStub()
-    selected = Client()
-    assert discover_native(selected, PROTOCOL, native) == expected
-    assert selected.exchanges == legacy.exchanges
-    assert native.calls == ["begin", "http_exchange", "advance"]
-
-
-def test_deep_handshake_switch_before_native_reply_validation():
-    legacy = Client(True)
-    expected = _discover(legacy, PROTOCOL)
-    native = NativeStub()
-    selected = Client(True)
-    assert discover_native(selected, PROTOCOL, native) == expected
-    assert selected.exchanges == legacy.exchanges
-    assert native.calls == ["begin"]
+    monkeypatch.setattr(PinnedDiscoveryTransport, "call", call)
+    assert discover_native(client, PROTOCOL, selected) == set(row["fields"])
+    expected = [f.replace('"version":"3.63.0"', f'"version":"{__version__}"').encode() for f in row["frames"]]
+    assert client.exchanges == expected
+    assert operations == [
+        "begin",
+        "http_exchange",
+        "advance",
+        "http_exchange",
+        "advance",
+        "http_prepare",
+        "http_finish",
+    ]
 
 
 def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, tmp_path):
@@ -122,13 +84,6 @@ def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, 
 
     url = "https://fixture.invalid/mcp"
     calls = []
-    compatibility_calls = []
-
-    def compatibility(*args):
-        compatibility_calls.append(args)
-        raise AssertionError("Compatibility discovery was retried")
-
-    monkeypatch.setattr(http, "_discover", compatibility)
     monkeypatch.setattr(transport, "select", lambda **_kwargs: object())
     monkeypatch.setattr(http, "DiscoveryTransport", lambda *args: object())
 
@@ -155,7 +110,6 @@ def test_native_deadline_reaches_http_timeout_result_without_retry(monkeypatch, 
         assert result.cases[0].message == message
         assert not result.cases[0].passed
     assert calls == [expired, unavailable]
-    assert not compatibility_calls
 
 
 def test_pinned_helper_distinguishes_actual_clock_expiry_from_other_failures(monkeypatch, tmp_path):

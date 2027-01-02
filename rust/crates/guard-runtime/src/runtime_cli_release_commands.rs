@@ -2,6 +2,8 @@
 use super::plugin_release_evidence;
 use crate::{read_stdin_bounded, write_json};
 
+type Projection = fn(&[u8]) -> Result<serde_json::Value, String>;
+
 pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
     if args
         .first()
@@ -15,6 +17,30 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         if let Err(code) = result {
             // A standalone projection must not create Guard state on refusal.
             crate::runtime_output::stderr_line(format_args!("{code}"));
+            std::process::exit(2);
+        }
+        return Some(Ok(()));
+    }
+    // Passive display must not create Guard state, even on malformed input
+    // or a broken output pipe. The normal launch error path writes a log.
+    let display: Option<Projection> = match args.first().map(String::as_str) {
+        Some(crate::aibom_report_summaries_op::DISPLAY_COMMAND) => {
+            Some(crate::aibom_report_summaries_op::project_display)
+        }
+        Some(crate::policy_delivery_status::COMMAND) => {
+            Some(crate::policy_delivery_status::project)
+        }
+        _ => None,
+    };
+    if let Some(project_display) = display {
+        let result = match args {
+            [_, flag] if flag == "--stdin" => {
+                read_stdin_bounded().and_then(|bytes| write_json(&project_display(&bytes)?))
+            }
+            _ => Err("native_passive_display_invalid".into()),
+        };
+        if result.is_err() {
+            crate::runtime_output::stderr_line(format_args!("native_passive_display_unavailable"));
             std::process::exit(2);
         }
         return Some(Ok(()));
@@ -45,7 +71,7 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         }
         return Some(Ok(()));
     }
-    let project: fn(&[u8]) -> Result<serde_json::Value, String> = match args {
+    let project: Projection = match args {
         [command, flag]
             if command == crate::scanner_security_category::wire::COMMAND && flag == "--stdin" =>
         {
@@ -100,6 +126,12 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             if command == crate::scanner_mcp_discovery_op::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_mcp_discovery_op::project
+        }
+        [command, flag]
+            if command == crate::scanner_release_diff::TASK_ABSENCE_COMMAND
+                && flag == "--stdin" =>
+        {
+            crate::scanner_release_diff::task_absence_project
         }
         _ => return None,
     };

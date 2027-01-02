@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.mcp_stdio_protocol import _McpDiscoveryPages
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_legacy_stdio_waits_for_initialize_and_answers_pings(tmp_path: Path):
     server = textwrap.dedent("""
@@ -55,18 +55,3 @@ def test_legacy_stdio_waits_for_initialize_and_answers_pings(tmp_path: Path):
     assert trace.discovery_complete is True
     assert "opaque-fixture-ping" not in trace.stdout
     assert sum(entry.get("id") == 2 for entry in json.loads(trace.stdout)) == 1
-
-
-def test_legacy_stdio_answers_only_bounded_valid_server_pings():
-    discovery = _McpDiscoveryPages("2025-11-25")
-    identifiers = [True, "x" * 129, *range(9)]
-    transcript = b"".join(
-        json.dumps({"jsonrpc": "2.0", "id": identifier, "method": "ping"}).encode() + b"\n"
-        for identifier in identifiers
-    )
-
-    replies, done = discovery.advance(transcript)
-
-    assert not done
-    assert [json.loads(line)["id"] for line in replies.splitlines()] == list(range(8))
-    assert discovery.advance(transcript) == (b"", False)
