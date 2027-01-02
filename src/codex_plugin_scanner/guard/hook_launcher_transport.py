@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import hmac
 import json
 import math
 import os
@@ -224,7 +224,17 @@ def exchange_launch(
         # unbounded enlargement of the general launcher control object.
         scanner_bytes = source.encode("ascii")
         frame["input_text"] = ""
-        frame["scanner_input"] = {"bytes": len(scanner_bytes), "sha256": hashlib.sha256(scanner_bytes).hexdigest()}
+        # A fresh message-authentication key binds this one local pipe frame
+        # without emitting a stable digest of potentially sensitive source bytes.
+        try:
+            binding_key = os.urandom(32)
+        except OSError:
+            return None, False
+        frame["scanner_input"] = {
+            "bytes": len(scanner_bytes),
+            "binding_key": binding_key.hex(),
+            "binding_tag": hmac.digest(binding_key, scanner_bytes, "sha256").hex(),
+        }
     prefix = (json.dumps(frame)[:-1]).encode("utf-8")
     if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
         return None, False

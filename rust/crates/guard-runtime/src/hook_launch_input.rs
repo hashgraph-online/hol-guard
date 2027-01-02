@@ -1,7 +1,8 @@
 //! Bounded framing for isolated launches. The large payload route is scanner-only.
 use super::Request;
+use hmac::{Hmac, Mac};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::{io::Read, time::Instant};
 
 /// Input text rides in the request, so the request may be large.
@@ -10,7 +11,8 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct ScannerInput {
     bytes: usize,
-    sha256: String,
+    binding_key: String,
+    binding_tag: String,
 }
 
 /// One request line: everything up to the first newline.
@@ -82,17 +84,24 @@ fn scanner_input_frame(reader: &mut impl Read, frame: ScannerInput) -> Result<St
     const INVALID: &str = "hook_launch_scanner_frame_invalid";
     if frame.bytes == 0
         || frame.bytes > crate::scanner_security_category::wire::MAX_SINGLE_WIRE
-        || frame.sha256.len() != 64
-        || !frame
-            .sha256
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || [&frame.binding_key, &frame.binding_tag]
+            .iter()
+            .any(|value| {
+                value.len() != 64
+                    || !value
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
     {
         return Err(INVALID.to_owned());
     }
+    let key = hex::decode(frame.binding_key).map_err(|_| INVALID)?;
+    let tag = hex::decode(frame.binding_tag).map_err(|_| INVALID)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| INVALID)?;
     let mut bytes = vec![0; frame.bytes];
     reader.read_exact(&mut bytes).map_err(|_| INVALID)?;
-    if !bytes.is_ascii() || format!("{:x}", Sha256::digest(&bytes)) != frame.sha256 {
+    mac.update(&bytes);
+    if !bytes.is_ascii() || mac.verify_slice(&tag).is_err() {
         return Err(INVALID.to_owned());
     }
     String::from_utf8(bytes).map_err(|_| INVALID.to_owned())
@@ -104,9 +113,13 @@ mod tests {
     use serde_json::json;
 
     fn frame(data: &[u8]) -> ScannerInput {
+        let key = [7u8; 32];
+        let mut mac = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+        mac.update(data);
         ScannerInput {
             bytes: data.len(),
-            sha256: format!("{:x}", Sha256::digest(data)),
+            binding_key: hex::encode(key),
+            binding_tag: hex::encode(mac.finalize().into_bytes()),
         }
     }
 
@@ -126,8 +139,25 @@ mod tests {
         let mut truncated = &data[..data.len() - 1];
         assert!(scanner_input_frame(&mut truncated, frame(&data)).is_err());
         let mut wrong = frame(&data);
-        wrong.sha256 = "0".repeat(64);
+        wrong.binding_tag = "0".repeat(64);
         assert!(scanner_input_frame(&mut data.as_slice(), wrong).is_err());
+        let mut wrong_key = frame(&data);
+        wrong_key.binding_key = "00".repeat(32);
+        assert!(scanner_input_frame(&mut data.as_slice(), wrong_key).is_err());
+    }
+
+    #[test]
+    fn python_message_authentication_tag_matches() {
+        let source = b"synthetic Python frame";
+        let request = ScannerInput {
+            bytes: source.len(),
+            binding_key: "07".repeat(32),
+            binding_tag: "bb1c2aaa4ce35b48604647eb39ca467b0f547234cff18e15b0f3148b4c6de28b".into(),
+        };
+        assert_eq!(
+            scanner_input_frame(&mut source.as_slice(), request).unwrap(),
+            "synthetic Python frame"
+        );
     }
 
     #[test]
@@ -136,7 +166,7 @@ mod tests {
         let mut request: Request = serde_json::from_value(json!({
             "op":"launch","command":["not-the-launcher","scanner-security-file","--stdin"],
             "input_text":"","cwd":".","environment":{},"timeout_millis":30000,
-            "output_limit":2097152,"scanner_input":{"bytes":data.len(),"sha256":frame(data).sha256}
+            "output_limit":2097152,"scanner_input":{"bytes":data.len(),"binding_key":frame(data).binding_key,"binding_tag":frame(data).binding_tag}
         }))
         .unwrap();
         assert!(read_scanner_payload(&mut data.as_slice(), &mut request).is_err());
