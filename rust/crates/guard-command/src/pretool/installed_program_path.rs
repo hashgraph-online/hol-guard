@@ -153,19 +153,19 @@ fn nearest_checkout(cwd: &Path) -> Option<std::path::PathBuf> {
 /// Package managers whose own folder is a Git checkout.
 const PACKAGE_PREFIXES: [&str; 3] = ["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"];
 
+/// The version manager that installs cluster clients and is itself a checkout,
+/// cloned straight into the home folder.
+const VERSION_MANAGER: &str = ".asdf";
+
 /// Whether a Git checkout that is somebody's project holds `path`. A home
-/// folder kept in Git is not one, and neither is a version manager cloned
-/// straight into it under a hidden name, such as `~/.asdf`.
+/// folder kept in Git is not one: whoever controls it controls the shell's
+/// own startup files. Any other checkout in it is, hidden name or not.
 fn in_a_project(path: &Path, home: &Path) -> bool {
     path.ancestors()
         .filter(|folder| folder.join(".git").symlink_metadata().is_ok())
         .any(|checkout| {
-            let hidden_in_home = checkout.parent() == Some(home)
-                && checkout
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with('.'));
             checkout != home
-                && !hidden_in_home
+                && checkout != home.join(VERSION_MANAGER)
                 && !PACKAGE_PREFIXES
                     .iter()
                     .any(|prefix| checkout == Path::new(prefix))

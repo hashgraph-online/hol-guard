@@ -123,8 +123,8 @@ fn a_launcher_directory_inside_the_checkout_is_not_an_installation() {
 }
 
 /// A neighbouring project's `bin` holds what that project wrote, whether the
-/// entry lies there or only leads there. A home folder kept in Git and a
-/// version manager cloned into it are installations.
+/// entry lies there or only leads there. A home folder kept in Git and
+/// `~/.asdf` are installations; another hidden checkout is not.
 #[cfg(unix)]
 #[test]
 fn a_cluster_client_in_another_project_is_not_an_installation() {
@@ -134,11 +134,14 @@ fn a_cluster_client_in_another_project_is_not_an_installation() {
     installed(&root, "sdk/bin", "kubectl", "code/other/out/kubectl");
     installed(&root, "tools/bin", "kubectl", "tools/platform/kubectl");
     installed(&root, ".asdf/bin", "kubectl", ".asdf/installs/kubectl");
+    installed(&root, ".scratch/bin", "kubectl", ".scratch/out/kubectl");
     std::fs::create_dir_all(root.join(".asdf/.git")).unwrap();
+    std::fs::create_dir_all(root.join(".scratch/.git")).unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
     assert!(!proven(&root, "~/code/other/bin/kubectl"));
     assert!(!proven(&root, "../code/other/bin/kubectl"));
     assert!(!proven(&root, "~/sdk/bin/kubectl"));
+    assert!(!proven(&root, "~/.scratch/bin/kubectl"));
     assert!(proven(&root, "~/tools/bin/kubectl"));
     assert!(proven(&root, "~/.asdf/bin/kubectl"));
 }
