@@ -62,7 +62,7 @@ mod publication_repair_prepare;
 mod publication_repair_publish;
 mod publication_repair_request;
 mod publication_request;
-mod publication_request_policy;
+pub(crate) mod publication_request_policy;
 mod publication_runtime_compare;
 mod publication_short_replies;
 mod publication_target;

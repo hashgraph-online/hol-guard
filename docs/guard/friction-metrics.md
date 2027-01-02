@@ -87,7 +87,7 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   records, so a long window can reach past what they keep. Measurement only: no request's decision
   depends on its timing.
 - **Stage timings** (`containedRuns.stageTimings`): each contained run records how long the steps
-  around its command took, one row per stage in the order a run reaches them. The report gives, per
+  around its command took, one row per stage in the order a macOS or Linux run reaches them. The report gives, per
   stage, the finished runs that timed it, the intervals timed, and the p50 and p95 of a run's total
   for that stage in microseconds. The stages are `decision` (the sink's ask of the user's rules),
   `profile_preparation` (the plan, the compiled profile or mount list, the scratch directory, the
@@ -104,7 +104,9 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   number and bytes of the files it maps, and the kind of place its programs come from (`system`,
   `usr_local`, `tool_cache`, `home`, `workspace` or `other`, never the folder). Counts, durations and
   those fixed words only; a record holds no command, path or payload. A run recorded before stages were timed, or one that never reported an exit, counts for
-  none. Measurement only: no stage changes a decision.
+  none. On Windows only a list that Guard's runtime starts itself is timed: `box_programs` is checking its
+  programs, `box_workspace_index` the private copy, `box_plan` working out its
+  steps (after `sink_receipt`) and `teardown` the copy back; a list started through Python records no stages. Measurement only: no stage changes a decision.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

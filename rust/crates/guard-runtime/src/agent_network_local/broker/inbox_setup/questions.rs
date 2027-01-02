@@ -8,6 +8,7 @@ use crate::agent_network_local::{
 };
 use guard_contracts::{AgentNetworkApprovalBindingV1, AgentNetworkHookEffectV1};
 use membership::InboxLane;
+pub(super) mod teammates;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -32,8 +33,16 @@ pub(crate) struct Endpoint {
     deferred: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     briefs: Vec<project_brief::Saved>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    peer_notes: Vec<project_brief::Saved>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exchanges: Vec<teammates::Exchange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    completed: Vec<teammates::Completion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    teammate_access: Vec<teammates::Access>,
 }
 
 fn changed() -> (u16, Value) {
@@ -68,8 +77,12 @@ impl Endpoint {
             last_offered: None,
             deferred: None,
             briefs: vec![],
+            peer_notes: vec![],
             answered: vec![],
             pending: None,
+            exchanges: vec![],
+            completed: vec![],
+            teammate_access: vec![],
         }
     }
 
@@ -200,38 +213,8 @@ fn read() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub(super) fn process(
-    home: &Path,
-    owner: &Owner,
-    kind: Kind,
-    answer: Option<(String, String)>,
-    allow_project_briefs: bool,
-) -> Reply {
-    let permission = unattended(home);
-    let scope = profiles::scope(owner);
-    let grant = {
-        let _lock = read();
-        let mut state = core::load(home);
-        // Expiry is local even when delivery is paused or the relay is offline.
-        if state
-            .inbox_endpoint
-            .as_mut()
-            .is_some_and(|e| project_brief::prune(&mut e.briefs, None))
-        {
-            core::save(home, &state).map_err(|_| changed())?;
-        }
-        permission?;
-        let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
-        let endpoint = Endpoint::current(&state, &scope, &grant)?;
-        if kind == Kind::Owner && !endpoint.allow_owner_questions {
-            if answer.is_none() {
-                return Ok(json!({"state":"idle"}));
-            }
-            return Err((403, json!({"error":"owner_questions_disabled"})));
-        }
-        grant
-    };
-    // Check revocation and apply membership changes before disclosing anything.
+fn refresh(home: &Path, owner: &Owner, grant: &PairedGrant) -> Result<(), (u16, Value)> {
+    // Apply membership changes before disclosing messages or teammate names.
     for lane in [InboxLane::Membership, InboxLane::Context] {
         for page in 1..=64 {
             let result = membership::poll(home, &json!({"runtime_id":grant.runtime_id}), lane)?;
@@ -246,7 +229,40 @@ pub(super) fn process(
             }
         }
     }
-    owner.verify(home)?;
+    owner.verify(home)
+}
+
+pub(super) fn process(
+    home: &Path,
+    owner: &Owner,
+    kind: Kind,
+    answer: Option<(String, String)>,
+    allow_project_briefs: bool,
+) -> Reply {
+    let permission = unattended(home);
+    let scope = profiles::scope(owner);
+    let grant = {
+        let _lock = read();
+        let mut state = core::load(home);
+        // Expiry is local even when delivery is paused or the relay is offline.
+        if state.inbox_endpoint.as_mut().is_some_and(|e| {
+            project_brief::prune(&mut e.briefs, None)
+                | project_brief::prune(&mut e.peer_notes, None)
+        }) {
+            core::save(home, &state).map_err(|_| changed())?;
+        }
+        permission?;
+        let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
+        let endpoint = Endpoint::current(&state, &scope, &grant)?;
+        if kind == Kind::Owner && !endpoint.allow_owner_questions {
+            if answer.is_none() {
+                return Ok(json!({"state":"idle"}));
+            }
+            return Err((403, json!({"error":"owner_questions_disabled"})));
+        }
+        grant
+    };
+    refresh(home, owner, &grant)?;
     let expected = answer.as_ref().map(|(id, _)| id.as_str());
     let mut unavailable = false;
     let (mut endpoint, next) = {

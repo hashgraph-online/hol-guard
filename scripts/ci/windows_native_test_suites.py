@@ -87,6 +87,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ),
                 # Workspace box: one copy for the whole list, one copy-back, undo.
                 ("windows_box", "--nocapture"),
+                # The runtime's own launch of that box, and the line Codex starts it with.
+                ("contained_workspace_sink", "codex_hook_bridge::contain", "--nocapture"),
                 # A per-user Python started from a private copy.
                 ("windows_readonly::python", "--nocapture"),
                 # A hook program that is missing, damaged or stopped still stops the call.

@@ -212,7 +212,7 @@ def test_saved_exact_action_block_wins_over_custom_extension_allow(
         },
     )
 
-    assert response is saved_block
+    assert response == saved_block
 
 
 def test_registry_identity_keeps_valid_id_for_hyphenated_names(tmp_path: Path) -> None:

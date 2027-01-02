@@ -97,6 +97,7 @@ def test_missing_mode_authority_does_not_infer_watch_from_config(
     finally:
         worker.close()
     assert config.read_bytes() == config_bytes
+    assert isinstance(response["hookSpecificOutput"], dict)
     assert response["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
@@ -174,6 +175,7 @@ def test_unavailable_native_uses_the_fixed_deny_when_renderers_are_down(
         guard_home=tmp_path,
     )
     assert called is True
+    assert isinstance(response["hookSpecificOutput"], dict)
     assert response["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert response["reason_code"] == "native_policy_update_pending"
 
@@ -184,7 +186,7 @@ def test_unavailable_native_uses_standalone_rust_document_when_resident_is_down(
     from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
 
     def lost_resident_reply(*_args: object, **kwargs: object) -> None:
-        assert kwargs["record_pre_tool_activity"] is False
+        assert "record_pre_tool_activity" not in kwargs
         assert kwargs["record_post_tool_activity"] is False
 
     monkeypatch.setattr(outage_transport, "native_unavailable_event_response", lost_resident_reply)
@@ -315,7 +317,7 @@ def test_optional_feature_probe_timeout_leaves_the_renderer_available(
 
     monkeypatch.setattr(native_runtime, "_run_native_process", capabilities)
     fields = unavailable_reason_fields(None, "native_resident_restart_circuit_open", None)
-    assert "hol-guard repair" in fields["reason"]
+    assert "reason" in fields and "hol-guard repair" in fields["reason"]
     assert native_runtime.native_runtime_status().compatible
     assert len(timeouts) == 2
 

@@ -30,6 +30,26 @@ if TYPE_CHECKING:
     from .hook_worker_native import _HookWorkerNativeHost
 
 
+def structured_outage_probe(
+    harness: str, event: str, guard_home: Path, workspace: Path | None, deadline: float | None
+) -> dict[str, object]:
+    if deadline is not None and monotonic() >= deadline:
+        return {"ok": True, "expired": True}
+    params = {"event_name": event}
+    if workspace is not None:
+        params["workspace"] = str(workspace)
+    try:
+        result = native_render_cli("structured_outage", harness, params, guard_home=guard_home, deadline=deadline)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        result = None
+    return {
+        "ok": True,
+        "value": result[1] if result and result[0] == "document" else None,
+        "status": result[2] if result and len(result) > 2 else None,
+        "expired": deadline is not None and monotonic() >= deadline,
+    }
+
+
 def structured_outage_overlay(
     *,
     harness: str,
@@ -39,33 +59,20 @@ def structured_outage_overlay(
     workspace: Path | None = None,
     projection: object = None,
 ) -> dict[str, object]:
-    if deadline is not None and monotonic() >= deadline:
-        return _offline_overlay(harness, event_name)
     if isinstance(projection, dict):
-        rendered = ("document", projection)
+        if deadline is not None and monotonic() >= deadline:
+            return _offline_overlay(harness, event_name)
+        probe: dict[str, object] = {"value": projection, "expired": False}
     else:
-        params = {"event_name": event_name}
-        if workspace is not None:
-            params["workspace"] = str(workspace)
-        try:
-            rendered = native_render_cli(
-                "structured_outage",
-                harness,
-                params,
-                guard_home=guard_home,
-                deadline=deadline,
-            )
-        except (OSError, RuntimeError, TypeError, ValueError):
-            rendered = None
-    document = rendered[1] if rendered is not None and rendered[0] == "document" else None
-    status = rendered[2] if rendered is not None and len(rendered) > 2 else None
+        probe = structured_outage_probe(harness, event_name, guard_home, workspace, deadline)
+    document = probe.get("value")
     action = projected_route(
         offline_availability()["outage_delivery"]["structured"]["overlay"],
-        {"status": status},
+        {"status": probe.get("status")},
         {
             "$nonempty": bool(document),
             "$empty_object": isinstance(document, dict) and not document,
-            "$expired": deadline is not None and monotonic() >= deadline,
+            "$expired": probe["expired"] is not False,
         },
     )
     return _offline_overlay(harness, event_name, action)
@@ -90,59 +97,65 @@ def deliver_outage(
     guard_home: Path,
     workspace: Path | None,
     deadline: float | None,
-    original: bool = True,
     probe: bool = True,
 ) -> dict[str, object]:
     """Bind the Rust delivery to the settled response before exposing it to the harness."""
     contract = offline_availability()
     spec = contract["outage_delivery"]["structured"]
-    projection = native.get(spec["projection"])
-    delivery = native.get(spec["delivery"])
-    # The driver retains a complete delivery only after rebuilding it from
-    # the accepted base response and one of its two fixed overlays.
-    context = {
-        "$probe": probe,
-        "$original": original and native.get("event_name") == event_name,
-        "$current": deadline is None or monotonic() < deadline,
-        "$complete": spec["delivery"] in native,
-        "$bound": isinstance(delivery, dict),
-    }
-    action = projected_route(spec["route"], native, context)
-    if action == "base":
+    if not probe:
         return response
-    if action == "deliver" and isinstance(delivery, dict):
+    if deadline is not None and monotonic() >= deadline:
+        return {**response, **_offline_overlay(harness, event_name)}
+    delivery = native.get(spec["delivery"])
+    if isinstance(delivery, dict) and native.get("event_name") == event_name:
         return delivery
-    if action == "overlay":
-        return worker._apply_structured_unavailable_overlay(
-            response,
-            harness=harness,
-            event_name=event_name,
-            guard_home=guard_home,
-            workspace=workspace,
-            deadline=deadline,
-            projection=projection,
-        )
-    return {**response, **_offline_overlay(harness, event_name)}
+    # Only a completely unavailable driver can leave a live fallback unprobed.
+    return worker._apply_structured_unavailable_overlay(
+        response, harness=harness, event_name=event_name, guard_home=guard_home, workspace=workspace, deadline=deadline
+    )
 
 
 def render_outage(
     *,
-    resident: Callable[[], dict[str, object] | None],
+    resident: Callable[[], dict[str, object] | None] | None = None,
+    guard_home: Path | None = None,
+    workspace: Path | None = None,
     standalone: Callable[[], dict[str, object] | None] | None = None,
     fallback: dict[str, object] | None = None,
-    expected_event: str,
+    refresh: dict[str, object] | None = None,
+    expected_event: str | None,
+    attempt: PostToolEvidenceAttempt | None = None,
     deadline: float | None = None,
 ) -> dict[str, object]:
     """Run the packaged read-only attempts. Never reuse another event's verdict or evidence."""
     from ..native_hook_edge_envelope import edge_projection
 
     facts: dict[str, object] = {"outage": expected_event}
+    if refresh is not None:
+        facts["refresh"] = refresh
+    if attempt is not None:
+        facts["outage_attempt"] = {"$uncertain": attempt.uncertain, "$submitted": attempt.activity_submitted}
     if fallback is not None:
         facts["fallback"] = fallback
+        facts["workspace"] = str(workspace) if workspace is not None else None
+        if standalone is not None:
+            facts["external_standalone"] = True
 
     def render(step: dict[str, object]) -> dict[str, object]:
         try:
-            renderer = resident if step["op"] == "resident" else standalone
+            if step["op"] == "resident" and guard_home is not None:
+                params = step.get("params")
+                if not isinstance(params, dict):
+                    return {"ok": True, "value": None}
+                reply = native_unavailable_event_response(
+                    str(step["kind"]), str(step["harness"]), guard_home=guard_home, deadline=deadline, **params
+                )
+                return {"ok": True, "value": reply}
+            if step["op"] == "overlay" and guard_home is not None and fallback is not None:
+                return structured_outage_probe(
+                    str(fallback["harness"]), str(step.get("event", expected_event)), guard_home, workspace, deadline
+                )
+            renderer = {"resident": resident, "standalone": standalone}.get(str(step["op"]))
             reply = renderer() if renderer else None
         except (OSError, RuntimeError, TypeError, ValueError):
             reply = None
@@ -154,33 +167,27 @@ def render_outage(
 def worker_outage(
     payload: dict[str, object],
     harness: str,
-    event: str,
+    event: str | None,
     guard_home: Path,
     deadline: float | None,
     workspace: Path | None,
     structured: bool,
-    watch_continue: bool = False,
+    attempt: PostToolEvidenceAttempt | None = None,
+    refresh: dict[str, object] | None = None,
     **fields: Any,
 ) -> dict[str, object]:
     """The native session handles the read-only fallback without another process."""
-    fallback = outage_request(payload, False, watch_continue, **fields)
+    fallback = outage_request(payload, False, **fields)
     fallback.update(harness=harness, include_structured_outage=structured)
+
     return render_outage(
+        attempt=attempt,
+        refresh=refresh,
         expected_event=event,
         deadline=deadline,
         fallback=fallback,
-        resident=lambda: native_unavailable_event_response(
-            payload,
-            harness,
-            guard_home=guard_home,
-            deadline=deadline,
-            record_post_tool_activity=False,
-            record_pre_tool_activity=False,
-            include_structured_outage=structured,
-            workspace=workspace,
-            watch_continue=watch_continue,
-            **fields,
-        ),
+        guard_home=guard_home,
+        workspace=workspace,
     )
 
 
@@ -215,21 +222,26 @@ def unavailable_event_response(
     note_unanswered("native_hook_event_unidentified", deadline)
     # All supported writers accept a separate activity handoff. Rendering must
     # be read-only so an unanswered call cannot cause a second evidence write.
-    worker_event = offline_event_name(payload, worker=True)
-    stamps = worker_outage(payload, harness, worker_event, guard_home, deadline, workspace, True)
+    attempt = post_tool_evidence or PostToolEvidenceAttempt()
+    result = worker_outage(payload, harness, None, guard_home, deadline, workspace, True, attempt=attempt)
+    document = result.get("document")
+    stamps = document if isinstance(document, dict) else {}
     event = stamps.get("event_name")
     response = stamps.get("response")
     probe = True
     if not isinstance(event, str) or not isinstance(response, dict):
         from .hook_fail_closed import offline_worker_delivery
 
-        event = worker_event
+        event = offline_event_name(payload, worker=True)
         response, probe = offline_worker_delivery(
             harness, event, expired=deadline is not None and monotonic() >= deadline
         )
-
-    attempt = post_tool_evidence or PostToolEvidenceAttempt()
-    if attempt.claim_outage_activity(event, stamps):
+        record = attempt.claim_outage_activity(event, {})
+    else:
+        record = result.get("record") is True
+        attempt.observe_edge(False, stamps.get("activity_recorded") is True)
+    if record:
+        attempt.activity_submitted = True
         worker._record_post_tool_activity(harness=harness, payload=payload, event=event)
     return deliver_outage(
         worker,

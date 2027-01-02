@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[path = "hook_workspace_publisher.rs"]
+pub(crate) mod publisher;
+
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
 /// The shortest wait a step can ask for. With less than this left, `select`
@@ -22,10 +25,22 @@ const BEGIN: &str = "begin";
 const CONFIRM: &str = "confirm";
 
 #[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Start {
+    Drive(DriverRequest),
+    Wait {
+        publisher_wait: publisher::Wait,
+        registration: Value,
+    },
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DriverRequest {
     remaining_ms: u64,
     binding_required: bool,
+    #[serde(default)]
+    publisher_calls: bool,
 }
 
 #[derive(Deserialize)]
@@ -106,7 +121,16 @@ pub(crate) fn registration_step(
 /// Drive an in-process publisher over stdio. Only its condition waits and
 /// current ACK observations cross the boundary.
 pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Result<(), String> {
-    let request: DriverRequest = read_frame(&mut input)?;
+    let request = match read_frame(&mut input)? {
+        Start::Drive(request) => request,
+        Start::Wait {
+            publisher_wait,
+            registration,
+        } => {
+            let result = publisher::run(&mut input, &mut output, publisher_wait, &registration)?;
+            return write_frame(&mut output, &json!({"result":result}));
+        }
+    };
     if request.remaining_ms == 0 {
         return write_frame(&mut output, &json!({"outcome": "refused"}));
     }
@@ -116,7 +140,17 @@ pub(crate) fn run_driver(mut input: impl BufRead, mut output: impl Write) -> Res
     let mut after_begin = true;
     let mut expected = None;
     let outcome = loop {
-        write_frame(&mut output, &step)?;
+        if request.publisher_calls && !after_begin {
+            let registration = step
+                .as_object_mut()
+                .and_then(|obj| obj.remove("workspace_registration"))
+                .unwrap_or(Value::Null);
+            let wait = publisher::Wait::deserialize(&step).map_err(|_| DRIVER_INVALID)?;
+            let result = publisher::run(&mut input, &mut output, wait, &registration)?;
+            write_frame(&mut output, &json!({"settled":result}))?;
+        } else {
+            write_frame(&mut output, &step)?;
+        }
         let observation: Observation = read_frame(&mut input)?;
         let Some((mut preparation, convergence)) = observation
             .workspace_preparation

@@ -13,17 +13,18 @@ from codex_plugin_scanner.guard import native_hook_edge
 from codex_plugin_scanner.guard.native_approval_errors import (
     NATIVE_COMMAND_CONTROL_ERROR_CODES,
     NATIVE_RESIDENT_LIFECYCLE_ERROR_CODES,
+    resident_refusal_code,
 )
-from codex_plugin_scanner.guard.native_hook_edge import _decode_edge, _native_error_code
 from codex_plugin_scanner.guard.native_resident_client import native_resident_client_failure_code
 from codex_plugin_scanner.guard.native_runtime_resilience import native_runtime_health_snapshot
+from tests.hook_transport_support import inspect_edge
 
 
 @pytest.mark.parametrize("retryable", [False, True])
 def test_known_native_error_is_diagnostic_only(retryable: bool) -> None:
     payload = {"error": "native_policy_snapshot_not_current", "retryable": retryable}
-    assert _native_error_code(payload) == "native_policy_snapshot_not_current"
-    assert _decode_edge(payload) is None
+    assert resident_refusal_code(payload) == "native_policy_snapshot_not_current"
+    assert inspect_edge(payload) is None
 
 
 def test_command_control_diagnostics_match_exact_rust_error_vocabulary() -> None:
@@ -38,8 +39,8 @@ def test_command_control_diagnostics_match_exact_rust_error_vocabulary() -> None
 @pytest.mark.parametrize("retryable", [False, True])
 def test_command_control_error_is_reported_without_becoming_a_decision(code: str, retryable: bool) -> None:
     payload = {"error": code, "retryable": retryable}
-    assert _native_error_code(payload) == code
-    assert _decode_edge(payload) is None
+    assert resident_refusal_code(payload) == code
+    assert inspect_edge(payload) is None
 
 
 def test_raw_hook_bridge_records_control_fence_rejection_without_retry(
@@ -102,8 +103,8 @@ def test_raw_hook_bridge_records_control_fence_rejection_without_retry(
     ],
 )
 def test_unknown_or_malformed_native_errors_are_not_exposed(payload: object) -> None:
-    assert _native_error_code(payload) is None
-    assert _decode_edge(payload) is None
+    assert resident_refusal_code(payload) is None
+    assert inspect_edge(payload) is None
 
 
 def test_a_lifecycle_event_the_edge_refuses_leaves_the_circuit_closed(

@@ -73,6 +73,7 @@ def run_contained_launch_cli(argv: Sequence[str]) -> int:
     for name in ("--home", "--guard-home", "--workspace"):
         parser.add_argument(name, required=True)
     add_contained_launch_arguments(parser)
+    parser.set_defaults(guard_command=CONTAINED_LAUNCH_COMMAND)
     args = parser.parse_args(options)
 
     from .desktop_daemon_workers import _start_runtime_status, wait_for_early_runtime_status

@@ -12,7 +12,6 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::*;
-use crate::contained_test_request::{receipt_retry, RETRIES};
 
 #[cfg(test)]
 pub(crate) use guard_command::pretool::CONTAINED_PUBLISH_REASON as PUBLISH_REASON;
@@ -114,16 +113,8 @@ pub(super) fn run_on_host(
         &outside_search_path(&search_path, &roots),
         workspace,
         signals,
-        RUN_TIMEOUT_SECONDS,
+        signals.run_seconds,
     )
-}
-
-pub(super) enum RetryScope {
-    // No answer can mean a refused daemon challenge. Only retry an
-    // explicit outage, and share the original budget across attempts.
-    Receipt(Instant),
-    // Host steps already retry a missing response after contained checks.
-    HostStep,
 }
 
 impl Authority<'_> {
@@ -138,28 +129,6 @@ impl Authority<'_> {
             RetryScope::HostStep,
         )
     }
-}
-
-pub(super) fn settle_receipt(
-    mut authorize: impl FnMut() -> Option<Map<String, Value>>,
-    pause: impl Fn(Duration),
-    scope: RetryScope,
-) -> Option<Map<String, Value>> {
-    let mut started = Instant::now();
-    let mut response = authorize();
-    for delay in RETRIES {
-        let remaining = match scope {
-            RetryScope::Receipt(end) => Some(end.saturating_duration_since(Instant::now())),
-            RetryScope::HostStep => None,
-        };
-        if !receipt_retry(response.as_ref(), started.elapsed(), remaining, delay) {
-            break;
-        }
-        pause(delay);
-        started = Instant::now();
-        response = authorize();
-    }
-    response
 }
 
 /// Run `script` with the box's shell on the host, in `cwd`, in its own session:

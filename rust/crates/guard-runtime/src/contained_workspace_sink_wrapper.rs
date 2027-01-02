@@ -289,34 +289,21 @@ fn bounded(
     let Some(output) = output else {
         return Ok(exit_code);
     };
-    let ended = status(output.kind, exit_code, chain);
-    if let Some(label) = output.status_label.as_ref() {
-        // `${PIPESTATUS[0]}` asks for the first stage of the pipeline, which
-        // is the core, rather than for the status the filters behind it left.
-        let ended = if output.status_from_core {
-            exit_code
-        } else {
-            ended
-        };
-        signals.output.out(format!("{label}{ended}\n").as_bytes());
-        // The shell's status is the echo's own.
+    let (ended, line) = crate::contained_wrapper_plan_op::Report {
+        kind: output.kind,
+        exit_code,
+        chain,
+        status_label: output.status_label.as_deref(),
+        status_from_core: output.status_from_core,
+        success_label: output.success_label.as_deref(),
+        failure_label: output.failure_label.as_deref(),
+    }
+    .finish();
+    if let Some(line) = line {
+        signals.output.out(line.as_bytes());
         return Ok(0);
     }
-    // A report with arms prints the one the shell would have reached, and the
-    // status is that echo's.
-    let arm = if ended == 0 {
-        output.success_label.as_ref()
-    } else {
-        output.failure_label.as_ref()
-    };
-    let Some(label) = arm else {
-        // The shell reached no echo, so the status is the one the run itself
-        // ended on: after a bounded filter the filter's, after a chain its
-        // last stage's, and otherwise the core's.
-        return Ok(ended);
-    };
-    signals.output.out(format!("{label}\n").as_bytes());
-    Ok(0)
+    Ok(ended)
 }
 
 /// A run stopped at its deadline ends as `timeout` ends it under the shell:
@@ -345,15 +332,8 @@ fn deadline_reported(
 /// The reason a run stopped at its deadline gives.
 const DEADLINE_REASON: &str = "pytest_restricted_timeout";
 
-/// What the echo's `$?` reads: after a chain, its last stage's status; after
-/// `head` or `tail`, theirs; otherwise the core's.
-fn status(kind: &str, exit_code: i32, chain: Option<i32>) -> i32 {
-    match kind {
-        "pipe" => chain.unwrap_or(0),
-        "head" | "tail" => 0,
-        _ => exit_code,
-    }
-}
+#[cfg(test)]
+use crate::contained_wrapper_plan_op::status;
 
 /// A nested read-only tool must pass the same directory check at launch.
 pub(super) fn route_core(

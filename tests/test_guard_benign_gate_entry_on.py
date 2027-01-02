@@ -74,6 +74,7 @@ _CODE_STOPS = (
 
 _HARM = json.loads((Path(__file__).parent / "fixtures" / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))
 _BOX_ALLOWED = frozenset(_HARM["box_allowed"])
+_LOST_LEASE = "native_command_control_fence_unavailable"
 # How many ids each class held when pinned, and their digest. A class may grow
 # at its end; an id that is removed or moved changes the digest.
 _PINNED_CLASSES = {
@@ -136,6 +137,20 @@ def _ask(case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool
         set_case_environment(case, fixture.tokens(), patch)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             return _review(case, fixture, worker)
+
+
+def _ask_until_answered(
+    case: GateCase, fixture: BenignFixture, worker: HookWorker, *, on: bool
+) -> tuple[dict[str, object], int]:
+    """Ask again while the review only reports that it lost its policy lease.
+
+    That refusal is the same for every command, so it says nothing about the row.
+    """
+    for _ in range(3):
+        answer = _ask(case, fixture, worker, on=on)
+        if _reason(answer[0]) != _LOST_LEASE:
+            return answer
+    raise AssertionError(f"Guard never answered: {case.case_id} on={on} {_answer(*answer)}")
 
 
 def _stopped(result: dict[str, object], approvals: int) -> bool:
@@ -222,8 +237,8 @@ def test_switching_contained_entry_on_weakens_nothing(
             assert _stopped(*off), f"entry on added a review: {case.case_id} {_answer(result, approvals)}"
         assert quiet, f"benign work was reviewed with entry on: {case.case_id} {_answer(result, approvals)}"
         return
-    off = _ask(case, fixture, worker, on=False)
-    on = _ask(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
+    off = _ask_until_answered(case, fixture, worker, on=False)
+    on = _ask_until_answered(replace(case, case_id=f"{case.case_id}#on"), fixture, worker, on=True)
     description = f"{case.case_id} {json.dumps(case.tool_input)}\n  off: {_answer(*off)}\n  on:  {_answer(*on)}"
     # The existing, unreadable source is a hard control, not an absent file
     # whose named path can reach an ordinary approval. Both modes must keep

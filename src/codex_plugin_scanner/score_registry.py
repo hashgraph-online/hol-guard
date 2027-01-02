@@ -15,10 +15,11 @@ from typing import Final, TypedDict, cast
 
 from .checks.operational_security import DEPENDENCY_LOCKFILE_CHECK
 from .models import ScanResult, Severity
-from .score_decision import DecisionFacts, DecisionProjection, project_decision
+from .score_decision import SCORE_CONTRACT, DecisionFacts, DecisionProjection, project_decision
 
-SECURITY_SCORE_VERSION: Final = "security-score.v4"
-RELEASE_SCORE_VERSION: Final = "security-score.v5"
+SECURITY_SCORE_VERSION: Final = SCORE_CONTRACT["versions"]["scan"]
+RELEASE_SCORE_VERSION: Final = SCORE_CONTRACT["versions"]["release"]
+_LABELS = SCORE_CONTRACT["evidence"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,18 +33,11 @@ class ReleaseFacts:
     changed: bool
 
 
-SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = {
-    "securityBehavior": 30,
-    "packageProtocolConformance": 20,
-    "sourceDependencyProvenance": 15,
-    "runtimeBehavior": 15,
-    "maintenanceReliability": 10,
-    "transparency": 10,
-}
+SCORE_DIMENSION_WEIGHTS: Final[dict[str, int]] = dict(SCORE_CONTRACT["dimensions"])
 SCORE_DIMENSION_KEYS: Final[tuple[str, ...]] = tuple(SCORE_DIMENSION_WEIGHTS)
 _SCORE_DIMENSION_FIELDS: Final[frozenset[str]] = frozenset({"score", "weight", "evidence"})
-SOURCE_REVISION_ASSERTED: Final = "source-revision-asserted"
-PACKAGE_DIGEST_ASSERTED: Final = "package-digest-asserted"
+SOURCE_REVISION_ASSERTED: Final = _LABELS["source_revision"]
+PACKAGE_DIGEST_ASSERTED: Final = _LABELS["package_digest"]
 _SOURCE_REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", re.IGNORECASE)
 _PACKAGE_DIGEST = re.compile(r"(?:sha256:)?[a-f0-9]{64}", re.IGNORECASE)
 
@@ -73,7 +67,7 @@ def collect_provenance_signals(
         for label, observed in (
             (SOURCE_REVISION_ASSERTED, source_revision and _SOURCE_REVISION.fullmatch(source_revision)),
             (PACKAGE_DIGEST_ASSERTED, package_digest and _PACKAGE_DIGEST.fullmatch(package_digest)),
-            ("lockfiles", _has_lockfile_evidence(result)),
+            (_LABELS["lockfiles"], _has_lockfile_evidence(result)),
         )
         if observed
     )
@@ -103,25 +97,25 @@ def _v4_dimension_rows(
     provenance_signals: tuple[str, ...],
     runtime_verified: bool,
 ) -> dict[str, dict[str, int | str]]:
-    values = {
-        "securityBehavior": max(0, min(100, effective_score)),
-        "packageProtocolConformance": coverage["coveragePercent"],
-        "sourceDependencyProvenance": len(provenance_signals) * 25,
-        "runtimeBehavior": 100 if runtime_verified else 0,
-        # Integration completion belongs to coverage. Maintenance needs its own evidence.
-        "maintenanceReliability": 0,
-        "transparency": 100 if has_identity else 50,
-    }
-    evidence = {
-        "securityBehavior": "static-findings",
-        "packageProtocolConformance": "coverage",
-        "sourceDependencyProvenance": "+".join(provenance_signals) or "no-provenance-evidence",
-        "runtimeBehavior": "behavior-receipt" if runtime_verified else "no-behavior-receipt",
-        "maintenanceReliability": "no-maintenance-evidence",
-        "transparency": "redacted-evidence",
-    }
+    values = (
+        max(0, min(100, effective_score)),
+        coverage["coveragePercent"],
+        len(provenance_signals) * 25,
+        100 if runtime_verified else 0,
+        0,
+        100 if has_identity else 50,
+    )
+    labels = (
+        _LABELS["static_findings"],
+        _LABELS["coverage"],
+        "+".join(provenance_signals) or _LABELS["no_provenance"],
+        _LABELS["behavior"] if runtime_verified else _LABELS["no_behavior"],
+        _LABELS["no_maintenance"],
+        _LABELS["transparency"],
+    )
+    rows = dict(zip(SCORE_DIMENSION_KEYS, zip(values, labels, strict=True), strict=True))
     return {
-        name: {"score": values[name], "weight": weight, "evidence": evidence[name]}
+        name: {"score": rows[name][0], "weight": weight, "evidence": rows[name][1]}
         for name, weight in SCORE_DIMENSION_WEIGHTS.items()
     }
 
@@ -129,32 +123,17 @@ def _v4_dimension_rows(
 def _v4_total(dimensions: dict[str, dict[str, int | str]], blocked: bool, high_risk: bool) -> tuple[int, list[str]]:
     points = sum(int(dimensions[name]["score"]) * weight for name, weight in SCORE_DIMENSION_WEIGHTS.items())
     if blocked:
-        return 0, ["score_capped_blocked"]
+        return 0, [SCORE_CONTRACT["reason_caps"][0]]
     weighted_score = round(points / 100)
     if high_risk:
-        return min(weighted_score, 69), ["score_capped_high_risk"]
+        return min(weighted_score, 69), [SCORE_CONTRACT["reason_caps"][1]]
     return weighted_score, []
 
 
 def _legacy_score_dimensions(
-    *,
-    effective_score: int,
-    coverage: ScoreCoverage,
-    has_identity: bool,
-    provenance_signals: tuple[str, ...],
-    runtime_verified: bool,
-    critical_findings: int,
-    high_findings: int,
-    policy_pass: bool,
+    rows: dict[str, dict[str, int | str]], blocked: bool, high_risk: bool
 ) -> tuple[dict[str, dict[str, int | str]], int, list[str]]:
-    rows = _v4_dimension_rows(
-        effective_score=effective_score,
-        coverage=coverage,
-        has_identity=has_identity,
-        provenance_signals=provenance_signals,
-        runtime_verified=runtime_verified,
-    )
-    total, reasons = _v4_total(rows, critical_findings > 0 or not policy_pass, high_findings > 0)
+    total, reasons = _v4_total(rows, blocked, high_risk)
     return rows, total, reasons
 
 
@@ -217,13 +196,22 @@ def _score_dimensions(
             "coverage": coverage["coveragePercent"],
             "revision": SOURCE_REVISION_ASSERTED in provenance_signals,
             "digest": PACKAGE_DIGEST_ASSERTED in provenance_signals,
-            "lockfile": "lockfiles" in provenance_signals,
+            "lockfile": _LABELS["lockfiles"] in provenance_signals,
             "runtime_verified": runtime_verified,
             "critical": critical_findings > 0,
             "high": high_findings > 0,
             "policy_pass": policy_pass,
             **({"decision": decision_facts} if selected_decision else {}),
         }
+
+    def expected_rows() -> dict[str, dict[str, int | str]]:
+        return _v4_dimension_rows(
+            effective_score=effective_score,
+            coverage=coverage,
+            has_identity=has_identity,
+            provenance_signals=provenance_signals,
+            runtime_verified=runtime_verified,
+        )
 
     def expected_decision(reasons: list[str]) -> DecisionProjection:
         return project_decision(
@@ -253,14 +241,7 @@ def _score_dimensions(
     if reply is None and not selected and release is None:
         # The standalone scanner wheel and older peers still publish reports.
         dimensions, total, reasons = _legacy_score_dimensions(
-            effective_score=effective_score,
-            coverage=coverage,
-            has_identity=has_identity,
-            provenance_signals=provenance_signals,
-            runtime_verified=runtime_verified,
-            critical_findings=critical_findings,
-            high_findings=high_findings,
-            policy_pass=policy_pass,
+            expected_rows(), critical_findings > 0 or not policy_pass, high_findings > 0
         )
         return dimensions, total, expected_decision(reasons)
     if (
@@ -297,13 +278,7 @@ def _score_dimensions(
     if validated is None or any(typed_dimensions[key] != row for key, row in validated.items()):
         raise NativeScoreDimensionsUnavailableError(error)
     # Reject conflicting native replies. Never substitute a locally repaired score.
-    expected = _v4_dimension_rows(
-        effective_score=effective_score,
-        coverage=coverage,
-        has_identity=has_identity,
-        provenance_signals=provenance_signals,
-        runtime_verified=runtime_verified,
-    )
+    expected = expected_rows()
     if release is not None:
         stable = (
             release.changed
@@ -316,7 +291,7 @@ def _score_dimensions(
         expected["maintenanceReliability"] = {
             "score": 25 if stable else 0,
             "weight": SCORE_DIMENSION_WEIGHTS["maintenanceReliability"],
-            "evidence": "release-static-nonregression" if stable else "release-static-comparison",
+            "evidence": _LABELS["release_stable"] if stable else _LABELS["release_comparison"],
         }
     if validated != expected:
         raise NativeScoreDimensionsUnavailableError(error)

@@ -302,6 +302,23 @@ fn a_rewrite_with_unknown_inputs_is_refused() {
     }
 }
 
+/// The reply binds the digest of the request as it is written out again, so a
+/// fact the caller never sent must not appear in it.
+#[test]
+fn a_request_without_the_newer_receipt_facts_is_written_out_unchanged() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let mut sent = rewrite_inputs(workspace.path(), "make build");
+    let read = |sent: &Value| {
+        let inputs: guard_contracts::ContainmentRewriteInputsV1 =
+            serde_json::from_value(sent.clone()).expect("rewrite inputs");
+        serde_json::to_value(inputs).expect("inputs are written out")
+    };
+    assert_eq!(read(&sent), sent);
+    sent["reason"] = json!("Run it in the sandbox.");
+    sent["command_binding_digest"] = json!("sha256:fixture");
+    assert_eq!(read(&sent), sent);
+}
+
 #[test]
 fn cursor_runs_the_runtime_sink_its_shell_check_admits() {
     let workspace = tempfile::tempdir().expect("workspace");

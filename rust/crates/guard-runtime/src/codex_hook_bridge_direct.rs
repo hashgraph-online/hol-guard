@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use crate::claude_hook_bridge_http::remaining;
 use crate::claude_hook_bridge_render::py_strip;
 use crate::codex_hook_bridge_direct_paths::{resolved_directory, settled};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use crate::codex_hook_bridge_direct_resident::send_to_live_resident;
 use crate::codex_hook_bridge_direct_resident::{
     direct_timeout, send_to_live_resident_reporting, DirectMiss, DIRECT_TIMEOUT,
@@ -337,7 +337,7 @@ fn request_body(
 
 /// The harness response of an `answer`, or `None` for a defer or anything
 /// that is not a well-formed `hook_direct` result.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) fn answered_response(output: &[u8]) -> Option<String> {
     answered_response_reporting(output).ok()
 }
@@ -514,7 +514,7 @@ pub(crate) fn grok_direct_answer(
 /// The harness response a live resident answered for `data` as `harness`
 /// would send it from `workspace`, or `None` when no resident answered.
 /// The contained-workspace sink asks this way for the receipt it runs under.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) fn resident_hook_answer(
     harness: &str,
     guard_home: &Path,

@@ -389,9 +389,16 @@ pub const RUNTIME_SINK_SWITCH: &str = "HOL_GUARD_NATIVE_CONTAINED_SINK";
 
 /// Whether `value` of [`RUNTIME_SINK_SWITCH`] switches that sink off. Only
 /// that sink launches a call as contained entry admits it, so with it off
-/// nothing enters and each command keeps the decision it had.
+/// nothing enters and each command keeps the decision it had, except where
+/// [`entry_needs_runtime_sink`] says otherwise.
 pub fn runtime_sink_off(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|value| value == "0")
+}
+
+/// Whether switching that sink off leaves a call with no launcher that runs it
+/// as contained entry admits it. On Windows Guard's Python launcher does.
+pub fn entry_needs_runtime_sink(value: Option<&std::ffi::OsStr>) -> bool {
+    !cfg!(windows) && runtime_sink_off(value)
 }
 
 /// Whether the call is one command of a command-line browser driver. The browser rules judge what it

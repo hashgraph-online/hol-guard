@@ -9,13 +9,14 @@ use std::path::{Path, PathBuf};
 /// `_HOOK_ENVIRONMENT_KEYS` (`codex_hook_launch_runtime.py:30-52`): the only
 /// base-env keys forwarded to a contained hook process. `LC_*` is a prefix
 /// allowlist on top.
-pub(super) const HOOK_ENVIRONMENT_KEYS: [&str; 21] = [
+pub(super) const HOOK_ENVIRONMENT_KEYS: [&str; 22] = [
     "CODEX_HOME",
     "COMSPEC",
     "HOME",
     "HOL_GUARD_HOOK_FAILURE_KIND",
     "HOL_GUARD_NATIVE",
     "HOL_GUARD_NATIVE_BINARY",
+    guard_command::contained_entry::RUNTIME_SINK_SWITCH,
     // A source checkout names its source compiler; the compiler refuses either
     // override when a packaged compiler is present.
     "HOL_GUARD_NATIVE_SOURCE_COMPILER",

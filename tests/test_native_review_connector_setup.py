@@ -8,6 +8,7 @@ what the hook sends and how it reads the answer.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,7 @@ def _pause(
     monkeypatch: pytest.MonkeyPatch,
     *,
     ask: bool,
-    setup: dict[str, object] | None,
+    setup: Mapping[str, object] | None,
     binding: str | None = "binding",
     token: str | None = None,
     queue_fails: bool = False,
@@ -99,16 +100,11 @@ def _pause(
         return {**row, "hook_response": response}
 
     for name, value in {
-        "review_evidence_parts": lambda _evidence: (True, binding, token, None),
         "native_saved_decision_response": lambda *_a, **_k: None,
         "native_exact_command_block_response": lambda *_a, **_k: None,
         "native_package_review_response": lambda *_a, **_k: package_review.PackageReviewOutcome(None),
         "native_review_approval_center_url": lambda _store: _CENTER,
         "queue_native_pre_tool_review": queue,
-        # Rendering is native; the harness shape is tested with the renderers.
-        "render_pre_tool_review": lambda _harness, verdict, *, approval, **_k: {
-            "reason": f"{verdict['reason']} {approval['approval_url']}"
-        },
     }.items():
         monkeypatch.setattr(review, name, value)
 
@@ -122,6 +118,10 @@ def _pause(
         guard_home=tmp_path / "guard",
         home_dir=tmp_path / "home",
         review_evidence={
+            "policy_binding_valid": True,
+            "binding": binding,
+            "token": token,
+            "once_only_reason": "unproven_launch" if token is None else None,
             "payload_facts": {
                 "is_command": True,
                 "tool_name": "Bash",
@@ -130,7 +130,7 @@ def _pause(
                 "connector_candidate": True,
                 "receipt_only": False,
                 "package_review_reason": None,
-            }
+            },
         },
     )
     return json.dumps(response), queued, silent

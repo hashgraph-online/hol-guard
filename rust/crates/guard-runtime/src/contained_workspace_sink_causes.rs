@@ -4,7 +4,8 @@
 //! text from the call.
 
 /// Every site `Failure::unauthorized_at` names, with a sentence that says what to do.
-pub(super) const SITES: [(&str, &str); 20] = [
+pub(super) const SITES: [(&str, &str); 21] = [
+    ("cli_publisher_unavailable", "Guard could not start the command review. Check that Guard is running and try again."),
     ("workspace_not_a_folder", "The workspace folder could not be opened; start the agent from the project folder."),
     ("first_authorize", "Guard could not obtain a live decision. Check the review status before retrying."),
     ("path_not_text", "A path in the command is not readable text; use a plain path."),
@@ -26,8 +27,12 @@ pub(super) const SITES: [(&str, &str); 20] = [
     ("cd_authorize", "Guard did not answer for the command after the folder change; run it from the folder."),
     ("output_nested", "A command that redirects output cannot be wrapped again; run it without the extra wrapper."),
 ];
-/// Sites that only the worktree chain and the scratch log raise.
-pub(super) const MORE: [(&str, &str); 2] = [
+/// Sites that only the worktree chain, the scratch log and the Windows sink raise.
+pub(super) const MORE: [(&str, &str); 3] = [
+    (
+        "receipt_not_boxed",
+        "Guard's answer for this command no longer names its sandbox; run the command again.",
+    ),
     (
         "worktree_chain_authorize",
         "Guard did not answer for the rest of the chain; run the rest as its own command.",
@@ -58,9 +63,11 @@ mod tests {
         let sources = [
             include_str!("contained_workspace_sink.rs"),
             include_str!("contained_readonly_nested.rs"),
+            include_str!("contained_workspace_sink_call.rs"),
             include_str!("contained_workspace_sink_directory.rs"),
             include_str!("contained_workspace_sink_grant.rs"),
             include_str!("contained_workspace_sink_request.rs"),
+            include_str!("contained_workspace_sink_windows.rs"),
             include_str!("contained_workspace_sink_worktree.rs"),
             include_str!("contained_workspace_sink_wrapper.rs"),
         ];

@@ -256,7 +256,12 @@ export function NetworkJoinPanel({ onJoined, onUnconfirmed, profiles, inactive }
 }
 
 export const clusterJoinLink = "hol-guard-desktop://networks/join";
-const joinInstructions = `Join my Cluster in HOL Guard. Open this link and choose Create join request:
+const joinInstructions = `Join my Cluster in HOL Guard.
+
+New to HOL Guard? Install it first: https://hol.org/guard/install
+If you don’t see Clusters in the menu, choose Try alpha updates at the bottom of it and update. Then turn on Agent Clusters in Settings → Experimental features.
+
+Then open this link and choose Create join request:
 ${clusterJoinLink}
 
 If the link doesn’t open, go to Clusters → Browse Clusters → Join a Cluster → Create join request.
@@ -277,7 +282,7 @@ export function InviteShortcut({ review }: { review: () => void }) {
     <ActionButton variant="quiet" onClick={review}>Review a request</ActionButton>
     <p className="w-full text-sm empty:sr-only" role="status">{status}</p>
     {manual && <textarea aria-label="Steps to share" className="w-full rounded-lg border p-2 text-sm"
-      rows={8} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
+      rows={12} readOnly value={joinInstructions} onFocus={event => event.currentTarget.select()} />}
   </>;
 }
 

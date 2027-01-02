@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useThreadDraft } from "./network-thread-draft";
+import { FollowUp, sameTeam } from "./network-follow-up";
 import { useTeamInboxes } from "./network-thread-inboxes";
 import { ReopenTeam, TeamFolder } from "./network-reopen-team";
 import { DeliveryReview, ThreadRecipients, useConfirmedTeam, localAlternative, type Recipient } from "./network-thread-recipients";
@@ -11,19 +12,19 @@ import { fetchSettings, type AgentNetworkContextRecipient } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 import { cloud, useConnectorTeam, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, fitsSharedNote, name, replyNote, useTranscript } from "./network-thread-transcript";
+import { Transcript, type Thread, fitsSharedNote, name, replyNote, usesChat, useTranscript } from "./network-thread-transcript";
 import { NotePreview, received, reviewedAttachment, useProjectBrief, type Attachment } from "./network-thread-attachment";
 
 export default function OverviewConversation({
   network, device, apps, nativeSetup, epoch, paused,
-  canStart, canStartOmp, rosterReady, team, settings, shareAnswer, shareRequest, inboxes,
+  canStart, canStartOmp, rosterReady, rosterLoading, team, settings, shareAnswer, shareRequest, inboxes,
 }: {
   network: string; device: string; apps: string[];
   nativeSetup: boolean;
   paused?: boolean;
   canStart: boolean;
   canStartOmp?: boolean;
-  rosterReady: boolean;
+  rosterReady: boolean; rosterLoading: boolean;
   shareAnswer: (text: string) => void; shareRequest?: (text: string, target?: AgentNetworkContextRecipient) => void;
   inboxes?: AgentNetworkContextRecipient[];
   epoch?: number | null;
@@ -31,6 +32,8 @@ export default function OverviewConversation({
 }) {
   const linked = !!inboxes?.some(r => r.owner_questions && r.local_label);
   const hasApps = apps.length > 0 || linked;
+  const [rosterKnown, setRosterKnown] = useState(!rosterLoading);
+  if (!rosterLoading && !rosterKnown) setRosterKnown(true);
   const { projects: all, sessions: defaults, open, occupied, connection, failed, disabled, loaded, retry } = useProjects(nativeSetup || linked, canStart, hasApps, canStartOmp);
   const projects = all.filter((p) => apps.includes(p.app));
   const [choices, setChoices] = useState<Recipient[]>([]);
@@ -46,7 +49,10 @@ export default function OverviewConversation({
   const composer = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || !hasApps);
-  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended);
+  const again = connection && !linked ? sameTeam(thread, projects, defaults) : undefined;
+  const draft = useThreadDraft(network, device, composer, thread === undefined && hasApps || !!thread?.next && !thread.ended,
+    again && "What would you like to know next?");
+  const [choosing, setChoosing] = useState<string>();
   const { message } = draft;
   const [attachment, setAttachment] = useState<Attachment>();
   const [brief, setBrief] = useState("");
@@ -92,7 +98,8 @@ export default function OverviewConversation({
     (!attachment || (!!source && (!received(attachment) || canForward)));
   const localProject = selected.find((p) => p?.app === "codex");
   const previous = thread?.participants?.map((app, i) => projects.find((p) => p.app === app && p.scope_id === thread.follow_up_scopes?.[i]));
-  const followUp = thread && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
+  const quick = !paused && thread && choosing !== thread.thread_id && !choices.length && !attachment && !writing && !brief && !loadingNote ? again : undefined;
+  const followUp = thread && !quick && !paused && !thread.next && !busy && !failed && !readFailed && !delivery.names.length &&
     !loadingNote && !writing && !attachment && !message && !brief && !draft.recovering &&
     previous && previous.length > 0 && previous.every((p) => p !== undefined)
     ? async (app: string, text: string) => {
@@ -281,12 +288,14 @@ export default function OverviewConversation({
   let sendLabel = "Send to " + delivery.names.length + " agents";
   if (delivery.names.length === 1) sendLabel = "Send to " + delivery.names[0];
   if (missing.length) sendLabel = "Queue for next check-in";
-  const canChat = nativeSetup && apps.some(app => app === "grok-bot" || app === "muse-cloud");
+  const canChat = nativeSetup && apps.some(usesChat);
   const inboxMode = linked && !chats.length && !(showChats && canChat);
   let noteLocation = order.length === 1 ? "This note stays in the selected project." : "Each agent saves a copy.";
   if (delivery.active) noteLocation = memory.action === "recall" ? "Linked agents use their saved copy." : "Linked agents receive the full note.";
   const tooLong = new TextEncoder().encode(message).length > 4096;
   if (!composing && !thread && !(failed && hasApps)) return null;
+  if ((!rosterKnown || hasApps && thread === undefined) && !readFailed && !failed)
+    return <p role="status" className="text-sm text-slate-600">Opening the conversation…</p>;
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
@@ -295,16 +304,14 @@ export default function OverviewConversation({
       {error && (
         <p role="alert">{error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button></p>
       )}
-      {hasApps && failed && (
-        <p role="alert">
-          Couldn’t check project access. <button onClick={retry}>Try again</button>
-        </p>
-      )}
+      {hasApps && failed && <p role="alert">Couldn’t check project access. <button onClick={retry}>Try again</button></p>}
       {hasApps && readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
-      {!paused && composing && (!thread?.next || thread.ended) && (
+      {quick && thread && <FollowUp key={thread.thread_id} team={quick} full={occupied + quick.length > 8} onSent={setThread}
+        refresh={() => refresh(v => v + 1)} choose={() => setChoosing(thread.thread_id)} {...{ thread, network, device, draft, busy, setBusy }} />}
+      {!quick && !paused && composing && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="min-w-0 space-y-3">
           <legend className="text-sm text-slate-600">{enough || linked ? "Who should reply?" : "Your next request"}</legend>
-          {connection && thread && !thread.next && !delivery.names.length && !writing && !attachment &&
+          {connection && thread && (!thread.next || (thread.ended && !!thread.inbox_names?.length)) && !delivery.names.length && !writing && !attachment &&
             <ReopenTeam key={thread.thread_id} ready={loaded && rosterReady && !readFailed} {...{ thread, network, device, apps, previous, connection, choose, setBusy }} focus={() => composer.current?.focus()} />}
           {writing && !localProject && (
             <div role="alert">
@@ -331,9 +338,13 @@ export default function OverviewConversation({
               Remove unavailable agents
             </ActionButton>
           )}
-          {linked && canChat && !delivery.active && !chats.length && !writing && !connecting &&
-            <ActionButton variant="quiet" onClick={() => setShowChats(!showChats)}>
-              {showChats ? "Use linked inboxes" : "Use an open chat instead"}
+          {linked && canChat && !writing && !connecting && !chats.some(p => p.scope_id === attachment?.scope_id) &&
+            <ActionButton variant="quiet" onClick={() => {
+              if (!choose(choices.filter(p => !usesChat(p.app)))) return;
+              delivery.clear();
+              setShowChats(inboxMode);
+            }}>
+              {inboxMode ? "Use an open chat instead" : "Use linked inboxes"}
             </ActionButton>}
           {!writing && !connecting && (delivery.active || inboxMode) && delivery.panel}
           {enough && <ThreadRecipients projects={delivery.active || inboxMode ? projects.filter(p => !cloud(p)) : projects}
@@ -371,15 +382,8 @@ export default function OverviewConversation({
                   Save to Codex’s memory for <bdi className="break-all">{localProject.workspace}</bdi>. Chats
                   with access to this project can read it. The other agents receive it only when you send.
                 </p>
-                <ActionButton
-                  disabled={
-                    !brief.trim() ||
-                    !fitsSharedNote("codex", brief.trim())
-                  }
-                  onClick={() => void attach(localProject, { draft: brief.trim() })}
-                >
-                  Save and preview
-                </ActionButton>
+                <ActionButton disabled={!brief.trim() || !fitsSharedNote("codex", brief.trim())}
+                  onClick={() => void attach(localProject, { draft: brief.trim() })}>Save and preview</ActionButton>
                 <ActionButton
                   variant="quiet"
                   onClick={() => {
