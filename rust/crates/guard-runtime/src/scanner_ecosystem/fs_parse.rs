@@ -264,6 +264,26 @@ pub fn run(d: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn kimi_surrogate_filename_and_unrelated_metadata_leave_components_intact() {
+        use std::os::unix::ffi::OsStringExt;
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let filename = std::ffi::OsString::from_vec(b"agent-\xff.md".to_vec());
+        fs::write(root.join(&filename), "# fixture").unwrap();
+        fs::write(
+            root.join("kimi.plugin.json"),
+            r#"{"name":"fixture","agents":"./agent-\udcff.md","extra":["./","././"]}"#,
+        )
+        .unwrap();
+        let result=run(&json!({"root":super::super::path_codec::encode(root.as_os_str()),"manifest":"kimi.plugin.json","ecosystem":"kimi","kind":"plugin"})).unwrap();
+        assert_eq!(result["name"], "fixture");
+        assert_eq!(
+            result["components"]["agents"],
+            json!([super::super::path_codec::encode(&filename)])
+        );
+    }
     #[test]
     fn changed_deepseek_manifest_keeps_error_bearing_package() {
         let temp = tempfile::tempdir().unwrap();

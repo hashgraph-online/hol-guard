@@ -225,6 +225,45 @@ pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn unsafe_sibling_does_not_hide_readable_portable_skill() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let external = tempfile::tempdir().unwrap();
+        fs::write(external.path().join("SKILL.md"), "# external").unwrap();
+        for name in ["safe", "unsafe"] {
+            fs::create_dir_all(root.join("skills").join(name)).unwrap();
+        }
+        fs::write(root.join("skills/safe/SKILL.md"), "# local").unwrap();
+        std::os::unix::fs::symlink(
+            external.path().join("SKILL.md"),
+            root.join("skills/unsafe/SKILL.md"),
+        )
+        .unwrap();
+        let (paths, unsafe_entries) = portable_skill_observation(&root);
+        assert!(unsafe_entries);
+        assert_eq!(paths, [root.join("skills/safe/SKILL.md")]);
+    }
+    #[test]
+    fn hook_json_named_skill_markdown_and_real_source_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let mut refs = vec!["./SKILL.md".to_owned()];
+        fs::write(root.join("SKILL.md"), r#"{"hooks":{"PreToolUse":[]}}"#).unwrap();
+        for i in 1..65 {
+            let name = format!("hook-{i}.json");
+            refs.push(format!("./{name}"));
+            fs::write(root.join(name), r#"{"hooks":{"PreToolUse":[]}}"#).unwrap();
+        }
+        let manifest = json!({"name":"fixture","extensions":{"com.openai":{"hooks":refs}}});
+        let result = agent(&root, &manifest, &manifest.to_string()).unwrap();
+        let paths = result["components"]["hooks"].as_array().unwrap();
+        assert_eq!(paths.len(), 64);
+        assert_eq!(paths[0], "SKILL.md");
+        assert_eq!(result["openai_hook_sources_unchecked"], 1);
+        assert!(!paths.contains(&json!("hook-64.json")));
+    }
     #[test]
     fn portable_skills_include_dist_and_preserve_neighbors() {
         let temp = tempfile::tempdir().unwrap();

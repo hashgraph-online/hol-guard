@@ -51,13 +51,6 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
         };
         let relative = rel(root, &p)?;
         targets.insert(r.into(), json!(relative));
-        if p.is_file() && config_refs.contains(&r) {
-            let (v, _, raw) = config_with_raw(root, &p, 1024 * 1024);
-            json_files.insert(relative.clone(), v);
-            if let Some(raw) = raw {
-                raw_files.insert(relative.clone(), raw);
-            }
-        }
         if d["kind"] == "marketplace" {
             let candidate = p.join(".cursor-plugin/plugin.json");
             let name = rel(root, &candidate)?;
@@ -66,6 +59,46 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
                 json!(local(root, root, &name, false).is_some_and(|p| p.is_file())),
             );
         }
+    }
+    // Reserve space for every occurrence in the component receipt, including
+    // aliases of the same file. Missing JSON observations are already treated
+    // as incomplete by Cursor's scanner checks.
+    const COMPONENT_BYTES: usize = 8 * 1024 * 1024;
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for r in &config_refs {
+        if let Some(relative) = targets.get(*r).and_then(Value::as_str) {
+            *counts.entry(relative).or_default() += 1;
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut bytes = 0usize;
+    for r in config_refs {
+        let Some(relative) = targets.get(r).and_then(Value::as_str) else {
+            continue;
+        };
+        if !seen.insert(relative) {
+            continue;
+        }
+        let Some(p) = super::fs_parse::manifest_path(root, &json!(relative)) else {
+            continue;
+        };
+        if !p.is_file() {
+            continue;
+        }
+        let (v, _, raw) = config_with_raw(root, &p, 1024 * 1024);
+        let Some(raw) = raw else {
+            continue;
+        };
+        let cost = super::raw_value::serialize(&raw)
+            .len()
+            .saturating_add(32)
+            .saturating_mul(counts[relative]);
+        if bytes.saturating_add(cost) > COMPONENT_BYTES {
+            continue;
+        }
+        bytes += cost;
+        json_files.insert(relative.into(), v);
+        raw_files.insert(relative.into(), raw);
     }
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -310,6 +343,39 @@ fn claude_with_walk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cursor_aggregate_budget_keeps_identity_and_checked_neighbor() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        fs::write(
+            root.join("big.json"),
+            json!({"value":"x".repeat(900_000)}).to_string(),
+        )
+        .unwrap();
+        fs::write(root.join("small.json"), r#"{"mcpServers":{"safe":{}}}"#).unwrap();
+        let mut refs = (0..40)
+            .map(|i| if i % 2 == 0 { "big.json" } else { "./big.json" })
+            .collect::<Vec<_>>();
+        refs.push("small.json");
+        let manifest = json!({"name":"fixture","mcpServers":refs});
+        let result = cursor(
+            &root,
+            &json!({"kind":"plugin"}),
+            &manifest,
+            false,
+            &manifest.to_string(),
+        )
+        .unwrap();
+        assert_eq!(result["name"], "fixture");
+        assert_eq!(result["metadata"]["components_incomplete"], "true");
+        assert_eq!(result["components"]["mcp_files"], json!(["small.json"]));
+        let raw = result["component_manifests_json"].as_str().unwrap();
+        assert!(raw.len() < 1024);
+        assert_eq!(
+            serde_json::from_str::<Value>(raw).unwrap(),
+            json!([{"mcpServers":{"safe":{}}}])
+        );
+    }
     #[test]
     fn claude_walks_each_declared_directory_once() {
         let temp = tempfile::tempdir().unwrap();

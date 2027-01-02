@@ -436,6 +436,19 @@ mod tests {
         assert_eq!(candidates[1]["root"], "available");
     }
     #[test]
+    fn targeted_skill_does_not_read_unrelated_large_package() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        fs::write(root.join("SKILL.md"), "# fixture").unwrap();
+        let other = fs::File::create(root.join("package.json")).unwrap();
+        other.set_len(257 * 1024 * 1024).unwrap();
+        let request =
+            json!({"root":super::super::path_codec::encode(root.as_os_str()),"ecosystem":"skill"});
+        let result = run(&request).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert_eq!(result[0]["ecosystem"], "skill");
+    }
+    #[test]
     fn missing_and_non_directory_roots_return_no_candidates() {
         let temp = tempfile::tempdir().unwrap();
         let missing = temp.path().join("missing");
