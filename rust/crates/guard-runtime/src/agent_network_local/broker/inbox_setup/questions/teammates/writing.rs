@@ -2,6 +2,8 @@
 //! only the brief approved locally for this invitation, epoch and task.
 use super::*;
 
+pub(super) const READY: &str = "writing-ready-v1";
+
 pub(super) fn valid_message(text: &str) -> bool {
     !text.trim().is_empty()
         && text.len() <= 4096
@@ -18,6 +20,15 @@ pub(super) fn check_outgoing(text: &str) -> Result<(), (u16, Value)> {
 }
 
 impl Dispatch<'_> {
+    pub(super) fn announced(&self) -> bool {
+        self.endpoint.completed.iter().any(|e| {
+            e.handle == self.handle
+                && e.request == self.handle
+                && e.conversation.as_deref() == Some(READY)
+                && e.epoch == self.epoch
+                && not_expired(&e.expiry)
+        })
+    }
     pub(super) fn write_question(
         &self,
         request: &str,
@@ -47,7 +58,7 @@ impl Dispatch<'_> {
         let tag = self.brief_tag(task)?;
         Ok(project_brief::peer_note(
             self.home,
-            &self.endpoint.peer_notes,
+            &self.endpoint.peer_briefs,
             slot,
             Some(&tag),
             self.epoch,
@@ -84,7 +95,7 @@ impl Dispatch<'_> {
         };
         let result = project_brief::set_peer_note(
             self.home,
-            &mut updated.peer_notes,
+            &mut updated.peer_briefs,
             slot,
             Some(binding),
             self.epoch,

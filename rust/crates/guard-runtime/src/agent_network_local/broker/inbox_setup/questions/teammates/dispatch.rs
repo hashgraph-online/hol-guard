@@ -29,6 +29,9 @@ pub(super) fn status_value(value: &str) -> bool {
 
 // Only an explicitly approved writing invitation may carry a message.
 fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
+    if text == writing::READY && peer.written_replies {
+        return Some(writing::READY);
+    }
     if text == "status" {
         return Some("status");
     }
@@ -482,7 +485,7 @@ impl Dispatch<'_> {
         let entry = &mut active.exchanges[index];
         entry.submitted = true;
         let response = json!({"state":status,"request_id":entry.request});
-        if entry.reply {
+        if entry.reply || entry.kind.as_deref() == Some(writing::READY) {
             active.complete_exchange(index, &status);
         }
         audit_event(&mut state, "peer_message", &packet.message_id, &status);

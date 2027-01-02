@@ -1,6 +1,52 @@
 //! Serialize revocation with delivery so a stopped teammate cannot send again.
 use super::*;
 
+impl Dispatch<'_> {
+    pub(super) fn accept(
+        &self,
+        slot: String,
+        expiry: &str,
+        written_replies: bool,
+    ) -> Result<Endpoint, (u16, Value)> {
+        let mut updated = self.endpoint.clone();
+        updated
+            .teammate_access
+            .retain(|a| a.handle != self.handle && not_expired(&a.expiry));
+        if updated.teammate_access.len() >= 64 {
+            return Err(changed());
+        }
+        updated.teammate_access.push(Access {
+            handle: self.handle.to_owned(),
+            expiry: expiry.to_owned(),
+            allowed: true,
+            written_replies,
+            slot,
+            project: self.peer.project.clone(),
+        });
+        Ok(updated)
+    }
+}
+
+pub(super) fn forget(home: &Path, owner: &Owner, handle: &str, project: &str, task: &str) -> Reply {
+    owner.verify(home)?;
+    let _lock = read();
+    let mut state = core::load(home);
+    let endpoint = state
+        .inbox_endpoint
+        .as_mut()
+        .filter(|e| e.scope == profiles::scope(owner))
+        .ok_or_else(changed)?;
+    if let Some(a) = endpoint
+        .teammate_access
+        .iter()
+        .find(|a| a.handle == handle && a.project == project)
+    {
+        project_brief::forget_task(&mut endpoint.peer_briefs, &a.slot, task);
+        core::save(home, &state).map_err(|_| changed())?;
+    }
+    Ok(json!({"state":"forgotten"}))
+}
+
 // Only a peer send and a stop share this fence. Never hold the journal or
 // state mutex across transport. Contention is reported before claiming a stop.
 pub(super) fn ordered<T>(
@@ -34,6 +80,7 @@ pub(super) fn stop(home: &Path, owner: &Owner, handle: &str) -> Reply {
         {
             entry.allowed = false;
             project_brief::forget_peer(&mut endpoint.peer_notes, &entry.slot);
+            project_brief::forget_peer(&mut endpoint.peer_briefs, &entry.slot);
         } else {
             let invite = state
                 .context_proposals
@@ -61,6 +108,7 @@ pub(super) fn stop(home: &Path, owner: &Owner, handle: &str) -> Reply {
                 allowed: false,
                 written_replies: false,
                 slot: String::new(),
+                project: String::new(),
             });
         }
         endpoint.exchanges.retain(|e| e.handle != handle);

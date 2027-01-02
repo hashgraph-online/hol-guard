@@ -60,7 +60,7 @@ export function PeerPermission(props: Props) {
     return () => { active = false; };
   }, [props.pairKey]);
   if (key === "failed") return <p role="alert">Couldn’t check previous invitations. Reopen Guard and try again.</p>;
-  return key ? <PermissionForm {...props} pairKey={key} /> : null;
+  return key ? <PermissionForm key={key} {...props} pairKey={key} /> : null;
 }
 
 function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
@@ -78,7 +78,18 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
     return () => { active.current = false; };
   }, []);
   const retry = currentAttempt(pairKey);
-  const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const [until, setUntil] = useState(() => retry?.until);
+  const expired = useExpired(until ?? NaN) && until !== undefined;
+  useEffect(() => {
+    if (!expired || busy) return;
+    setCoordinate(false);
+    setWriting(false);
+    setGate(undefined);
+    setPending(undefined);
+    setStatus("");
+    setError("Permission ended. Choose what to allow for the next hour.");
+    setUntil(undefined);
+  }, [expired, busy]);
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   if (writing) {
@@ -92,7 +103,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   }
 
   async function connect(proof?: ContextProof) {
-    if (busy || !scope || epoch == null) return;
+    if (busy || !scope || epoch == null || (until !== undefined && until <= Date.now())) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
     if (retry?.id !== attempt?.id || (attempt && attempt.until <= Date.now())) {
@@ -126,8 +137,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
           )).settings.approval_gate;
           if (config?.enabled) { setGate(config); return; }
         }
-        if (!active.current) return;
+        if (!active.current || attempt.until <= Date.now()) return;
         attempt.started = true;
+        setUntil(attempt.until);
         remember();
         const result = await requestContextWorkspace("workspace-grant", {
           action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate,
@@ -145,6 +157,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
         permission = { approvals, expires_at: result.expires_at };
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
+        setUntil(attempt.until);
         remember();
         setGate(undefined);
       }
@@ -162,6 +175,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
       }));
       if (results.some(r => r.status === "rejected" && r.reason instanceof AgentNetworkContextApprovalStaleError)) {
         attempts.delete(pairKey);
+        setUntil(undefined);
+        setCoordinate(false);
+        setWriting(false);
         setPending(undefined);
         setError("Permission changed. Check both inboxes before sending a new invitation.");
         return;

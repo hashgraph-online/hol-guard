@@ -11,59 +11,8 @@ use crate::agent_network_local::{
 };
 use dispatch::{status_value, Dispatch};
 
-// Retain replay protection until expiry without retaining a completed packet.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Completion {
-    handle: String,
-    request: String,
-    conversation: Option<String>,
-    digest: String,
-    epoch: u64,
-    expiry: String,
-    state: String,
-}
-
-impl Endpoint {
-    fn complete_exchange(&mut self, index: usize, state: &str) {
-        let e = self.exchanges.swap_remove(index);
-        self.completed.push(Completion {
-            handle: e.handle,
-            request: e.request,
-            conversation: e.conversation,
-            digest: e.digest,
-            epoch: e.packet.epoch,
-            expiry: e.packet.expires_at,
-            state: state.into(),
-        });
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Access {
-    handle: String,
-    expiry: String,
-    allowed: bool,
-    #[serde(default)]
-    written_replies: bool,
-    #[serde(default)]
-    slot: String,
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Exchange {
-    handle: String,
-    request: String,
-    reply: bool,
-    #[serde(default)]
-    kind: Option<String>,
-    digest: String,
-    submitted: bool,
-    // Opaque local return route. Never put a provider chat ID in an envelope.
-    conversation: Option<String>,
-    #[serde(default)]
-    finished: bool,
-    packet: AgentNetworkCiphertextEnvelopeV1,
-}
+mod journal;
+pub(super) use journal::{Access, Completion, Exchange};
 
 pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     home: &Path,
@@ -77,6 +26,17 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     } = &action
     {
         return access::stop(home, owner, handle);
+    }
+    if let Step::TeammateBrief {
+        handle,
+        project,
+        task,
+        text: Some(text),
+    } = &action
+    {
+        if text.is_empty() {
+            return access::forget(home, owner, handle, project, task);
+        }
     }
     unattended(home)?;
     let scope = profiles::scope(owner);
@@ -176,48 +136,63 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         // A pre-upgrade acceptance never implies consent to receive prose.
         peer.written_replies =
             writing_offered && access.is_some_and(|a| a.allowed && a.written_replies);
+        let writing_accepted = peer.written_replies;
+        let route = Dispatch {
+            home,
+            owner,
+            grant: &grant,
+            endpoint,
+            peer: &peer,
+            handle,
+            epoch,
+        };
         if let Step::SetTeammateAccess {
             handle: target,
-            allow,
             written_replies,
+            ..
         } = &action
         {
             if target != handle {
                 continue;
             }
-            // A stopped introduction cannot be reactivated by an old routine.
-            if (*allow && *written_replies != writing_offered)
-                || access.is_some_and(|entry| {
-                    !entry.allowed || entry.written_replies != *written_replies
-                })
+            if (*written_replies && !writing_offered)
+                || access.is_some_and(|a| !a.allowed || (a.written_replies && !*written_replies))
             {
                 return Err(changed());
             }
-            let mut updated = endpoint.clone();
-            updated
-                .teammate_access
-                .retain(|entry| entry.handle != *handle && not_expired(&entry.expiry));
-            if updated.teammate_access.len() >= 64 {
-                return Err(changed());
-            }
-            updated.teammate_access.push(Access {
-                handle: handle.clone(),
-                expiry: expiry.clone(),
-                allowed: *allow,
-                written_replies: *written_replies,
-                slot,
-            });
-            let mut next = state;
-            next.inbox_endpoint = Some(updated);
+            let mut next = state.clone();
+            next.inbox_endpoint = Some(route.accept(slot, expiry, *written_replies)?);
             core::save(home, &next).map_err(|_| changed())?;
-            return Ok(json!({"state":if *allow {"connected"} else {"stopped"}}));
+            drop(lock);
+            if *written_replies {
+                peer.written_replies = true;
+                let route = Dispatch {
+                    home,
+                    owner,
+                    grant: &grant,
+                    endpoint: next.inbox_endpoint.as_ref().ok_or_else(changed)?,
+                    peer: &peer,
+                    handle,
+                    epoch,
+                };
+                route.send(handle, writing::READY, expiry, Some(writing::READY.into()))?;
+            }
+            return Ok(json!({"state":"connected"}));
         }
+        let announced = writing_accepted && route.announced();
+        peer.written_replies = announced
+            && state.context_proposals.iter().any(|item| {
+                route
+                    .question(&state, item, expiry)
+                    .is_some_and(|(_, text)| text == writing::READY)
+            });
         if let Step::ListTeammates {} = action {
             let enabled = access.is_some_and(|a| a.allowed);
             peers.push(json!({
                 "handle":handle, "name":peer.name, "project":peer.project,
                 "status_only":!peer.task_coordination,
                 "writing_offered":writing_offered,
+                "writing_accepted":writing_accepted, "writing_announced":announced,
                 "can_write":peer.written_replies,
                 "can_introduce_tasks":peer.task_introductions && peer.task_coordination,
                 "expires_at":expiry, "can_ask":enabled && peer.can_ask,
@@ -387,7 +362,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     let Some((id, question)) = route.question(&state, item, expiry) else {
                         continue;
                     };
-                    if matches!(&action, Step::ReplyToTeammate { question_id, .. } if question_id != id)
+                    if question == writing::READY
+                        || matches!(&action, Step::ReplyToTeammate { question_id, .. } if question_id != id)
                     {
                         continue;
                     }
@@ -409,6 +385,11 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             return Err(changed());
                         }
                         if !exchange.submitted {
+                            if let Step::ReplyToTeammate { text, .. } = &action {
+                                if exchange.digest != hex::encode(Sha256::digest(text.as_bytes())) {
+                                    return Err(changed());
+                                }
+                            }
                             drop(lock);
                             return route.submit(&exchange.packet);
                         }
@@ -424,10 +405,14 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                                 writing::check_outgoing(text)?;
                                 return route.send(id, text, expiry, None);
                             }
+                            let Ok(brief) = route.brief(&slot, task) else {
+                                drop(lock);
+                                return route.send(id, "declined", expiry, None);
+                            };
                             return Ok(json!({
                                 "state":"peer_question", "question_id":id, "question":kind,
                                 "project":peer.project, "task":task, "expires_at":expiry,
-                                "untrusted_message":message, "approved_brief":route.brief(&slot,task)?
+                                "untrusted_message":message, "approved_brief":brief
                             }));
                         }
                         if kind == "invite_help" {

@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-B1btvRjP.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-T6xtdqu1.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BnbizJtd.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-BwJ1iViC.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-T6xtdqu1.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-BwJ1iViC.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -614,7 +614,7 @@ function PeerPermission(props) {
     };
   }, [props.pairKey]);
   if (key === "failed") return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Couldn’t check previous invitations. Reopen Guard and try again." });
-  return key ? /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionForm, { ...props, pairKey: key }) : null;
+  return key ? /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionForm, { ...props, pairKey: key }, key) : null;
 }
 function PermissionForm({ network, epoch, project, routes, pairKey }) {
   const scope = project.scope_id;
@@ -633,7 +633,18 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     };
   }, []);
   const retry = currentAttempt(pairKey);
-  const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const [until, setUntil] = reactExports.useState(() => retry?.until);
+  const expired = useExpired(until ?? NaN) && until !== void 0;
+  reactExports.useEffect(() => {
+    if (!expired || busy) return;
+    setCoordinate(false);
+    setWriting(false);
+    setGate(void 0);
+    setPending(void 0);
+    setStatus("");
+    setError("Permission ended. Choose what to allow for the next hour.");
+    setUntil(void 0);
+  }, [expired, busy]);
   const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   if (writing) {
@@ -643,7 +654,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     detail = names + " can check progress, ask for help and request a review for one hour. " + scope2 + "No chat text or files are sent.";
   }
   async function connect(proof) {
-    if (busy || !scope || epoch == null) return;
+    if (busy || !scope || epoch == null || until !== void 0 && until <= Date.now()) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) {
       setError("Still checking. Try again in a moment.");
@@ -685,8 +696,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
             return;
           }
         }
-        if (!active.current) return;
+        if (!active.current || attempt.until <= Date.now()) return;
         attempt.started = true;
+        setUntil(attempt.until);
         remember();
         const result = await ask("workspace-grant", {
           action: "connect_cluster_peers",
@@ -706,6 +718,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
         permission = { approvals, expires_at: result.expires_at };
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
+        setUntil(attempt.until);
         remember();
         setGate(void 0);
       }
@@ -722,6 +735,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
       }));
       if (results.some((r) => r.status === "rejected" && r.reason instanceof AgentNetworkContextApprovalStaleError)) {
         attempts.delete(pairKey);
+        setUntil(void 0);
+        setCoordinate(false);
+        setWriting(false);
         setPending(void 0);
         setError("Permission changed. Check both inboxes before sending a new invitation.");
         return;
@@ -818,7 +834,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B1btvRjP.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BnbizJtd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function ProjectChoice({ label, senders, selected, onChange }) {
   if (!senders.length) return null;
   if (selected && senders.length === 1) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -1138,7 +1154,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B1btvRjP.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BnbizJtd.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
