@@ -1,0 +1,107 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.swarm",
+  "version": "1.0.0",
+  "name": "Swarm",
+  "description": "Swarm coordinates coding agents across local and remote sandboxes. When enabled, Guard reviews worker actions, run membership, status, inspection and patch application through the swarm mcp server. Waiting for results inherits Guard's usual policy. This rule does not cover Swarm CLI commands or tool calls inside worker sessions.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.vitarb",
+    "displayName": "vitarb",
+    "url": "https://github.com/vitarb"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://github.com/vitarb/swarm",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "swarm"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "workspace-file-write",
+    "local-subprocess-exec",
+    "external-api-egress",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "swarm_status",
+      "state": "review"
+    },
+    {
+      "name": "join_run",
+      "state": "review"
+    },
+    {
+      "name": "spawn_agent",
+      "state": "review"
+    },
+    {
+      "name": "spawn_agents",
+      "state": "review"
+    },
+    {
+      "name": "spawn_flow",
+      "state": "review"
+    },
+    {
+      "name": "wait_agents",
+      "state": "inherit"
+    },
+    {
+      "name": "message_agent",
+      "state": "review"
+    },
+    {
+      "name": "inspect_agent",
+      "state": "review"
+    },
+    {
+      "name": "update_agent",
+      "state": "review"
+    },
+    {
+      "name": "retry_agent",
+      "state": "review"
+    },
+    {
+      "name": "accept_agent",
+      "state": "review"
+    },
+    {
+      "name": "interrupt_agent",
+      "state": "review"
+    },
+    {
+      "name": "cancel_agent",
+      "state": "review"
+    },
+    {
+      "name": "apply_patch",
+      "state": "review"
+    },
+    {
+      "name": "close_run",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/vitarb/swarm",
+    "https://github.com/vitarb/swarm/blob/master/internal/mcp/lead.go",
+    "https://github.com/vitarb/swarm/blob/master/SECURITY.md"
+  ],
+  "saferAlternatives": [
+    "Set preview to true on spawn_flow to check the expanded tasks and budget before starting workers.",
+    "Set read_only to true on spawn_agent for reviews that need no repository changes.",
+    "Use the progress view in wait_agents to skip reading answer artifacts.",
+    "Review the diff and run apply_patch with dry_run set to true before applying the reviewed patch with expected_sha."
+  ]
+}
