@@ -27,7 +27,7 @@ from codex_plugin_scanner.version import __version__
 
 from .native_mcp_discovery_callbacks import valid_digest
 from .native_mcp_discovery_final import finalize
-from .native_mcp_discovery_session import NativeDiscoveryExchange
+from .native_mcp_discovery_session import MAX_CAPTURE, NativeDiscoveryExchange
 from .native_mcp_discovery_transport import (
     DiscoveryDeadlineExpiredError,
     DiscoveryUnavailableError,
@@ -187,6 +187,8 @@ def probe_selected(
             size, digest = expired_capture
             if len(capture) < size or hashlib.sha256(capture[:size]).digest() != digest:
                 raise DiscoveryUnavailableError("Discovery capture changed after expired callback")
+        if len(capture) > MAX_CAPTURE:
+            raise NativeProtocolDiagnosticError("MCP stdio discovery output exceeded the probe limit")
         final_deadline = time.monotonic() + FINAL_TIMEOUT
 
         def final_call(wire: bytes) -> bytes:

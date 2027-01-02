@@ -67,7 +67,7 @@ impl SkillState {
             self.status = "over-budget".into();
             return vec![];
         }
-        let frontmatter = super::contracts::callback_json(&skill["frontmatter"]);
+        let frontmatter = super::contracts::state_json(&skill["frontmatter"]);
         self.frontmatter = Some(frontmatter);
         let mut output = Vec::new();
         for item in items {
