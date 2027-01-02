@@ -65,6 +65,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         {
             crate::scanner_packaged_binary_op::project
         }
+        [command, flag]
+            if command == crate::scanner_mcp_discovery_op::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_mcp_discovery_op::project
+        }
         _ => return None,
     };
     Some(read_stdin_bounded().and_then(|bytes| write_json(&project(&bytes)?)))
