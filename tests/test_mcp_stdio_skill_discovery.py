@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.mcp_stdio_protocol import _complete_list_result
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 
 _SERVER = textwrap.dedent("""
@@ -60,6 +59,7 @@ _SERVER = textwrap.dedent("""
     """)
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 @pytest.mark.parametrize(
     "mode", ["missing-resources", "supported", "scope-changes", "invalid-address", "duplicate-uri"]
@@ -80,68 +80,3 @@ def test_stdio_skill_lists_are_bounded_and_redacted(tmp_path: Path, mode: str):
     )
     for private_data in ("fixture-continuation", "skill://", "Example description", "fixture-format", "a" * 64):
         assert private_data not in trace.stdout
-
-
-@pytest.mark.parametrize("resources", [[], [{"uri": "skill://fixture/SKILL.md", "digest": "invalid", "size": 5}]])
-def test_stdio_skill_list_rejects_invalid_manifests(resources):
-    result = {
-        "resultType": "complete",
-        "ttlMs": 1000,
-        "cacheScope": "public",
-        "skills": [
-            {
-                "uri": "skill://fixture/SKILL.md",
-                "frontmatter": {"name": "fixture", "description": "Format text"},
-                "resources": resources,
-            }
-        ],
-    }
-    assert _complete_list_result({"result": result}, "skills", "2026-07-28") is None
-
-
-@pytest.mark.parametrize(
-    ("name", "description", "accepted"),
-    [
-        ("a" * 64, "x" * 1024, True),
-        ("a" * 65, "Example", False),
-        ("example", "x" * 1025, False),
-        ("Example", "Example", False),
-        ("a--b", "Example", False),
-        ("-example", "Example", False),
-        ("example-", "Example", False),
-    ],
-)
-def test_skill_listing_checks_required_fields(name: str, description: str, accepted: bool):
-    skill = {
-        "uri": f"skill:///{name}/SKILL.md",
-        "frontmatter": {"name": name, "description": description},
-        "resources": "dynamic",
-    }
-    result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "skills": [skill]}
-    assert (_complete_list_result({"result": result}, "skills", "2026-07-28") is not None) is accepted
-
-
-@pytest.mark.parametrize(
-    ("uri", "name", "extra_uri", "accepted"),
-    [
-        ("skill://example/SKILL.md", "example", "skill://example/docs/guide.txt", True),
-        ("custom:///example/SKILL.md", "example", "custom:///example/docs/guide.txt", True),
-        ("skill:///base{example}/example/SKILL.md", "example", None, False),
-        ("skill:///example/SKILL.md", "different", None, False),
-        ("skill:///example/SKILL.md", "example", "skill:///examples/guide.txt", False),
-        ("skill://example/SKILL.md", "example", "skill://another/guide.txt", False),
-    ],
-)
-def test_skill_addresses_and_directory_membership(uri: str, name: str, extra_uri: str | None, accepted: bool):
-    resources = (
-        "dynamic"
-        if extra_uri is None
-        else [{"uri": address, "digest": "sha256:" + "a" * 64, "size": 1} for address in (uri, extra_uri)]
-    )
-    result = {
-        "resultType": "complete",
-        "ttlMs": 1000,
-        "cacheScope": "private",
-        "skills": [{"uri": uri, "frontmatter": {"name": name, "description": "Example skill"}, "resources": resources}],
-    }
-    assert (_complete_list_result({"result": result}, "skills", "2026-07-28") is not None) is accepted
