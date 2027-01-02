@@ -11,11 +11,11 @@ from .aibom_models import (
     AibomCliOptions,
     AibomExportFormat,
 )
-from .aibom_report_compat import aggregate_redaction_report
 from .aibom_reporting import _stored_skill_attributions
 from .harness_context import HarnessContext
+from .native_aibom_presentation import NativeAibomPresentationError, aggregate_redaction_report
 from .native_aibom_stored_export import project_stored_export
-from .native_aibom_summaries import project_report
+from .native_aibom_summaries import NativeAibomSummariesError, project_report
 
 
 def build_inventory_json_payload(
@@ -57,7 +57,10 @@ def build_inventory_json_payload(
         if extensions:
             enriched.update(extensions)
         items.append(enriched)
-    redaction_report = aggregate_redaction_report(snapshots)
+    try:
+        redaction_report = aggregate_redaction_report(snapshots)
+    except NativeAibomPresentationError as error:
+        raise NativeAibomSummariesError("native_aibom_report_presentation_unavailable") from error
     return {
         "generated_at": generated_at,
         "items": items,

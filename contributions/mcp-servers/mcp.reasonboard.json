@@ -3,7 +3,7 @@
   "id": "mcp.reasonboard",
   "version": "1.0.0",
   "name": "reasonBoard",
-  "description": "Open-source MCP server for making software decisions: it shows your coding agent's comparisons as a page in your browser and returns your choice to the agent. Local stdio server: it serves the page from 127.0.0.1, opens the browser, and reads files of the project the agent names to show current code and build mockups. Its tools don't write project files. Known tools inherit Guard policy; unknown tools require review. Off until you turn it on.",
+  "description": "Open-source MCP server for making software decisions: it shows your coding agent's comparisons as a page in your browser and returns your choice to the agent. Local stdio server: it serves the page on the IPv4 loopback interface, opens the browser, and reads files of the project the agent names to show current code and build mockups. Its tools don't write project files. Known tools inherit Guard policy; unknown tools require review. Off until you turn it on.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {

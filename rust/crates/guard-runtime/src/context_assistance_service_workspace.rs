@@ -25,6 +25,7 @@ impl Service {
             | WorkspaceRequest::SaveClusterReply { .. }
             | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
+            | WorkspaceRequest::ConnectClusterPeers { .. }
             | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
             // Drafting uses a previously authorized project and cannot launch.
             #[cfg(feature = "agent_network_mls")]
@@ -163,6 +164,7 @@ impl Service {
         let network_policy = if matches!(
             &request,
             WorkspaceRequest::ApproveNetworkContextSend { .. }
+                | WorkspaceRequest::ConnectClusterPeers { .. }
                 | WorkspaceRequest::PrepareNetworkWork { .. }
         ) {
             Some(store.network_dispatch_generation().map_err(str::to_owned)?)
@@ -193,6 +195,28 @@ impl Service {
                     scope_id,
                     work_id,
                     *launch,
+                    network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
+                )
+                .map(network_workspace_result),
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::ConnectClusterPeers {
+                task_coordination,
+                task_introductions,
+                request_id,
+                scope_id,
+                network_id,
+                epoch,
+                routes,
+            } => engine
+                .connect_cluster_peers(
+                    runtime,
+                    task_coordination,
+                    task_introductions,
+                    &request_id,
+                    &scope_id,
+                    &network_id,
+                    epoch,
+                    &routes,
                     network_policy.ok_or(guard_context_assistance::RuntimeError::ScopeDenied)?,
                 )
                 .map(network_workspace_result),

@@ -10,9 +10,10 @@ import { projectSessions, readProjectStatus } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { fetchSettings } from "./guard-api";
+import { usesChat } from "./network-thread-transcript";
 
 export const cloud = (p: ContextWorkspaceScope | undefined): p is ContextWorkspaceScope =>
-  p?.app === "grok-bot" || p?.app === "muse-cloud";
+  !!p && usesChat(p.app);
 
 export function useConnectorTeam(chats: ContextWorkspaceScope[], next?: ContextWorkspaceScope) {
   // Keep the panel that owns the one-time address mounted across polling refreshes.

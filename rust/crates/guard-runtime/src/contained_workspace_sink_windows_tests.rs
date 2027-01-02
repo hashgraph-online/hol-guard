@@ -2,6 +2,7 @@
 use super::*;
 use guard_command::contained_entry::UNFINISHED_ENTRY_REASON;
 
+const HOME: &str = r"C:\guard\home";
 const OTHER: &str = r"C:\guard\other-sink.exe";
 
 fn receipt(reason: &str) -> Value {
@@ -31,13 +32,28 @@ fn a_workspace_sandbox_started_in_its_folder_comes_here() {
     let boxed = receipt(UNFINISHED_ENTRY_REASON);
     // Whether the box runs the list is settled in the sink itself.
     for reason in [UNFINISHED_ENTRY_REASON, "", "Another reason."] {
-        assert!(runs(&receipt(reason), &plain, workspace), "{reason}");
+        assert!(runs(&receipt(reason), &plain, workspace, HOME), "{reason}");
     }
     let publish = receipt(guard_command::pretool::CONTAINED_PUBLISH_REASON);
-    assert!(!runs(&publish, &plain, workspace));
-    assert!(!runs(&boxed, &call(json!({ "cwd": workspace })), workspace));
-    assert!(!runs(&boxed, &call(json!({ "command": 3 })), workspace));
-    assert!(!runs(&boxed, &plain, &format!("{workspace}\\missing")));
+    assert!(!runs(&publish, &plain, workspace, HOME));
+    assert!(!runs(
+        &boxed,
+        &call(json!({ "cwd": workspace })),
+        workspace,
+        HOME
+    ));
+    assert!(!runs(
+        &boxed,
+        &call(json!({ "command": 3 })),
+        workspace,
+        HOME
+    ));
+    assert!(!runs(
+        &boxed,
+        &plain,
+        &format!("{workspace}\\missing"),
+        HOME
+    ));
     // A receipt that asks, allows or only watches is not a sandbox receipt.
     for (name, value) in [
         ("policy_action", json!("review")),
@@ -52,7 +68,7 @@ fn a_workspace_sandbox_started_in_its_folder_comes_here() {
     ] {
         let mut other = boxed.clone();
         other[name] = value;
-        assert!(!runs(&other, &plain, workspace), "{name}");
+        assert!(!runs(&other, &plain, workspace, HOME), "{name}");
     }
 }
 
@@ -125,81 +141,89 @@ fn a_call_without_its_own_request_runs_nothing() {
     assert!(!signals.launched());
 }
 
-/// The harness's own command line names the runtime for a workspace sandbox,
-/// whose snapshot names Guard's other sink, and that sink for every other call.
+/// The command line a routed call gets, and the other sink its snapshot names.
+pub(super) fn handed(
+    folder: &Path,
+    receipt: Value,
+    command: &str,
+) -> (String, Option<Vec<String>>) {
+    let workspace = folder.to_str().unwrap();
+    let mut inputs = receipt;
+    inputs.as_object_mut().unwrap().extend(
+        json!({
+            "harness": "claude-code",
+            "platform": "windows",
+            "bridge": false,
+            "receipt_only": false,
+            "event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+            "observe_mode": false,
+            "workspace": workspace,
+            "session_id": "session-1",
+            "tool_call_id": "call-1",
+            "guard_home": folder.join("guard").to_str().unwrap(),
+            "home": folder.join("home").to_str().unwrap(),
+            "sink_command": [OTHER],
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let inputs = serde_json::from_value(inputs).unwrap();
+    let rewritten = crate::hook_decision_containment_rewrite::containment_rewrite(&inputs).unwrap();
+    let response = rewritten.response.expect("the call is routed");
+    let line = response["hookSpecificOutput"]["updatedInput"]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let request = line.split("--request-file ").nth(1).unwrap();
+    let request = request.split(" --request-sha256").next().unwrap();
+    let request = Path::new(request.trim_matches('\''));
+    let digest = line.split("--request-sha256 ").nth(1).unwrap();
+    let claimed = crate::contained_test_request::claim(
+        request,
+        &digest[..64],
+        &std::fs::canonicalize(workspace).unwrap(),
+    );
+    let (payload, other) = claimed.expect("the sink reads its own snapshot");
+    assert_eq!(payload["tool_input"]["command"], json!(command));
+    assert!(!request.exists());
+    (line, other)
+}
+
+/// The harness's own command line names the runtime, and the snapshot names
+/// Guard's other sink.
+pub(super) fn names_the_runtime((line, other): (String, Option<Vec<String>>)) {
+    assert!(line.contains(SINK_COMMAND), "{line}");
+    assert!(!line.contains("other-sink"), "{line}");
+    let named = [OTHER, "guard", "execute-contained-test"].map(str::to_owned);
+    assert_eq!(other.as_deref(), Some(named.as_slice()));
+}
+
+/// The harness's own command line names Guard's other sink.
+pub(super) fn names_the_other_sink((line, other): (String, Option<Vec<String>>)) {
+    assert!(!line.contains(SINK_COMMAND), "{line}");
+    assert!(line.contains("guard execute-contained-test"), "{line}");
+    assert_eq!(other, None);
+}
+
+/// A workspace sandbox is the runtime's, and every other call the other sink's.
 #[test]
 fn a_workspace_sandbox_is_handed_to_the_runtime() {
     let folder = tempfile::tempdir().unwrap();
-    let workspace = folder.path().to_str().unwrap();
-    let routed = |reason: &str, digest: &str| {
-        let mut inputs = receipt(reason);
-        inputs.as_object_mut().unwrap().extend(
-            json!({
-                "harness": "claude-code",
-                "platform": "windows",
-                "bridge": false,
-                "receipt_only": false,
-                "event_name": "PreToolUse",
-                "tool_name": "Bash",
-                "tool_input": { "command": "node build.js && ls" },
-                "observe_mode": false,
-                "workspace": workspace,
-                "session_id": "session-1",
-                "tool_call_id": "call-1",
-                "guard_home": folder.path().join("guard").to_str().unwrap(),
-                "home": folder.path().join("home").to_str().unwrap(),
-                "sink_command": [OTHER],
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        );
-        inputs["command_binding_digest"] = json!(digest);
-        inputs.as_object_mut().unwrap().remove("reason");
-        if !reason.is_empty() {
-            inputs["reason"] = json!(reason);
-        }
-        let inputs = serde_json::from_value(inputs).unwrap();
-        let rewritten =
-            crate::hook_decision_containment_rewrite::containment_rewrite(&inputs).unwrap();
-        let response = rewritten.response.expect("the call is routed");
-        let command = response["hookSpecificOutput"]["updatedInput"]["command"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let request = command.split("--request-file ").nth(1).unwrap();
-        let request = request.split(" --request-sha256").next().unwrap();
-        let request = Path::new(request.trim_matches('\''));
-        let digest = command.split("--request-sha256 ").nth(1).unwrap();
-        let claimed = crate::contained_test_request::claim(
-            request,
-            &digest[..64],
-            &std::fs::canonicalize(workspace).unwrap(),
-        );
-        let (payload, other) = claimed.expect("the sink reads its own snapshot");
-        assert_eq!(
-            payload["tool_input"]["command"],
-            json!("node build.js && ls")
-        );
-        assert!(!request.exists());
-        (command, other)
-    };
-    let digest = "a".repeat(64);
+    let list = "node build.js && ls";
     for reason in [UNFINISHED_ENTRY_REASON, "", "Another reason."] {
-        let (command, other) = routed(reason, &digest);
-        assert!(command.contains(SINK_COMMAND), "{command}");
-        assert!(!command.contains("other-sink"), "{command}");
-        let named = [OTHER, "guard", "execute-contained-test"].map(str::to_owned);
-        assert_eq!(other.as_deref(), Some(named.as_slice()));
+        let mut answer = receipt(reason);
+        if reason.is_empty() {
+            answer.as_object_mut().unwrap().remove("reason");
+        }
+        names_the_runtime(handed(folder.path(), answer, list));
     }
     // A receipt that binds no evidence is not one the runtime launches.
-    let (command, other) = routed(UNFINISHED_ENTRY_REASON, "");
-    assert!(!command.contains(SINK_COMMAND), "{command}");
-    assert!(
-        command.contains("guard execute-contained-test"),
-        "{command}"
-    );
-    assert_eq!(other, None);
+    let mut answer = receipt(UNFINISHED_ENTRY_REASON);
+    answer["command_binding_digest"] = json!("");
+    names_the_other_sink(handed(folder.path(), answer, list));
 }
 
 /// The other sink's exit code is the run's, and one that cannot start is a

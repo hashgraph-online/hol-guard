@@ -118,6 +118,66 @@ pub(crate) fn current(home: &Path, network: &str, epoch: u64, routes: &[Route]) 
         })
 }
 
+pub(crate) fn introductions(
+    home: &Path,
+    network: &str,
+    epoch: u64,
+    routes: &[Route; 2],
+    scope: &str,
+    task_coordination: bool,
+    task_introductions: bool,
+) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
+    if routes[0].local_label == routes[1].local_label
+        || routes[0].key_id == routes[1].key_id
+        || routes[0].uaid == routes[1].uaid
+        || !current(home, network, epoch, routes)
+    {
+        return Err(RuntimeError::ScopeDenied);
+    }
+    let uuid = || delivery::message_uuid(&mut crate::encrypted_secret_store::random_bytes(16));
+    let link = uuid();
+    let expiry = (chrono::Utc::now() + chrono::Duration::hours(1))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let seal = |target: &Route, other: &Route| {
+        // One inbox can recognize its teammates on the same project even
+        // across separate introductions. Other inboxes get unrelated tags.
+        // Neither a path nor the owner's random scope ID leaves this device.
+        let project = hex::encode(Sha256::digest(
+            json!(["peer-project-v1", network, epoch, scope, target.key_id]).to_string(),
+        ));
+        let description = json!({
+            "link":link, "name":other.local_label, "project":project, "task_coordination":task_coordination,
+            "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
+        });
+        // Older inboxes strictly decode the body. Bind the opt-in to the
+        // authenticated document name so they retain their original access.
+        let permission = if task_introductions {
+            "permission-with-introductions"
+        } else {
+            "permission"
+        };
+        let (200, mut packet) = mls_lifecycle::introduce(
+            home,
+            &json!({
+                "network_id":network,
+                "context_documents":{"package_id":uuid(),"recipient_key_id":target.key_id,
+                    "disclosure_class":"cluster-peer-v1","expires_at":expiry,
+                    "documents":[{"id":permission,"text":description.to_string(),"start_line":1}]}
+            }),
+        ) else {
+            return Err(RuntimeError::ContextStale);
+        };
+        let envelope: AgentNetworkCiphertextEnvelopeV1 =
+            serde_json::from_value(packet["envelope"].take())
+                .map_err(|_| RuntimeError::ContextStale)?;
+        if envelope.epoch != epoch {
+            return Err(RuntimeError::ContextStale);
+        }
+        Ok(envelope)
+    };
+    Ok([seal(&routes[0], &routes[1])?, seal(&routes[1], &routes[0])?])
+}
+
 pub(crate) fn question(
     home: &Path,
     network: &str,
@@ -146,6 +206,7 @@ pub(crate) fn answer(
     epoch: u64,
     route: &Route,
     message: &str,
+    expected_class: &str,
 ) -> Result<Option<Answer>, RuntimeError> {
     let state = core::load(home);
     let id = format!("answer-{message}");
@@ -164,7 +225,7 @@ pub(crate) fn answer(
         || source.sender_key_id != route.key_id
         || source.relay_envelope_digest.is_none()
         || p.relay_receipt.as_ref().and_then(|r| r.received_epoch) != Some(epoch)
-        || p.package.disclosure_class != "answer-v1"
+        || p.package.disclosure_class != expected_class
         || !context::context_is_current(&p.package, chrono::Utc::now())
     {
         return Err(RuntimeError::ScopeDenied);

@@ -290,12 +290,12 @@ fn library_call(
 ) -> Option<serde_json::Value> {
     let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
     let deadline = Instant::now() + timeout;
-    let answer = resident.enqueue(id, call, deadline)?;
+    let answer = resident.enqueue(id, call, deadline).ok()?;
     match answer.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(reply) => super::decode(&reply).ok(),
         Err(mpsc::RecvTimeoutError::Timeout) => {
             // A submission may have reached the writer. Retire it before draining.
-            retire_resident(guard_home, resident);
+            retire_resident(guard_home, resident, "evidence_dispatch_timeout");
             None
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => None,

@@ -2,89 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
-from .mcp_discovery_frames import _is_notification
 from .mcp_http_transport import DiscoveryStatusError, DiscoveryTransport
 from .mcp_remote_verification import RemoteURLValidator
-from .mcp_stdio_capabilities import SESSION_VERSIONS, SUPPORTED_VERSIONS
-from .mcp_stdio_protocol import (
-    _MAX_DISCOVERY_OUTPUT_BYTES,
-    _mcp_probe_input,
-    _mcp_responses_by_id,
-    _McpDiscoveryPages,
-    _parse_mcp_messages,
-)
-from .mcp_tool_schema import SchemaAnalyzerUnavailableError, valid_tool_schemas
+from .mcp_stdio_capabilities import SUPPORTED_VERSIONS
+from .mcp_tool_schema import SchemaAnalyzerUnavailableError
 from .verification_case import VerificationCase, VerificationResult
 
 _DISCOVERY_SECONDS = 12.0
-
-
-def _discover(client: DiscoveryTransport, version: str) -> set[str]:
-    pages = _McpDiscoveryPages(version)
-    outgoing = _mcp_probe_input(version).encode()
-    transcript = bytearray()
-    advertised: set[str] = set()
-    for _ in range(5):  # handshake and at most four pages per list
-        for frame in outgoing.splitlines():
-            request = json.loads(frame)
-            method = request["method"]
-            if method.endswith("/list") and method.split("/")[0] not in advertised:
-                continue
-            body = client.exchange(frame, _MAX_DISCOVERY_OUTPUT_BYTES - len(transcript) - 1)
-            if method == "notifications/initialized":
-                continue
-            march_response = version == "2025-03-26" and method.endswith("/list")
-            if not body.lstrip().startswith((b"{", b"[") if march_response else b"{"):
-                raise ValueError
-            messages = _parse_mcp_messages(body, march_response=march_response)
-            if march_response:
-                messages = [message for message in messages if not _is_notification(message)]
-            (reply,) = messages
-            if (
-                type(reply.get("id")) is not int
-                or reply["id"] != request["id"]
-                or "method" in reply
-                or "error" in reply
-                or not isinstance(reply.get("result"), dict)
-            ):
-                raise ValueError
-            if request["id"] == 1:
-                result = reply["result"]
-                assert isinstance(result, dict)
-                if version in SESSION_VERSIONS and result.get("protocolVersion") != version:
-                    raise ValueError
-                caps = result.get("capabilities")
-                if not isinstance(caps, dict):
-                    raise ValueError
-                advertised = set(caps).intersection(("tools", "prompts", "resources"))
-            transcript.extend(body + b"\n")
-        outgoing, done = pages.advance(bytes(transcript))
-        if len(pages.sent_ids) == 1:
-            raise ValueError
-        if "skills" in pages.requests:
-            advertised.add("skills")
-        if "tasks" in pages.requests:
-            advertised.add("tasks")
-        if done or not outgoing:
-            break
-    messages = _parse_mcp_messages(bytes(transcript), session=version in SESSION_VERSIONS)
-    replies = _mcp_responses_by_id(messages)
-    complete = pages.completed_fields(replies, messages)
-    if "tools" in complete:
-        tools = []
-        for request_id in pages.requests["tools"]:
-            result = replies[request_id]["result"]
-            assert isinstance(result, dict)
-            tools.extend(result["tools"])
-        if not valid_tool_schemas(tools):
-            raise ValueError
-    if complete != advertised or time.monotonic() >= client.deadline:
-        raise ValueError
-    return complete
 
 
 def verify_selected_endpoint(
@@ -114,7 +41,14 @@ def verify_selected_endpoint(
         parsed, error, addresses = validate_url(url, resolve_dns=True, deadline=deadline)
         if error or not addresses or parsed.path.startswith("//") or "%" in parsed.netloc or parsed.port == 0:
             return report(False, "unsafe-destination", "Endpoint validation failed.")
-        fields = _discover(DiscoveryTransport(parsed, addresses[0], version, deadline), version)
+        from .native_mcp_discovery_http import discover_native
+        from .native_mcp_discovery_transport import select
+
+        client = DiscoveryTransport(parsed, addresses[0], version, deadline)
+        selected_native = select(deadline=deadline)
+        if selected_native is None:
+            return report(False, "protocol", "The native MCP discovery runtime is unavailable.")
+        fields = discover_native(client, version, selected_native)
     except DiscoveryStatusError as exc:
         if exc.status == 429:
             return report(False, "rate-limited", "Discovery rate limited. No retry attempted.")

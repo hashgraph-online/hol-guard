@@ -1,0 +1,52 @@
+{
+  "hol-mcp-http-oracle.json": {
+    "sha256": "1c0d3c83431db758390e17f8fef07beb07dc93caefa1da5a7c3424ccf09a335a",
+    "records": 144,
+    "uncompressed_bytes": 129091
+  },
+  "hol-mcp-skill-pages.json": {
+    "sha256": "e244cf71e10dc44f730741d6a5dfd820307e9dc9e927833f4f684be5ee11f16c",
+    "records": 16,
+    "uncompressed_bytes": 97453
+  },
+  "hol-mcp-final-oracle.json": {
+    "sha256": "9f6f5c5ad177f64e13fe52d87baabb8a0f2eb82866330c839bf984abac89f026",
+    "records": 144,
+    "uncompressed_bytes": 566202
+  },
+  "hol-mcp-skill-oracle.json": {
+    "sha256": "1ec7192ce0870964a69a32e20355262900bc3aea3df6011fc2fbb2db88c7f703",
+    "records": 164,
+    "uncompressed_bytes": 39522
+  },
+  "hol-mcp-timestamps.json": {
+    "sha256": "fcfd862bf7c713ce0ddbb5c2bf4cad8ce0ce916b50a3ba7eff78a0c6bbb00ae0",
+    "records": 2160,
+    "uncompressed_bytes": 82804
+  },
+  "hol-mcp-selected-final.json": {
+    "sha256": "2d2e11310f686f29e37d415fd16aab223087a5bf75c02863c273c47e5ebd3278",
+    "records": 45,
+    "uncompressed_bytes": 485551
+  },
+  "hol-mcp-contract-oracle.json": {
+    "sha256": "1163abf7cdd48aaf6b79a47fa1295aac4fad23bb221d5bc1177e822629d409af",
+    "records": 68,
+    "uncompressed_bytes": 14000
+  },
+  "hol-mcp-frames-oracle.json": {
+    "sha256": "4f212be8dbdb1e87f5b91ddb6955deaecf063092a6973455bdbdc747f7aa17f5",
+    "records": 244,
+    "uncompressed_bytes": 35601
+  },
+  "hol-mcp-discovery-oracle.json": {
+    "sha256": "5637536eae86cc291d4926aba16f3d6f02d79cb622dce369cf99e42d49fc5f53",
+    "records": 337,
+    "uncompressed_bytes": 244508
+  },
+  "hol-mcp-unicode-pages.json": {
+    "sha256": "9547b6ed98e2e08732e19e23e4a84d49757f2021fbc2b09528b27b9f19b4e7c8",
+    "records": 10,
+    "uncompressed_bytes": 40494
+  }
+}

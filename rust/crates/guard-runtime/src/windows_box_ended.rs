@@ -5,17 +5,18 @@ use super::{output, request, run};
 use crate::restricted_backend::{display_text, OUTPUT_LIMIT, TRUNCATED};
 use std::io::{Result, Write};
 
-/// One stream of the whole list, kept to the size and the characters Guard's
+/// One stream of a whole run, kept to the size and the characters Guard's
 /// other launcher passes on: a program must not drive the harness's terminal
-/// or fill its context.
-struct Shown<W> {
+/// or fill its context. Line ends stay as the program wrote them, as they do
+/// without the sandbox.
+pub(crate) struct Shown<W> {
     to: W,
     left: usize,
     cut: bool,
 }
 
 impl<W: Write> Shown<W> {
-    fn new(to: W) -> Self {
+    pub(crate) fn new(to: W) -> Self {
         Self {
             to,
             left: OUTPUT_LIMIT,
@@ -32,7 +33,7 @@ impl<W: Write> Write for Shown<W> {
         let kept = bytes.len().min(self.left);
         self.left -= kept;
         self.cut = kept < bytes.len();
-        self.to.write_all(display_text(&bytes[..kept]).as_bytes())?;
+        self.to.write_all(printable(&bytes[..kept]).as_bytes())?;
         if self.cut {
             self.to.write_all(TRUNCATED.as_bytes())?;
         }
@@ -42,6 +43,16 @@ impl<W: Write> Write for Shown<W> {
     fn flush(&mut self) -> Result<()> {
         self.to.flush()
     }
+}
+
+/// `raw` with its control characters replaced, except in its line ends.
+fn printable(raw: &[u8]) -> String {
+    let text = String::from_utf8_lossy(raw);
+    let lines: Vec<String> = text
+        .split("\r\n")
+        .map(|line| display_text(line.as_bytes()))
+        .collect();
+    lines.join("\r\n")
 }
 
 /// The exit status of a boxed list, and whether any of it started.
@@ -92,7 +103,14 @@ mod tests {
         let mut seen = Vec::new();
         let mut shown = Shown::new(&mut seen);
         shown.write_all(b"one\r\n\x1b[2J\ttwo\n").unwrap();
-        assert_eq!(seen, "one\n\u{fffd}[2J\ttwo\n".as_bytes());
+        assert_eq!(seen, "one\r\n\u{fffd}[2J\ttwo\n".as_bytes());
+
+        // Only a whole Windows line end is one: a lone return rewrites a line.
+        let mut seen = Vec::new();
+        Shown::new(&mut seen)
+            .write_all(b"kept\rgone\r\r\nend\r")
+            .unwrap();
+        assert_eq!(seen, "kept\u{fffd}gone\u{fffd}\r\nend\u{fffd}".as_bytes());
 
         // The limit covers every step of the list together.
         let mut seen = Vec::new();

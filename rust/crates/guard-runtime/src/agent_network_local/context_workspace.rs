@@ -194,6 +194,10 @@ fn admit_to_scope(
         return Err(RuntimeError::ScopeDenied);
     };
     let proposal = &state.context_proposals[index];
+    // A routing permission is never project knowledge.
+    if agents::private_peer(&proposal.package) {
+        return Err(RuntimeError::ScopeDenied);
+    }
     // Work can only run from a dashboard project. Never bind it irreversibly
     // to an app's notes, even when both point at the same folder.
     if !dashboard_project && proposal.package.disclosure_class == "work-request-v1" {

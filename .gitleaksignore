@@ -316,3 +316,6 @@ f0566e71450b681b18abb517f2ecbf756ec77d67:rust/crates/guard-scanner/src/status_va
 e9331c0e69fdc4c9f4b5894eb79fe87563753f68:rust/crates/guard-runtime/src/mcp_relay_resident_clean.rs:generic-api-key:130
 # Arithmetic on the public 2048-byte encoding limit. Only this historical line matches.
 8128702a46b33a022936c8deec99c88d6dbddd23:rust/crates/guard-policy-snapshot/src/direct_lane_hook_observations.rs:generic-api-key:23
+
+# Synthetic PEM header in a scanner line-boundary test; assembled from parts in a follow-up commit. No key material.
+8b61cff3c19e877d2423f3a37a176351ad64a6f9:rust/crates/guard-runtime/src/scanner_security_category/private_key_scan.rs:private-key:115

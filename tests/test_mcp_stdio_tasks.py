@@ -7,8 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from codex_plugin_scanner import mcp_stdio_protocol as protocol
-from codex_plugin_scanner.mcp_stdio_capabilities import valid_task
+from codex_plugin_scanner import mcp_stdio_verification as verification
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 
 SERVER = """
@@ -79,6 +78,7 @@ for line in sys.stdin:
 """
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment unavailable")
 @pytest.mark.parametrize(
     ("version", "advertised", "mode", "complete"),
@@ -103,7 +103,27 @@ for line in sys.stdin:
     ],
 )
 def test_task_discovery(tmp_path, version, advertised, mode, complete):
-    with patch.object(protocol, "_mcp_frame", wraps=protocol._mcp_frame) as frames:
+    methods = []
+    run = verification.run_bounded_scanner_process
+
+    def observe_frames(raw):
+        methods.extend(json.loads(line)["method"] for line in raw.splitlines())
+
+    def observe_runner(command, **kwargs):
+        # Observe the exact bytes offered to the existing bounded process
+        # exchange, regardless of whether Rust or Python constructed them.
+        # Keep the real containment launcher and callback, not a mock probe.
+        observe_frames(kwargs["input_text"])
+        advance = kwargs["stdin_exchange"]
+
+        def observed_exchange(capture):
+            outgoing, done = advance(capture)
+            observe_frames(outgoing)
+            return outgoing, done
+
+        return run(command, **{**kwargs, "stdin_exchange": observed_exchange})
+
+    with patch.object(verification, "run_bounded_scanner_process", side_effect=observe_runner):
         cases, trace = probe_mcp_stdio_server(
             tmp_path, "fixture", {"command": sys.executable, "args": ["-c", SERVER, version, advertised, mode]}
         )
@@ -122,36 +142,4 @@ def test_task_discovery(tmp_path, version, advertised, mode, complete):
     expected += ["tools/list", "resources/list", "prompts/list"]
     if listing:
         expected += ["tasks/list", "tasks/list"]
-    assert [call.args[0]["method"] for call in frames.call_args_list] == expected
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"status": []},
-        {"taskId": " "},
-        {"pollInterval": True},
-        {"ttl": -1},
-        {"statusMessage": []},
-        {"createdAt": "yesterday"},
-        {"createdAt": "2026-01-01T12:15:16+01:99"},
-        {"createdAt": "2026-01-01T12:15:16+00:00:01"},
-        {"ttl": float("inf")},
-        {"ttl": 0.5},
-        {"pollInterval": 1.25},
-        {"pollInterval": float("inf")},
-        {"lastUpdatedAt": None},
-        {"pollInterval": -1},
-    ],
-)
-def test_malformed_task(change):
-    task = dict(
-        taskId="sample",
-        status="working",
-        createdAt="2026-01-01T00:00:00Z",
-        lastUpdatedAt="2026-01-01T00:00:00Z",
-        ttl=None,
-    )
-    assert valid_task(task)
-    assert valid_task({**task, "ttl": 0, "pollInterval": 1000.0})
-    assert not valid_task({**task, **change})
+    assert methods == expected

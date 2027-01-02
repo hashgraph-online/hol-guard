@@ -1,8 +1,8 @@
 //! Which calls the runtime's own sink runs where it has no Unix sandbox.
 //!
-//! On Windows it runs a list that is boxed whole in one private copy, as the
-//! harness wrote it. Every other list keeps Guard's Python sink, which steps
-//! it on the live folder.
+//! On Windows it runs a list that is boxed whole in one private copy, and a
+//! script that only reads the project, as the harness wrote it. Every other
+//! list keeps Guard's Python sink, which steps it on the live folder.
 
 use serde_json::{Map, Value};
 
@@ -12,9 +12,9 @@ pub(crate) fn native_sink(
     response: &Value,
     original: &Map<String, Value>,
     workspace: &str,
-    _home: &str,
+    home: &str,
 ) -> Option<String> {
-    if !crate::contained_workspace_sink::runs(response, original, workspace)
+    if !crate::contained_workspace_sink::runs(response, original, workspace, home)
         || guard_command::contained_entry::runtime_sink_off(
             std::env::var_os(super::NATIVE_SINK_SWITCH).as_deref(),
         )

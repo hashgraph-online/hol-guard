@@ -1013,26 +1013,45 @@ fn capture(
 }
 
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
+    launch_to(
+        arguments,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+        &std::cell::Cell::new(false),
+    )
+}
+
+/// Run the launch `arguments` name, printing to `stdout` and `stderr`.
+/// `started` is set once the program runs, whatever it ends with.
+pub(crate) fn launch_to(
+    arguments: &[String],
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    started: &std::cell::Cell<bool>,
+) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
-    let unset = || std::cell::Cell::new(false);
-    let output = capture(&launch, false, false, &unset(), &unset())?;
-    let _ = std::io::stdout().write_all(&output.stdout);
-    let _ = std::io::stderr().write_all(&output.stderr);
+    let unset = std::cell::Cell::new(false);
+    let output = capture(&launch, false, false, started, &unset)?;
+    let _ = stdout.write_all(&output.stdout);
+    let _ = stdout.flush();
+    let _ = stderr.write_all(&output.stderr);
     if output.output_limited {
-        crate::runtime_output::stderr_line(format_args!(
+        let _ = writeln!(
+            stderr,
             "\n[HOL Guard truncated protected evaluation output]"
-        ));
+        );
     }
     if output.timed_out {
-        crate::runtime_output::stderr_line(format_args!(
+        let _ = writeln!(
+            stderr,
             "HOL Guard stopped protected evaluation after its {}-second deadline.",
             launch.timeout.as_secs()
-        ));
+        );
         return Ok(124);
     }
     let status = output.exit_code.unwrap_or(1);
     if let Some(note) = launch.python.as_ref().and_then(|p| p.failure_note(status)) {
-        crate::runtime_output::stderr_line(format_args!("{note}"));
+        let _ = writeln!(stderr, "{note}");
     }
     Ok(status)
 }

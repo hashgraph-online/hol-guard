@@ -32,12 +32,42 @@ impl Engine {
         if let Some(id) = previous_thread {
             let record = thread::latest_record(&self.home, network)?;
             let round = &record["thread"];
+            // Linked inboxes have no project to reopen on this device.
+            // Recheck the local folder and require a fresh notes-only grant.
+            let offset = if let Some(inboxes) = round["inbox_names"].as_array() {
+                let n = inboxes.len();
+                let ended = self.thread_status(runtime, network)?;
+                if n == 0
+                    || ended["thread"]["ended"] != true
+                    || ended["thread"]["thread_id"] != id
+                    || names != ["codex"]
+                    || round["participants"].as_array().map(Vec::len) != Some(n + 1)
+                    || !(0..n).all(|i| {
+                        round["participants"][i]
+                            .as_str()
+                            .is_some_and(|app| app.starts_with("inbox:"))
+                    })
+                {
+                    return Err(RuntimeError::ContextStale);
+                }
+                n
+            } else if !round["next"].is_null() {
+                return Err(RuntimeError::ContextStale);
+            } else {
+                0
+            };
+            let matches = |list: &Value, expected: Value| {
+                list.as_array().and_then(|v| v.get(offset..))
+                    == expected.as_array().map(Vec::as_slice)
+            };
             if record["device"] != device
                 || round["thread_id"] != id
-                || !round["next"].is_null()
-                || round["participants"] != json!(apps)
-                || round["folders"] != json!(vec![&workspace; apps.len()])
-                || record["roots"] != json!(vec![root.identity_digest(); apps.len()])
+                || !matches(&round["participants"], json!(apps))
+                || !matches(&round["folders"], json!(vec![&workspace; apps.len()]))
+                || !matches(
+                    &record["roots"],
+                    json!(vec![root.identity_digest(); apps.len()]),
+                )
             {
                 return Err(RuntimeError::ContextStale);
             }
@@ -199,6 +229,8 @@ impl Engine {
             action_context: None,
             #[cfg(feature = "agent_network_mls")]
             network_review: None,
+            #[cfg(feature = "agent_network_mls")]
+            peer_permissions: Default::default(),
             history: Default::default(),
             revoked: false,
             epoch: Default::default(),

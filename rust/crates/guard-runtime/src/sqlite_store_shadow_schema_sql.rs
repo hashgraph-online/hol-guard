@@ -1,5 +1,7 @@
 //! Frozen command-shadow schema profiles from the historical initializer.
 
+use crate::sqlite_schema_literals as shared;
+
 pub(super) const CURRENT: &[&str] = &[
     r#"create table if not exists command_activity_shadow_evaluations (
       activity_id text primary key references command_activity(activity_id) on delete cascade,
@@ -39,61 +41,15 @@ pub(super) const CURRENT: &[&str] = &[
       primary key (activity_id, ordinal),
       unique (activity_id, cohort)
     ) strict"#,
-    r#"create index if not exists idx_command_activity_shadow_comparison
-    on command_activity_shadow_evaluations (comparison, occurred_at desc, activity_id desc)"#,
-    r#"create index if not exists idx_command_activity_shadow_cohort
-    on command_activity_shadow_cohorts (cohort, activity_id)"#,
-    r#"create trigger if not exists trg_command_activity_shadow_evaluations_immutable
-    before update on command_activity_shadow_evaluations
-    begin select raise(abort, 'command_activity_shadow_evaluations_immutable'); end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_cohorts_immutable
-    before update on command_activity_shadow_cohorts
-    begin select raise(abort, 'command_activity_shadow_cohorts_immutable'); end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_require_activity
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when not exists (
-        select 1 from command_activity
-        where activity_id = new.activity_id and occurred_at = new.occurred_at
-      ) then raise(abort, 'command_activity_shadow_activity_missing') end;
-    end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_require_evaluation
-    before insert on command_activity_shadow_cohorts
-    begin
-      select case when not exists (
-        select 1 from command_activity_shadow_evaluations where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_evaluation_missing') end;
-      select case when new.ordinal != (
-        select count(*) from command_activity_shadow_cohorts where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_cohort_ordinal_invalid') end;
-    end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_require_comparison
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when new.comparison != case
-        when (
-          case new.proposed_action
-            when 'allow' then 0 when 'warn' then 1 when 'review' then 2
-            when 'require-reapproval' then 3 when 'sandbox-required' then 4 else 5 end
-        ) < (
-          case new.current_action
-            when 'allow' then 0 when 'warn' then 1 when 'review' then 2
-            when 'require-reapproval' then 3 when 'sandbox-required' then 4 else 5 end
-        ) then 'lowered'
-        when new.proposed_action = new.current_action then 'unchanged'
-        else 'strengthened'
-      end then raise(abort, 'command_activity_shadow_comparison_invalid') end;
-    end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_delete_cohorts
-    after delete on command_activity_shadow_evaluations
-    begin
-      delete from command_activity_shadow_cohorts where activity_id = old.activity_id;
-    end"#,
-    r#"create trigger if not exists trg_command_activity_shadow_delete_evaluation
-    after delete on command_activity
-    begin
-      delete from command_activity_shadow_evaluations where activity_id = old.activity_id;
-    end"#,
+    shared::SHADOW_CURRENT_2,
+    shared::SHADOW_CURRENT_3,
+    shared::SHADOW_CURRENT_4,
+    shared::SHADOW_CURRENT_5,
+    shared::SHADOW_CURRENT_6,
+    shared::SHADOW_CURRENT_7,
+    shared::SHADOW_CURRENT_8,
+    shared::SHADOW_CURRENT_9,
+    shared::SHADOW_CURRENT_10,
 ];
 
 #[cfg(test)]
@@ -310,38 +266,12 @@ pub(super) const LEGACY: &[&str] = &[
       primary key (activity_id, ordinal),
       unique (activity_id, cohort)
     ) strict"#,
-    r#"create index idx_command_activity_shadow_comparison
-    on command_activity_shadow_evaluations (comparison, occurred_at desc, activity_id desc)"#,
-    r#"create index idx_command_activity_shadow_cohort
-    on command_activity_shadow_cohorts (cohort, activity_id)"#,
-    r#"create trigger trg_command_activity_shadow_evaluations_immutable
-    before update on command_activity_shadow_evaluations
-    begin select raise(abort, 'command_activity_shadow_evaluations_immutable'); end"#,
-    r#"create trigger trg_command_activity_shadow_cohorts_immutable
-    before update on command_activity_shadow_cohorts
-    begin select raise(abort, 'command_activity_shadow_cohorts_immutable'); end"#,
-    r#"create trigger trg_command_activity_shadow_require_activity
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when not exists (
-        select 1 from command_activity where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_activity_missing') end;
-    end"#,
-    r#"create trigger trg_command_activity_shadow_require_evaluation
-    before insert on command_activity_shadow_cohorts
-    begin
-      select case when not exists (
-        select 1 from command_activity_shadow_evaluations where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_evaluation_missing') end;
-    end"#,
-    r#"create trigger trg_command_activity_shadow_delete_cohorts
-    after delete on command_activity_shadow_evaluations
-    begin
-      delete from command_activity_shadow_cohorts where activity_id = old.activity_id;
-    end"#,
-    r#"create trigger trg_command_activity_shadow_delete_evaluation
-    after delete on command_activity
-    begin
-      delete from command_activity_shadow_evaluations where activity_id = old.activity_id;
-    end"#,
+    shared::SHADOW_LEGACY_2,
+    shared::SHADOW_LEGACY_3,
+    shared::SHADOW_LEGACY_4,
+    shared::SHADOW_LEGACY_5,
+    shared::SHADOW_LEGACY_6,
+    shared::SHADOW_LEGACY_7,
+    shared::SHADOW_LEGACY_8,
+    shared::SHADOW_LEGACY_9,
 ];

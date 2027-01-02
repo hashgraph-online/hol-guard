@@ -11,6 +11,57 @@ pub(crate) use questions::Endpoint;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckConnection {},
+    ListTeammates {},
+    SetTeammateAccess {
+        handle: String,
+        allow: bool,
+    },
+    SetTeammateNote {
+        handle: String,
+        task: Option<String>,
+        local_task: Option<String>,
+        text: String,
+    },
+    ResolveTeammateTask {
+        handle: String,
+        project: String,
+        local_task: String,
+    },
+    AskTeammate {
+        handle: String,
+        task: Option<String>,
+        project: String,
+        request_id: String,
+        conversation: String,
+        text: String,
+    },
+    CheckTeammate {
+        handle: String,
+        task: Option<String>,
+        project: String,
+        request_id: String,
+        conversation: String,
+    },
+    PendingTeammateQuestions {
+        task: Option<String>,
+        project: String,
+        conversation: String,
+    },
+    FinishTeammateQuestion {
+        handle: String,
+        task: Option<String>,
+        project: String,
+        request_id: String,
+        conversation: String,
+    },
+    ReceiveTeammate {
+        handle: String,
+    },
+    ReplyToTeammate {
+        handle: String,
+        question_id: String,
+        text: String,
+    },
     CheckQuestion {},
     CheckOwnerQuestion {
         #[serde(default)]
@@ -105,6 +156,16 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
         Step::CheckConnection {} => Err(invalid()),
+        action @ (Step::ListTeammates {}
+        | Step::SetTeammateAccess { .. }
+        | Step::SetTeammateNote { .. }
+        | Step::ResolveTeammateTask { .. }
+        | Step::AskTeammate { .. }
+        | Step::CheckTeammate { .. }
+        | Step::PendingTeammateQuestions { .. }
+        | Step::FinishTeammateQuestion { .. }
+        | Step::ReceiveTeammate { .. }
+        | Step::ReplyToTeammate { .. }) => questions::teammates::process(home, &owner, action),
         Step::CheckQuestion {} => {
             questions::process(home, &owner, questions::Kind::Check, None, false)
         }

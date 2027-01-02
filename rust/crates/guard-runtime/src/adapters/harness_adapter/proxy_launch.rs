@@ -52,6 +52,25 @@ fn malformed() -> Failure {
 /// validated runtime when it advertises `feature`, a frozen caller's durable
 /// copy of it under `guard_home`, or `None`.
 pub(super) fn bridge(ctx: &Ctx, feature: &str, guard_home: Option<&Path>) -> Step<Option<String>> {
+    bridge_from(ctx, feature, guard_home, durable_runtime::hook_runtime)
+}
+
+/// [`bridge`] for a check that must not write: a frozen caller's durable copy
+/// is answered only when it is already published.
+pub(super) fn published_bridge(
+    ctx: &Ctx,
+    feature: &str,
+    guard_home: Option<&Path>,
+) -> Step<Option<String>> {
+    bridge_from(ctx, feature, guard_home, durable_runtime::published_runtime)
+}
+
+fn bridge_from(
+    ctx: &Ctx,
+    feature: &str,
+    guard_home: Option<&Path>,
+    durable_copy: fn(&Identity<'_>, &Path) -> Option<PathBuf>,
+) -> Step<Option<String>> {
     let frozen = caller::frozen(ctx)?;
     if frozen && guard_home.is_none() {
         return Ok(None);
@@ -88,7 +107,7 @@ pub(super) fn bridge(ctx: &Ctx, feature: &str, guard_home: Option<&Path>) -> Ste
             .ok_or(Failure::Invalid)?,
         sha256: text("sha256")?,
     };
-    Ok(durable_runtime::hook_runtime(&identity, guard_home).map(|copy| path_text(&copy)))
+    Ok(durable_copy(&identity, guard_home).map(|copy| path_text(&copy)))
 }
 
 /// `_relay_argv`: the module-form proxy argv the relay parses, or `None` when

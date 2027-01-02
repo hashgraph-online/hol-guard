@@ -7,7 +7,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from codex_plugin_scanner import score_registry
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import (
@@ -180,7 +179,14 @@ def test_universal_gate_uses_unsuppressed_findings(
 ) -> None:
     if score_version != SECURITY_SCORE_VERSION:
         # This synthetic version changes the standalone registry, not the shipped native v1 protocol.
-        monkeypatch.setattr(runtime_request, "runtime_answer", lambda *args, **kwargs: None)
+        original_runtime = runtime_request.runtime_answer
+
+        def score_version_fixture(feature, *args, **kwargs):
+            if feature == "native-scanner-score-dimensions-v1":
+                return None
+            return original_runtime(feature, *args, **kwargs)
+
+        monkeypatch.setattr(runtime_request, "runtime_answer", score_version_fixture)
         monkeypatch.setattr(score_registry, "SECURITY_SCORE_VERSION", score_version)
         monkeypatch.setattr(
             score_registry,

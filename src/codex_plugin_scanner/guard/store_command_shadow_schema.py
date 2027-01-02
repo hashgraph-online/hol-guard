@@ -10,6 +10,7 @@ from typing import Final, cast
 
 from .runtime.effect_decision import EFFECT_DECISION_SCHEMA_VERSION
 from .store_command_shadow_schema_v18 import INITIAL_V18_SCHEMA_STATEMENTS
+from .store_structural_sql import schema_sql as _schema_sql
 
 COMMAND_SHADOW_LEGACY_MIGRATION_VERSION: Final = 15
 COMMAND_SHADOW_PREVIOUS_MIGRATION_VERSION: Final = 17
@@ -76,61 +77,15 @@ _SCHEMA_STATEMENTS: Final = (
       primary key (activity_id, ordinal),
       unique (activity_id, cohort)
     ) strict""",
-    """create index if not exists idx_command_activity_shadow_comparison
-    on command_activity_shadow_evaluations (comparison, occurred_at desc, activity_id desc)""",
-    """create index if not exists idx_command_activity_shadow_cohort
-    on command_activity_shadow_cohorts (cohort, activity_id)""",
-    """create trigger if not exists trg_command_activity_shadow_evaluations_immutable
-    before update on command_activity_shadow_evaluations
-    begin select raise(abort, 'command_activity_shadow_evaluations_immutable'); end""",
-    """create trigger if not exists trg_command_activity_shadow_cohorts_immutable
-    before update on command_activity_shadow_cohorts
-    begin select raise(abort, 'command_activity_shadow_cohorts_immutable'); end""",
-    """create trigger if not exists trg_command_activity_shadow_require_activity
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when not exists (
-        select 1 from command_activity
-        where activity_id = new.activity_id and occurred_at = new.occurred_at
-      ) then raise(abort, 'command_activity_shadow_activity_missing') end;
-    end""",
-    """create trigger if not exists trg_command_activity_shadow_require_evaluation
-    before insert on command_activity_shadow_cohorts
-    begin
-      select case when not exists (
-        select 1 from command_activity_shadow_evaluations where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_evaluation_missing') end;
-      select case when new.ordinal != (
-        select count(*) from command_activity_shadow_cohorts where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_cohort_ordinal_invalid') end;
-    end""",
-    """create trigger if not exists trg_command_activity_shadow_require_comparison
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when new.comparison != case
-        when (
-          case new.proposed_action
-            when 'allow' then 0 when 'warn' then 1 when 'review' then 2
-            when 'require-reapproval' then 3 when 'sandbox-required' then 4 else 5 end
-        ) < (
-          case new.current_action
-            when 'allow' then 0 when 'warn' then 1 when 'review' then 2
-            when 'require-reapproval' then 3 when 'sandbox-required' then 4 else 5 end
-        ) then 'lowered'
-        when new.proposed_action = new.current_action then 'unchanged'
-        else 'strengthened'
-      end then raise(abort, 'command_activity_shadow_comparison_invalid') end;
-    end""",
-    """create trigger if not exists trg_command_activity_shadow_delete_cohorts
-    after delete on command_activity_shadow_evaluations
-    begin
-      delete from command_activity_shadow_cohorts where activity_id = old.activity_id;
-    end""",
-    """create trigger if not exists trg_command_activity_shadow_delete_evaluation
-    after delete on command_activity
-    begin
-      delete from command_activity_shadow_evaluations where activity_id = old.activity_id;
-    end""",
+    _schema_sql("SHADOW_CURRENT_2"),
+    _schema_sql("SHADOW_CURRENT_3"),
+    _schema_sql("SHADOW_CURRENT_4"),
+    _schema_sql("SHADOW_CURRENT_5"),
+    _schema_sql("SHADOW_CURRENT_6"),
+    _schema_sql("SHADOW_CURRENT_7"),
+    _schema_sql("SHADOW_CURRENT_8"),
+    _schema_sql("SHADOW_CURRENT_9"),
+    _schema_sql("SHADOW_CURRENT_10"),
 )
 
 _CURRENT_EVALUATOR_SCHEMA_CHECK: Final = f"""evaluator_schema_version text not null check (
@@ -166,40 +121,14 @@ _LEGACY_SCHEMA_STATEMENTS: Final = (
       primary key (activity_id, ordinal),
       unique (activity_id, cohort)
     ) strict""",
-    """create index idx_command_activity_shadow_comparison
-    on command_activity_shadow_evaluations (comparison, occurred_at desc, activity_id desc)""",
-    """create index idx_command_activity_shadow_cohort
-    on command_activity_shadow_cohorts (cohort, activity_id)""",
-    """create trigger trg_command_activity_shadow_evaluations_immutable
-    before update on command_activity_shadow_evaluations
-    begin select raise(abort, 'command_activity_shadow_evaluations_immutable'); end""",
-    """create trigger trg_command_activity_shadow_cohorts_immutable
-    before update on command_activity_shadow_cohorts
-    begin select raise(abort, 'command_activity_shadow_cohorts_immutable'); end""",
-    """create trigger trg_command_activity_shadow_require_activity
-    before insert on command_activity_shadow_evaluations
-    begin
-      select case when not exists (
-        select 1 from command_activity where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_activity_missing') end;
-    end""",
-    """create trigger trg_command_activity_shadow_require_evaluation
-    before insert on command_activity_shadow_cohorts
-    begin
-      select case when not exists (
-        select 1 from command_activity_shadow_evaluations where activity_id = new.activity_id
-      ) then raise(abort, 'command_activity_shadow_evaluation_missing') end;
-    end""",
-    """create trigger trg_command_activity_shadow_delete_cohorts
-    after delete on command_activity_shadow_evaluations
-    begin
-      delete from command_activity_shadow_cohorts where activity_id = old.activity_id;
-    end""",
-    """create trigger trg_command_activity_shadow_delete_evaluation
-    after delete on command_activity
-    begin
-      delete from command_activity_shadow_evaluations where activity_id = old.activity_id;
-    end""",
+    _schema_sql("SHADOW_LEGACY_2"),
+    _schema_sql("SHADOW_LEGACY_3"),
+    _schema_sql("SHADOW_LEGACY_4"),
+    _schema_sql("SHADOW_LEGACY_5"),
+    _schema_sql("SHADOW_LEGACY_6"),
+    _schema_sql("SHADOW_LEGACY_7"),
+    _schema_sql("SHADOW_LEGACY_8"),
+    _schema_sql("SHADOW_LEGACY_9"),
 )
 
 

@@ -18,6 +18,82 @@ pub(super) struct Candidate {
 }
 
 impl Engine {
+    pub(crate) fn connect_cluster_peers(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        task_coordination: bool,
+        task_introductions: bool,
+        request_id: &str,
+        scope_id: &str,
+        network: &str,
+        epoch: u64,
+        routes: &[crate::agent_network_local::round_inbox::Route; 2],
+        generation: u64,
+    ) -> Result<Value, RuntimeError> {
+        use crate::agent_network_local::round_inbox;
+        self.restore_picked(runtime);
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked || scope.app != "dashboard" {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        if request_id.len() != 36
+            || !request_id.is_ascii()
+            || (task_introductions && !task_coordination)
+        {
+            return Err(RuntimeError::RequestInvalid);
+        }
+        // Preserve retries for grants created before new tasks were supported.
+        let permission = if task_introductions {
+            json!("introduce_tasks")
+        } else {
+            json!(task_coordination)
+        };
+        let key = hex::encode(Sha256::digest(
+            json!([network, epoch, routes, generation, request_id, permission]).to_string(),
+        ));
+        let now = chrono::Utc::now();
+        scope.peer_permissions.retain(|_, v| {
+            v["expires_at"]
+                .as_str()
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .is_some_and(|t| t > now)
+        });
+        if let Some(saved) = scope.peer_permissions.get(&key) {
+            return Ok(saved.clone());
+        }
+        if scope.peer_permissions.len() >= 64 {
+            return Err(RuntimeError::Busy);
+        }
+        let [a, b] = round_inbox::introductions(
+            &self.home,
+            network,
+            epoch,
+            routes,
+            scope_id,
+            task_coordination,
+            task_introductions,
+        )?;
+        let expires_at = a.expires_at.clone();
+        let first =
+            self.approve_network_context_send(runtime, scope_id, generation, &routes[0].uaid, a)?;
+        let second = self
+            .approve_network_context_send(runtime, scope_id, generation, &routes[1].uaid, b)
+            .inspect_err(|_| {
+                let _ = round_inbox::cancel(&self.home, &first);
+            })?;
+        let result = json!({"approvals":[first,second],"expires_at":expires_at});
+        self.scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .peer_permissions
+            .insert(key, result.clone());
+        Ok(result)
+    }
+
     pub(crate) fn approve_network_context_send(
         &mut self,
         runtime: &mut VerifiedRuntime,
