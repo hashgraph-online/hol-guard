@@ -126,3 +126,53 @@ def test_installed_native_aibom_report_display(tmp_path: Path, monkeypatch: pyte
     )
     assert calls == ["redaction", "frame", "rows"]
     assert _selected_identity(kind) == selected
+
+
+@pytest.mark.parametrize("command", ["aibom-report-display", "policy-passive-display"])
+def test_installed_passive_display_refusal_leaves_guard_home_untouched(tmp_path: Path, command: str) -> None:
+    import json
+    import subprocess
+    import time
+
+    from codex_plugin_scanner.guard import native_runtime
+
+    helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 20)
+    assert helper.identity is not None and helper.manifest is not None
+    home = tmp_path / "guard-home"
+    home.mkdir()
+    env = {**os.environ, "HOL_GUARD_HOME": str(home)}
+    for flags, payload in [(["--stdin"], b"{"), (["--guard-home", str(home)], b"")]:
+        result = subprocess.run(
+            [str(helper.identity.path), command, *flags],
+            input=payload,
+            capture_output=True,
+            env=env,
+            check=False,
+            timeout=30,
+        )
+        assert result.returncode == 2
+        assert result.stdout == b""
+        assert b"native_passive_display_unavailable" in result.stderr
+        assert list(home.iterdir()) == []
+
+    # The pipe is closed before stdin can finish, so serialization cannot
+    # send a successful response and must take the same no-log refusal path.
+    valid = (
+        {"schema": "guard.aibom-report-display.v1", "operation": {"kind": "rows", "rows": []}}
+        if command == "aibom-report-display"
+        else {"schema": "guard.policy-passive-display.v1", "operation": "render", "facts": {}}
+    )
+    with subprocess.Popen(
+        [str(helper.identity.path), command, "--stdin"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+        process.stdout.close()
+        process.stdin.write(json.dumps(valid).encode("utf-8"))
+        process.stdin.close()
+        assert process.wait(timeout=30) == 2
+        assert b"native_passive_display_unavailable" in process.stderr.read()
+    assert list(home.iterdir()) == []

@@ -250,7 +250,7 @@ def _run_guard_inventory_command(
                 generated_at=generated_at,
                 options=_aibom_cli_options_from_args(args),
             )
-        except (NativeInventoryUrlRedactionError, NativeAibomAttributionError) as error:
+        except (NativeInventoryUrlRedactionError, NativeAibomSummariesError, NativeAibomAttributionError) as error:
             return _aibom_native_unavailable("inventory", args, error)
     else:
         payload = {"generated_at": generated_at, "items": store.list_inventory()}
