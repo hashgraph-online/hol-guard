@@ -50,8 +50,11 @@ def test_prior_and_explicit_output_limit_reuse_original_observations(tmp_path, m
         raise category_native.NativeCategoryValidationError("output limit")
 
     monkeypatch.setattr(category_page, "category_transport", lambda: limit)
-    with pytest.raises(category_native.NativeCategoryValidationError):
-        marketplace.run_marketplace_checks(tmp_path)
+    if raw is None:
+        assert marketplace.run_marketplace_checks(tmp_path) == legacy
+    else:
+        with pytest.raises(category_native.NativeCategoryValidationError):
+            marketplace.run_marketplace_checks(tmp_path)
     assert len(calls) == 3
     if raw is None or raw in ("{", "[]", "{}", '{"name":42}'):
         assert not validations
@@ -155,7 +158,7 @@ def test_bound_native_reply_cannot_hide_observed_failures(tmp_path, monkeypatch,
             marketplace.run_marketplace_checks(tmp_path)
 
 
-def test_three_absent_observations_are_native(tmp_path, monkeypatch, native_hook_force):
+def test_three_absent_observations_need_no_runtime(tmp_path, monkeypatch):
     expected = historical._legacy_run_marketplace_checks(tmp_path)
     original = marketplace_native.load_marketplace_context
     reads = []
@@ -165,6 +168,11 @@ def test_three_absent_observations_are_native(tmp_path, monkeypatch, native_hook
         return original(root)
 
     monkeypatch.setattr(marketplace_native, "load_marketplace_context", load)
+
+    def unexpected():
+        pytest.fail("Ordinary absence must not dispatch a native scan")
+
+    monkeypatch.setattr(category_page, "category_transport", unexpected)
     assert marketplace.run_marketplace_checks(tmp_path) == expected
     assert len(reads) == 3
     assert all(not check.applicable and check.passed for check in expected)

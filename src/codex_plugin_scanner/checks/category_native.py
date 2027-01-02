@@ -223,4 +223,3 @@ def run_native_category(
     return tuple(
         _decode(row, category, slots, contract) for row, contract in zip(checks, selected_contracts, strict=True)
     )
-

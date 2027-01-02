@@ -1,6 +1,6 @@
 //! Decode compact finite observations. No source values or names travel here.
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde_json::{Value, json};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::{json, Value};
 const LIMIT: usize = 200_000;
 const INVALID: &str = "invalid compact Claude facts";
 fn bytes(value: &Value, limit: usize) -> Result<Vec<u8>, &'static str> {

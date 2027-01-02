@@ -1,6 +1,6 @@
 //! Expand bounded finite shape bytes; labels and source text remain outside the wire.
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde_json::{Value, json};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde_json::{json, Value};
 const LIMIT: usize = 200_000;
 const INVALID: &str = "invalid compact category facts";
 fn bytes(value: &Value) -> Result<Vec<u8>, &'static str> {

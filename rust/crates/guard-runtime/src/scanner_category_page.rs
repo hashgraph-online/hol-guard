@@ -1,8 +1,8 @@
 //! Page the immutable finite checker result, without re-observing source files.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 const MAX_PAGE_FINDINGS: usize = 1024;
 const MAX_REPLY: usize = 2 * 1024 * 1024;
 const HEADER_LIMIT: usize = 512 * 1024;
@@ -11,8 +11,12 @@ const CHUNK_BYTES: usize = 1_400_000;
 /// A whole-result byte page is needed when a single check header is too
 /// large to repeat in the finding pages. The offset then counts bytes,
 /// and the complete result digest pins all parts to the same evaluation.
-fn byte_page(checks: &[Value], category: &str, digest: &str, start: usize)
-    -> Result<Vec<u8>, &'static str> {
+fn byte_page(
+    checks: &[Value],
+    category: &str,
+    digest: &str,
+    start: usize,
+) -> Result<Vec<u8>, &'static str> {
     let raw = serde_json::to_vec(checks).map_err(|_| "invalid category result")?;
     if start >= raw.len() {
         return Err("invalid category byte offset");
@@ -24,7 +28,8 @@ fn byte_page(checks: &[Value], category: &str, digest: &str, start: usize)
         "start": start, "next": end, "total": raw.len(),
         "result_sha256": format!("{:x}", Sha256::digest(&raw)),
         "data": STANDARD.encode(&raw[start..end]),
-    })).map_err(|_| "invalid category byte page")?;
+    }))
+    .map_err(|_| "invalid category byte page")?;
     if encoded.len() > MAX_REPLY {
         return Err("category byte page too large");
     }
@@ -84,7 +89,11 @@ pub(super) fn page(
         });
         evidence.push(findings);
     }
-    if serde_json::to_vec(&headers).map_err(|_| "invalid category headers")?.len() > HEADER_LIMIT {
+    if serde_json::to_vec(&headers)
+        .map_err(|_| "invalid category headers")?
+        .len()
+        > HEADER_LIMIT
+    {
         return byte_page(checks, category, request_sha256, start);
     }
     if start > total {

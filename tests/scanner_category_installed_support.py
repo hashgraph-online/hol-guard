@@ -208,7 +208,7 @@ def assert_installed_categories(
         actual_codex_marketplace = codex_marketplace_checks.run_marketplace_checks(codex_marketplace)
         before_absent = list(calls)
         assert codex_marketplace_checks.run_marketplace_checks(absent_marketplace) == expected_absent_marketplace
-        assert calls == [*before_absent, "marketplace"]
+        assert calls == before_absent
         actual_quality = code_quality.run_code_quality_checks(quality)
         before_scan = len(calls)
         actual_scan = _stable(scan_plugin(multi, scan_options))

@@ -239,6 +239,20 @@ class _Snapshot:
 def native_marketplace_checks(root: Path) -> tuple[CheckResult, ...]:
     snapshot = _Snapshot(root)
     facts, slots = snapshot.request()
+    # A captured absence is not a scoring fallback: no marketplace exists.
+    # Preserve the original zero-work non-applicable result.
+    if all(observation["status"] == "absent" for observation in snapshot.facts.values()):
+        return tuple(
+            CheckResult(
+                name=name,
+                passed=True,
+                points=0,
+                max_points=0,
+                message="No marketplace.json found, check not applicable",
+                applicable=False,
+            )
+            for name in _NAMES
+        )
     sections = (("json", "plugins"), ("policy", "plugins"), ("sources", "issues"))
     oversized = any(
         isinstance(rows := facts[section].get(field), list) and len(rows) > _MAX_ROWS for section, field in sections
