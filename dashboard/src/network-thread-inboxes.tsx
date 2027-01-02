@@ -31,38 +31,43 @@ function DirectQuestions({ options, senders, network, epoch, setup, scope }: {
   options: Address[]; senders: ContextWorkspaceScope[]; network: string;
   epoch?: number | null; setup: Setup; scope: string;
 }) {
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<Address[]>();
   const [project, setProject] = useState<string>();
-  const [opened, setOpened] = useState(false);
-  const pair = options.length === 2 ? options : options.filter(r => picked.includes(r.key_id));
-  const selected = senders.find(p => p.scope_id === project) ?? (project === undefined && senders.length === 1 ? senders[0] : undefined);
+  const pair = options.filter(r => picked?.some(p => p.key_id === r.key_id && p.uaid === r.uaid && p.local_label === r.local_label));
+  const selected = senders.find(p => p.scope_id === project);
   const key = JSON.stringify([scope, pair, selected?.scope_id]);
-  return <details className="rounded-xl border border-slate-200 px-3 text-sm"
-    onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
+  function open() {
+    if (picked) return;
+    setPicked(options.length === 2 ? options : []);
+    if (setup.loaded && senders.length === 1) setProject(senders[0].scope_id);
+  }
+  return <details className="min-w-0 rounded-xl border border-slate-200 px-3 text-sm text-brand-dark"
+    onToggle={e => { if (e.currentTarget.open) open(); }}>
     <summary className="cursor-pointer break-words py-3 font-medium">Let {options.length === 2
       ? <><bdi>{options[0].local_label}</bdi> and <bdi>{options[1].local_label}</bdi></>
       : "two agents"} ask each other</summary>
-    {opened && <div className="space-y-3 pb-3">
-      {options.length > 2 && <fieldset>
+    {picked && <div className="space-y-3 pb-3">
+      {(options.length > 2 || pair.length < 2) && <fieldset>
         <legend>Choose two agents</legend>
         {options.map(r => <label key={r.key_id} className="flex min-h-11 items-center gap-2">
-          <input type="checkbox" checked={picked.includes(r.key_id)}
-            disabled={picked.length === 2 && !picked.includes(r.key_id)}
-            onChange={e => setPicked(e.target.checked ? [...picked, r.key_id] : picked.filter(id => id !== r.key_id))} />
+          <input type="checkbox" checked={pair.includes(r)}
+            disabled={pair.length === 2 && !pair.includes(r)}
+            onChange={e => setPicked(e.target.checked ? [...pair, r] : pair.filter(p => p !== r))} />
           <bdi className="break-all">{r.local_label}</bdi>
         </label>)}
       </fieldset>}
-      {pair.length === 2 && (!setup.loaded ? <p role="status">Checking project access…</p>
-        : !senders.length ? <>
+      {pair.length === 2 && <>
+        {!setup.loaded && <p role="status">Checking project access…</p>}
+        {setup.loaded && !senders.length && <>
           <p>Choose a project for these questions. No files are shared.</p>
           <Suspense fallback={<p role="status">Opening setup…</p>}>
             <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={false}
               ready={p => { setProject(p.scope_id); setup.refresh(); }} />
           </Suspense>
-        </> : <>
-          <ProjectChoice label="Project for direct questions" senders={senders} selected={selected} onChange={setProject} />
-          {selected && <PeerPermission key={key} pairKey={key} network={network} epoch={epoch} project={selected} routes={pair} />}
-        </>)}
+        </>}
+        <ProjectChoice label="Project for direct questions" senders={senders} selected={selected} onChange={setProject} />
+        {selected && <PeerPermission key={key} pairKey={key} network={network} epoch={epoch} project={selected} routes={pair} />}
+      </>}
     </div>}
   </details>;
 }
@@ -82,9 +87,10 @@ export function useTeamInboxes(
   const scope = JSON.stringify([network, device, epoch]);
   const routes = picked?.routes ?? [];
   const active = routes.length > 0;
-  const options = inboxes.flatMap(({ key_id, uaid, local_label, owner_questions }) =>
-    owner_questions && local_label?.trim() &&
-    inboxes.filter(other => other.local_label === local_label).length === 1
+  const eligible = inboxes.filter(r => r.owner_questions);
+  const options = eligible.flatMap(({ key_id, uaid, local_label }) =>
+    local_label?.trim() &&
+    eligible.filter(other => other.local_label === local_label).length === 1
       ? [{ key_id, uaid, local_label }] : []);
   const current = (r: Address) => options.some(o => o.key_id === r.key_id && o.uaid === r.uaid && o.local_label === r.local_label);
   const stale = active && (picked?.scope !== scope || !routes.every(current));
@@ -94,9 +100,9 @@ export function useTeamInboxes(
   const plan = active && !stale && fresh && sending && epoch != null
     ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
   const selected = stale ? [] : routes;
-  const ambiguous = ambiguousLabels(inboxes.map(r => r.local_label ?? ""));
+  const ambiguous = ambiguousLabels(eligible.map(r => r.local_label ?? ""));
   const peers = options.filter(r => !ambiguous(r.local_label)).sort((a,b) => a.key_id.localeCompare(b.key_id));
-  const direct = setup && peers.length >= 2 && <DirectQuestions key={JSON.stringify([scope, peers])}
+  const direct = setup && peers.length >= 2 && <DirectQuestions key={scope}
     options={peers} {...{ network, epoch, setup, scope, senders }} />;
   const names = [...selected.map(r => destination("inbox:" + r.local_label)), ...localAgents.map(p => destination(p.app))];
   const last = thread?.previous_inboxes;

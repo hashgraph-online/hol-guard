@@ -2268,6 +2268,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Guard cannot start an answering app on Windows yet, so this returns false and a person cannot turn asking on there. The page does not offer it either, because no startable app is reported.",
+   "file": "rust/crates/guard-runtime/src/context_assistance_cluster_ask.rs",
+   "item": "fn launchable -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "d01aa71a199c"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "The local launcher is Unix-only. Reject a mixed team on Windows before sending any question. Inbox-only routes do not use a launcher.",
    "file": "rust/crates/guard-runtime/src/context_assistance_inbox_round.rs",
    "item": "fn new -- cfg! expression",

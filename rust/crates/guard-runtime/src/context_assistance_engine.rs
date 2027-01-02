@@ -66,6 +66,8 @@ mod network_work;
 #[cfg(feature = "agent_network_mls")]
 #[path = "context_assistance_engine_thread.rs"]
 mod thread;
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use thread::ask as cluster_ask;
 
 struct Scope {
     root: SourceRoot,
@@ -134,6 +136,9 @@ pub(crate) struct Engine {
     agents: crate::context_assistance_agents::Sessions,
     #[cfg(feature = "agent_network_mls")]
     threads: BTreeMap<String, thread::Conversation>,
+    /// Set when a withdrawn choice to let apps ask could not be erased.
+    #[cfg(feature = "agent_network_mls")]
+    ask_withheld: bool,
     #[cfg(target_os = "macos")]
     execution_lane: Option<execution::Lane>,
     cache: Option<guard_context_assistance::EvidenceCache>,
@@ -207,6 +212,8 @@ impl Engine {
             agents: Default::default(),
             #[cfg(feature = "agent_network_mls")]
             threads: Default::default(),
+            #[cfg(feature = "agent_network_mls")]
+            ask_withheld: false,
             #[cfg(target_os = "macos")]
             execution_lane: None,
             cache: None,
@@ -287,9 +294,13 @@ impl Engine {
                     network_id,
                     device_ref,
                     participants,
-                    (message, draft, inboxes, continues),
+                    (message, draft, inboxes, continues, false),
                     attachment,
                 )
+            }
+            #[cfg(feature = "agent_network_mls")]
+            Request::AllowClusterAsk { .. } | Request::StopClusterAsk { .. } => {
+                self.cluster_ask_request(runtime, request)
             }
             #[cfg(feature = "agent_network_mls")]
             Request::ClusterThread { network_id } => self.thread_status(runtime, &network_id),
@@ -452,16 +463,7 @@ impl Engine {
                         .ok_or(RuntimeError::ContextStale)?;
                     policy_current(&self.home, retained, runtime)?;
                 }
-                // The live folder closes even when its record cannot be updated.
-                let forgotten = self.forget_pick(&scope_id);
-                let scope = self
-                    .scopes
-                    .get_mut(&scope_id)
-                    .ok_or(RuntimeError::ScopeDenied)?;
-                scope.clear_contexts();
-                close_graph(runtime, &mut scope.graph)?;
-                self.scopes.remove(&scope_id);
-                forgotten.map(|_| json!({"revoked":true, "scope_id":scope_id}))
+                self.take_back(runtime, &scope_id)
             }
             other => self.scoped(runtime, other),
         }?;

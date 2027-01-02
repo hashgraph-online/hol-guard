@@ -1,10 +1,13 @@
 //! A discussion is a single ordered round on existing, individually paired connections.
-//! Membership is fixed by the dashboard grant. No agent can choose recipients.
+//! Membership is fixed by the dashboard grant. No agent can choose recipients,
+//! including one that a person let start a question.
 use super::*;
 use crate::agent_network_local::local_app_ids;
 use crate::context_assistance_agents::{valid_thread_text as valid, Input};
 use std::time::Instant;
 
+#[path = "context_assistance_cluster_ask.rs"]
+pub(crate) mod ask;
 #[path = "context_assistance_inbox_round.rs"]
 pub(crate) mod inbox;
 
@@ -34,6 +37,7 @@ type ThreadRequest = (
     Option<(String, String)>,
     Option<inbox::Plan>,
     Option<String>,
+    bool,
 );
 
 pub(super) struct Conversation {
@@ -51,6 +55,7 @@ pub(super) struct Conversation {
     attachment: Option<Attachment>,
     replies: Vec<String>,
     requested: bool,
+    from_app: bool,
     receipts_only: bool,
     #[cfg(unix)]
     pending_turns: BTreeMap<String, local::Turn>,
@@ -115,6 +120,7 @@ impl Conversation {
             view["received_attachment"] = json!(true);
         }
         view["folders"] = json!(self.folders);
+        view["from_app"] = json!(self.from_app);
         if !self.earlier.is_empty() {
             view["earlier"] = json!(self.earlier);
         }
@@ -144,7 +150,6 @@ pub(super) fn record_key(network: &str) -> String {
 #[path = "context_assistance_thread_notes.rs"]
 mod notes;
 use notes::save_note;
-
 #[path = "context_assistance_thread_history.rs"]
 mod history;
 pub(super) use history::latest_record;
@@ -178,11 +183,10 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         network: String,
         device: String,
-        participants: Vec<(String, String)>,
-        (message, accepted, inboxes, continues): ThreadRequest,
+        mut participants: Vec<(String, String)>,
+        (message, accepted, inboxes, continues, from_app): ThreadRequest,
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
-        let mut participants = participants;
         if let Some(plan) = &inboxes {
             if !(1..=2).contains(&plan.routes.len()) {
                 return Err(RuntimeError::RequestInvalid);
@@ -291,6 +295,7 @@ impl Engine {
                 attachment,
                 replies: Vec::new(),
                 requested: false,
+                from_app,
                 receipts_only: false,
                 #[cfg(unix)]
                 pending_turns: local,

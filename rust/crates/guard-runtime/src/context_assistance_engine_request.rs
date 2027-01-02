@@ -31,6 +31,22 @@ pub(crate) enum Request {
         attachment: Option<thread::Selection>,
     },
     #[cfg(feature = "agent_network_mls")]
+    ClusterAsk {
+        network_id: String,
+        device_ref: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    AllowClusterAsk {
+        network_id: String,
+        device_ref: String,
+        workspace: PathBuf,
+        apps: Vec<String>,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    StopClusterAsk {
+        network_id: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
     ClusterThread {
         network_id: String,
     },

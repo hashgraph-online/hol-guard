@@ -2662,6 +2662,8 @@ export type AgentNetworkLocalStatus = {
   desktop_apps?: ("muse" | "grok_bot")[];
   /** Installed apps Guard can start for a conversation. Missing when this computer can’t start any. */
   startable_apps?: ("codex" | "omp")[];
+  /** Apps with settings on this computer, whether or not Guard protects them. */
+  used_apps?: string[];
   enrollment_auth?: "cloud_dpop_v1";
   schema_version: string;
   alpha_eligible: boolean;

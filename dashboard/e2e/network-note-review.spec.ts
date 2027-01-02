@@ -48,7 +48,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
     if (action === "cluster_draft" && update === undefined) {
       return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { revision: digest, message: "" } } });
     }
-    if (action !== "list" && action !== "list_agents") writes.push(action);
+    if (!["list", "list_agents", "cluster_ask"].includes(action)) writes.push(action);
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [{
       scope_id: "scope", app: "dashboard", workspace: "Design project", revoked: false, retained_contexts: 0,
       policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "local",
@@ -251,6 +251,7 @@ async function openConversationFixture(page: Page, state: ConversationFixtureSta
       session_id: "session-" + app, scope_id: "scope-" + app, phase: "authorized", expires_in_seconds: 300,
     })) });
     if (action === "cluster_draft" && !body.input.update) return respond({ revision: "empty", message: "" });
+    if (action === "cluster_ask") return respond({ state: "off" });
     if (action === "cluster_thread") return respond({ thread: {
       thread_id: "fixture-thread", folders: apps.map(app => app + " project"),
       follow_up_scopes: apps.map(app => "scope-" + app), participants: apps,

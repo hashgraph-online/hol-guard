@@ -10,6 +10,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+/// A person can take up to 15 minutes to approve on their phone. The binding
+/// still refuses a file or launcher that changed in the meantime.
+const REVIEW_LIFETIME: Duration = Duration::from_secs(16 * 60);
+
 struct Review {
     id: String,
     binding: [u8; 32],
@@ -38,7 +42,7 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     }
     let removing = matches!(action, "preview_remove" | "remove");
     let apply = match action {
-        "preview" | "preview_remove" if input.len() == 4 => false,
+        "check" | "preview" | "preview_remove" if input.len() == 4 => false,
         "apply" | "remove"
             if input.keys().all(|key| {
                 matches!(
@@ -182,6 +186,15 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
             json!({"state":state, "removable":configured && removal().is_some()}),
         ));
     };
+    // Looking must not replace a review that is open on another page.
+    if action == "check" {
+        let state = if configured {
+            "configured"
+        } else {
+            "not_added"
+        };
+        return Some((200, json!({"state":state})));
+    }
     let epoch = network_epoch(home).ok()?;
     let binding: [u8; 32] = Sha256::new()
         .chain_update(
@@ -225,7 +238,7 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     let matches_review = |review: &Review| {
         review.id == review_id
             && review.binding == binding
-            && review.created.elapsed() <= Duration::from_secs(120)
+            && review.created.elapsed() <= REVIEW_LIFETIME
     };
     if !REVIEW.lock().ok()?.as_ref().is_some_and(matches_review) {
         return None;
