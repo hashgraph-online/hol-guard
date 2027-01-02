@@ -67,9 +67,7 @@ impl SkillState {
             self.status = "over-budget".into();
             return vec![];
         }
-        let Ok(frontmatter) = serde_json::to_string(&skill["frontmatter"]) else {
-            return vec![];
-        };
+        let frontmatter = super::contracts::callback_json(&skill["frontmatter"]);
         self.frontmatter = Some(frontmatter);
         let mut output = Vec::new();
         for item in items {
@@ -119,7 +117,7 @@ impl SkillState {
             && self.reads.is_empty() == self.frontmatter.is_none()
             && self.frontmatter.as_ref().is_none_or(|raw| {
                 raw.len() <= 2 * 1024 * 1024
-                    && serde_json::from_str::<Value>(raw).is_ok_and(|v| v.is_object())
+                    && super::frames::parse_json_value(raw).is_some_and(|v| v.is_object())
             })
             && self
                 .request_id
@@ -150,7 +148,7 @@ impl SkillState {
         }
         Some((
             file.matching_bytes(replies.get(id)?)?,
-            serde_json::from_str(self.frontmatter.as_deref()?).ok()?,
+            super::frames::parse_json_value(self.frontmatter.as_deref()?)?,
         ))
     }
     pub fn verified_files(&self) -> Vec<(String, String, u64)> {
@@ -243,7 +241,7 @@ impl SkillState {
                 let expected = self
                     .frontmatter
                     .as_deref()
-                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+                    .and_then(super::frames::parse_json_value);
                 if !expected.is_some_and(|expected| same_metadata(&parsed, &expected)) {
                     return "mismatch";
                 }
@@ -254,18 +252,31 @@ impl SkillState {
 }
 
 fn same_metadata(actual: &Value, expected: &Value) -> bool {
-    match (actual, expected) {
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(k, v)| b.get(k).is_some_and(|other| same_metadata(v, other)))
+    let mut pending = vec![(actual, expected)];
+    while let Some((actual, expected)) = pending.pop() {
+        match (actual, expected) {
+            (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
+                for (key, value) in a {
+                    let Some(other) = b.get(key) else {
+                        return false;
+                    };
+                    pending.push((value, other));
+                }
+            }
+            (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+                pending.extend(a.iter().zip(b))
+            }
+            (Value::Object(_), _)
+            | (_, Value::Object(_))
+            | (Value::Array(_), _)
+            | (_, Value::Array(_)) => return false,
+            (Value::Number(a), Value::Number(b)) if super::contracts::same_number(a, b) => {}
+            (Value::Number(_), Value::Number(_)) => return false,
+            (a, b) if a == b => {}
+            _ => return false,
         }
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same_metadata(x, y))
-        }
-        (Value::Number(a), Value::Number(b)) => super::contracts::same_number(a, b),
-        _ => actual == expected,
     }
+    true
 }
 
 #[test]

@@ -4,14 +4,10 @@ use serde_json::{Map, Number, Value};
 
 const MAX_OUTPUT: usize = 256 * 1024;
 const MAX_MESSAGES: usize = 48;
-const MAX_DEPTH: usize = 128;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseFailure {
-    /// A frame may still be incomplete; no requests may be issued from this read.
-    Syntax,
-    /// A complete frame violates the discovery contract.
-    Contract,
-}
+// Fixed native ceiling; byte and message budgets apply independently.
+const MAX_DEPTH: usize = 10_000;
+pub use super::container_parse::Failure as ParseFailure;
+use super::container_parse::{self, Reader};
 
 struct Parser<'a> {
     data: &'a [u8],
@@ -131,60 +127,32 @@ impl<'a> Parser<'a> {
         let num: Number = serde_json::from_str(token).map_err(|_| ParseFailure::Syntax)?;
         Ok(Value::Number(num))
     }
-    fn value(&mut self, depth: usize) -> Result<Value, ParseFailure> {
-        if depth > MAX_DEPTH {
-            return Err(ParseFailure::Syntax);
-        }
+    fn value(&mut self, _depth: usize) -> Result<Value, ParseFailure> {
+        container_parse::value(self, MAX_DEPTH)
+    }
+}
+impl Reader for Parser<'_> {
+    type Value = Value;
+    fn peek(&self) -> Option<u8> {
+        Parser::peek(self)
+    }
+    fn consume(&mut self, expected: u8) -> Result<(), ParseFailure> {
+        Parser::consume(self, expected)
+    }
+    fn whitespace(&mut self) {
+        Parser::whitespace(self)
+    }
+    fn key(&mut self) -> Result<String, ParseFailure> {
+        self.string()
+    }
+    fn object(entries: Vec<(String, Value)>) -> Value {
+        Value::Object(entries.into_iter().collect::<Map<_, _>>())
+    }
+    fn array(entries: Vec<Value>) -> Value {
+        Value::Array(entries)
+    }
+    fn scalar(&mut self) -> Result<Value, ParseFailure> {
         match self.peek() {
-            Some(b'{') => {
-                self.pos += 1;
-                self.whitespace();
-                let mut map = Map::new();
-                let mut duplicate = false;
-                if self.peek() == Some(b'}') {
-                    self.pos += 1;
-                    return Ok(Value::Object(map));
-                }
-                loop {
-                    let key = self.string()?;
-                    self.whitespace();
-                    self.consume(b':')?;
-                    self.whitespace();
-                    let value = self.value(depth + 1)?;
-                    duplicate |= map.insert(key, value).is_some();
-                    self.whitespace();
-                    if self.peek() == Some(b'}') {
-                        self.pos += 1;
-                        break;
-                    }
-                    self.consume(b',')?;
-                    self.whitespace();
-                }
-                if duplicate {
-                    return Err(ParseFailure::Contract);
-                }
-                Ok(Value::Object(map))
-            }
-            Some(b'[') => {
-                self.pos += 1;
-                self.whitespace();
-                let mut list = Vec::new();
-                if self.peek() == Some(b']') {
-                    self.pos += 1;
-                    return Ok(Value::Array(list));
-                }
-                loop {
-                    list.push(self.value(depth + 1)?);
-                    self.whitespace();
-                    if self.peek() == Some(b']') {
-                        self.pos += 1;
-                        break;
-                    }
-                    self.consume(b',')?;
-                    self.whitespace();
-                }
-                Ok(Value::Array(list))
-            }
             Some(b'"') => self.string().map(Value::String),
             Some(b't') => self.literal(b"true", Value::Bool(true)),
             Some(b'f') => self.literal(b"false", Value::Bool(false)),
@@ -200,6 +168,22 @@ impl<'a> Parser<'a> {
             _ => Err(ParseFailure::Syntax),
         }
     }
+}
+
+/// Parse an exact local JSON value held in a bounded state field, including
+/// deep frontmatter accepted by the same scanner frame parser.
+pub(super) fn parse_json_value(raw: &str) -> Option<Value> {
+    if raw.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let mut p = Parser {
+        data: raw.as_bytes(),
+        pos: 0,
+    };
+    p.whitespace();
+    let value = p.value(0).ok()?;
+    p.whitespace();
+    (p.pos == p.data.len()).then_some(value)
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -284,15 +268,67 @@ fn batch_member(message: &Value, session: bool) -> bool {
         }
     }
 }
+struct FrameIssue {
+    class: ParseFailure,
+    message: &'static str,
+}
+impl FrameIssue {
+    fn syntax(message: &'static str) -> Self {
+        Self {
+            class: ParseFailure::Syntax,
+            message,
+        }
+    }
+    fn contract(message: &'static str) -> Self {
+        Self {
+            class: ParseFailure::Contract,
+            message,
+        }
+    }
+    fn parsing(class: ParseFailure, framed: bool) -> Self {
+        match class {
+            ParseFailure::Contract => Self::contract("Invalid MCP stdio JSON field or number"),
+            ParseFailure::Syntax if framed => {
+                Self::syntax("MCP stdio Content-Length frame is not valid JSON")
+            }
+            ParseFailure::Syntax => Self::syntax("MCP stdio output contains a non-JSON message"),
+        }
+    }
+}
 pub fn parse_frames(
     stdout: &[u8],
     session: bool,
     march_response: bool,
 ) -> Result<Vec<Value>, ParseFailure> {
+    parse_frames_detailed(stdout, session, march_response).map_err(|issue| issue.class)
+}
+pub(crate) fn diagnostic(stdout: &[u8], session: bool) -> Option<&'static str> {
+    parse_frames_detailed(stdout, session, false)
+        .err()
+        .map(|issue| issue.message)
+}
+#[cfg(test)]
+pub(super) fn diagnostic_for_test(
+    stdout: &[u8],
+    session: bool,
+    march: bool,
+) -> Option<&'static str> {
+    parse_frames_detailed(stdout, session, march)
+        .err()
+        .map(|issue| issue.message)
+}
+fn parse_frames_detailed(
+    stdout: &[u8],
+    session: bool,
+    march_response: bool,
+) -> Result<Vec<Value>, FrameIssue> {
     if stdout.len() > MAX_OUTPUT {
-        return Err(ParseFailure::Contract);
+        return Err(FrameIssue::contract(
+            "MCP stdio output exceeded the message budget",
+        ));
     }
-    std::str::from_utf8(stdout).map_err(|_| ParseFailure::Syntax)?;
+    std::str::from_utf8(stdout)
+        .map_err(|_| FrameIssue::syntax("MCP stdio output is not valid UTF-8"))?;
     let mut p = Parser {
         data: stdout,
         pos: 0,
@@ -301,7 +337,9 @@ pub fn parse_frames(
     let mut batch_allowed = march_response;
     let mut work = p.data.len().saturating_mul(2).max(1);
     while p.pos < p.data.len() {
-        work = work.checked_sub(1).ok_or(ParseFailure::Syntax)?;
+        work = work.checked_sub(1).ok_or(FrameIssue::syntax(
+            "MCP stdio output exceeded the parser work budget",
+        ))?;
         p.whitespace();
         if p.pos == p.data.len() {
             break;
@@ -318,19 +356,33 @@ pub fn parse_frames(
                 .filter_map(|s| find(tail, s).map(|pos| (pos, s.len())))
                 .min_by_key(|x| x.0);
             if let Some((end, sep)) = separator {
-                let len = content_length(&tail[..end]).ok_or(ParseFailure::Syntax)?;
+                let len = content_length(&tail[..end]).ok_or_else(|| {
+                    FrameIssue::syntax(if tail[..end].is_ascii() {
+                        "MCP stdio Content-Length header is invalid"
+                    } else {
+                        "MCP stdio Content-Length header is not ASCII"
+                    })
+                })?;
                 let body_start = p.pos + end + sep;
-                let body_end = body_start.checked_add(len).ok_or(ParseFailure::Syntax)?;
-                let body = p
-                    .data
-                    .get(body_start..body_end)
-                    .ok_or(ParseFailure::Syntax)?;
+                let body_end = body_start.checked_add(len).ok_or(FrameIssue::syntax(
+                    "MCP stdio Content-Length frame is truncated",
+                ))?;
+                let body = p.data.get(body_start..body_end).ok_or(FrameIssue::syntax(
+                    "MCP stdio Content-Length frame is truncated",
+                ))?;
                 let mut bounded = Parser { data: body, pos: 0 };
                 bounded.whitespace();
-                let value = bounded.value(0)?;
+                std::str::from_utf8(body).map_err(|_| {
+                    FrameIssue::syntax("MCP stdio Content-Length frame is not valid UTF-8")
+                })?;
+                let value = bounded
+                    .value(0)
+                    .map_err(|err| FrameIssue::parsing(err, true))?;
                 bounded.whitespace();
                 if bounded.pos != body.len() {
-                    return Err(ParseFailure::Syntax);
+                    return Err(FrameIssue::syntax(
+                        "MCP stdio Content-Length frame is not valid JSON",
+                    ));
                 }
                 p.pos = body_end;
                 frame = Some(value);
@@ -340,36 +392,40 @@ pub fn parse_frames(
             Some(v) => v,
             None => {
                 // Python raw_decode strips Unicode leading whitespace.
-                let tail =
-                    std::str::from_utf8(&p.data[p.pos..]).map_err(|_| ParseFailure::Syntax)?;
+                let tail = std::str::from_utf8(&p.data[p.pos..])
+                    .map_err(|_| FrameIssue::syntax("MCP stdio output is not valid UTF-8"))?;
                 let trimmed = tail.trim_start_matches(|c: char| {
                     c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}')
                 });
                 p.pos += tail.len() - trimmed.len();
-                p.value(0)?
+                p.value(0).map_err(|err| FrameIssue::parsing(err, false))?
             }
         };
         if march_response && !messages.is_empty() {
-            return Err(ParseFailure::Contract);
+            return Err(FrameIssue::contract("Expected one HTTP response body"));
         }
         let batched = value.is_array();
         let items = if let Value::Array(items) = value {
             if !batch_allowed || items.is_empty() {
-                return Err(ParseFailure::Contract);
+                return Err(FrameIssue::contract("Unexpected MCP batch"));
             }
             items
         } else {
             vec![value]
         };
         if messages.len() + items.len() > MAX_MESSAGES {
-            return Err(ParseFailure::Contract);
+            return Err(FrameIssue::contract(
+                "MCP stdio output exceeded the message budget",
+            ));
         }
         for item in items {
             if !item.is_object() || item.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-                return Err(ParseFailure::Contract);
+                return Err(FrameIssue::contract(
+                    "MCP stdio output contains an invalid JSON-RPC message",
+                ));
             }
             if batched && !batch_member(&item, session) {
-                return Err(ParseFailure::Contract);
+                return Err(FrameIssue::contract("Invalid MCP discovery batch member"));
             }
             if session
                 && item.get("method").is_none()
@@ -390,85 +446,5 @@ pub fn parse_frames(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn historical_synthetic_frames() {
-        let rows: Vec<Value> = crate::scanner_mcp_discovery::test_oracle(include_bytes!(
-            "../../hol-mcp-discovery-oracle.json.gz"
-        ));
-        for row in rows.iter().filter(|r| r["op"] == "discovery_pages") {
-            let session = row["request"]["protocol"] != "2026-07-28";
-            let advances = row["result"]["advances"].as_array().unwrap();
-            for (i, a) in advances.iter().enumerate() {
-                let raw = a["stdout"].as_str().unwrap();
-                let parsed = parse_frames(raw.as_bytes(), session, false);
-                if row["request"]["variant"] == "partial_frame" && i == 1 {
-                    assert_eq!(parsed, Err(ParseFailure::Syntax));
-                } else {
-                    assert!(parsed.is_ok(), "{}", a);
-                }
-            }
-        }
-    }
-    #[test]
-    fn strict_synthetic_controls() {
-        for raw in [
-            r#"{"jsonrpc":"2.0","result":{"name":"a","name":"b"}}"#,
-            r#"{"jsonrpc":"2.0","result":{"n":1e500}}"#,
-            r#"{"jsonrpc":"2.0","result":{"n":NaN}}"#,
-            r#"{"jsonrpc":"2.0","result":{"a":1,"\u0061":2}}"#,
-            r#"[{"jsonrpc":"2.0"}]"#,
-        ] {
-            assert_eq!(
-                parse_frames(raw.as_bytes(), false, false),
-                Err(ParseFailure::Contract),
-                "{raw}"
-            );
-        }
-        let raw = r#"{"jsonrpc":"2.0","result":{"n":1.00000000000000000001}}"#;
-        let parsed = parse_frames(raw.as_bytes(), false, false).unwrap();
-        assert_eq!(
-            parsed[0]["result"]["n"].to_string(),
-            "1.00000000000000000001"
-        );
-        let framed = format!("Content-Length: {}\r\n\r\n{}", raw.len(), raw);
-        assert_eq!(
-            parse_frames(framed.as_bytes(), false, false).unwrap(),
-            parsed
-        );
-        assert_eq!(
-            parse_frames(&framed.as_bytes()[..framed.len() - 1], false, false),
-            Err(ParseFailure::Syntax)
-        );
-    }
-}
-
-#[cfg(test)]
-mod extended_tests {
-    use super::*;
-    #[test]
-    fn frame_grammar_historical_vectors() {
-        let rows: Vec<Value> = crate::scanner_mcp_discovery::test_oracle(include_bytes!(
-            "../../hol-mcp-frames-oracle.json.gz"
-        ));
-        let mut discrepancies = 0;
-        for row in rows {
-            let actual = parse_frames(
-                row["raw"].as_str().unwrap().as_bytes(),
-                row["session"].as_bool().unwrap(),
-                row["march"].as_bool().unwrap(),
-            );
-            let status = match &actual {
-                Ok(_) => "ok",
-                Err(ParseFailure::Syntax) => "Syntax",
-                Err(ParseFailure::Contract) => "Contract",
-            };
-            if status != row["status"] || actual.as_ref().is_ok_and(|v| row["count"] != v.len()) {
-                eprintln!("mismatch {row} actual={status}");
-                discrepancies += 1;
-            }
-        }
-        assert_eq!(discrepancies, 0);
-    }
-}
+#[path = "frame_tests.rs"]
+mod tests;

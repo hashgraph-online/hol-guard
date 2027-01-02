@@ -3,15 +3,16 @@ import hashlib
 import json
 
 import pytest
-from codex_plugin_scanner.mcp_stdio_protocol import (
-    _mcp_probe_input,
-    _mcp_request_metadata,
-)
+
 from codex_plugin_scanner.native_mcp_discovery_session import (
     SCHEMA,
     NativeDiscoveryExchange,
 )
 from codex_plugin_scanner.version import __version__
+from tests.support.mcp_native_wire_fixture import (
+    probe_input,
+    request_metadata,
+)
 
 PROTOCOL = "2026-07-28"
 
@@ -27,7 +28,7 @@ class Reply:
         req = json.loads(raw)
         begin = req["operation"] == "begin"
         capture = b"" if begin else base64.b64decode(req["capture_base64"])
-        outgoing = _mcp_probe_input(PROTOCOL) if begin else "".join(json.dumps(row) + "\n" for row in self.pending)
+        outgoing = probe_input(PROTOCOL) if begin else "".join(json.dumps(row) + "\n" for row in self.pending)
         receipt = {
             "schema": SCHEMA,
             "request_sha256": hashlib.sha256(raw).hexdigest(),
@@ -51,7 +52,7 @@ class Reply:
         return json.dumps(receipt).encode()
 
     def page(self, method, cursor=None):
-        params = _mcp_request_metadata(PROTOCOL)
+        params = request_metadata(PROTOCOL)
         if cursor is not None:
             params["cursor"] = cursor
         self.pending = [{"jsonrpc": "2.0", "id": self.next, "method": method, "params": params}]
@@ -98,7 +99,7 @@ def test_skill_frontmatter_is_preserved_as_opaque_lexical_json():
     uri = "skill://fixture/sample/SKILL.md"
     reply.skill["uri"] = uri
     exchange = NativeDiscoveryExchange(reply, PROTOCOL, __version__, uri)
-    params = {**_mcp_request_metadata(PROTOCOL), "uri": uri}
+    params = {**request_metadata(PROTOCOL), "uri": uri}
     reply.pending = [{"jsonrpc": "2.0", "id": 2, "method": "skills/get", "params": params}]
     reply.sent.append(2)
     reply.skill["request_id"] = 2
