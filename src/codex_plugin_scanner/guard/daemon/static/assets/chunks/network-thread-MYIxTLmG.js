@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BoD9kbtz.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-WuJZ4YHk.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-B1btvRjP.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-T6xtdqu1.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-WuJZ4YHk.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-T6xtdqu1.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -583,13 +583,14 @@ try {
   const rows = JSON.parse(sessionStorage.getItem(storage) ?? "[]");
   if (Array.isArray(rows)) for (const row of rows) {
     if (typeof row?.key === "string" && /^[a-f0-9]{64}$/.test(row.key) && typeof row.id === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(row.id) && typeof row.coordinate === "boolean" && Number.isSafeInteger(row.until) && row.until > Date.now() && row.until <= Date.now() + 36e5) {
-      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, introduce: row.coordinate && row.introduce === true, until: row.until, started: true });
+      const introduce = row.coordinate && row.introduce === true;
+      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, introduce, writing: introduce && row.writing === true, until: row.until, started: true });
     }
   }
 } catch {
 }
 function remember() {
-  const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now() ? { key, id: a.id, coordinate: a.coordinate, introduce: a.introduce, until: a.until } : null).filter(Boolean);
+  const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now() ? { key, id: a.id, coordinate: a.coordinate, introduce: a.introduce, writing: a.writing, until: a.until } : null).filter(Boolean);
   try {
     sessionStorage.setItem(storage, JSON.stringify(rows));
   } catch {
@@ -620,6 +621,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
   const [gate, setGate] = reactExports.useState();
   const [pending, setPending] = reactExports.useState(() => currentAttempt(pairKey)?.permission);
   const [coordinate, setCoordinate] = reactExports.useState(() => currentAttempt(pairKey)?.coordinate ?? false);
+  const [writing, setWriting] = reactExports.useState(() => currentAttempt(pairKey)?.writing ?? false);
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
   const [status, setStatus] = reactExports.useState("");
@@ -634,7 +636,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
   const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
   const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
-  if (coordinate) {
+  if (writing) {
+    detail = names + " can check progress, ask for help and exchange written questions and replies for one hour. Both providers can read what their agent receives. Messages may include project details. Guard does not attach files or send your chat history.";
+  } else if (coordinate) {
     const scope2 = retry?.introduce === false ? "Only tasks shared with both agents are included. " : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ";
     detail = names + " can check progress, ask for help and request a review for one hour. " + scope2 + "No chat text or files are sent.";
   }
@@ -648,15 +652,18 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     if (retry?.id !== attempt?.id || attempt && attempt.until <= Date.now()) {
       setGate(void 0);
       setCoordinate(attempt?.coordinate ?? false);
+      setWriting(attempt?.writing ?? false);
       setError("The invitation changed or expired. Review the permissions and try again.");
       return;
     }
-    if (attempt && attempt.coordinate !== coordinate) {
+    if (attempt && (attempt.coordinate !== coordinate || attempt.writing !== writing)) {
+      setGate(void 0);
       setCoordinate(attempt.coordinate);
+      setWriting(attempt.writing);
       return;
     }
     if (!attempt) {
-      attempt = { coordinate, introduce: coordinate && retry?.introduce !== false, id: crypto.randomUUID(), until: Date.now() + 36e5 };
+      attempt = { coordinate, introduce: coordinate && retry?.introduce !== false, writing, id: crypto.randomUUID(), until: Date.now() + 36e5 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
@@ -686,6 +693,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
           request_id: attempt.id,
           task_coordination: attempt.coordinate,
           ...attempt.introduce ? { task_introductions: true } : {},
+          ...attempt.writing ? { written_replies: true } : {},
           scope_id: scope,
           network_id: network,
           epoch,
@@ -748,12 +756,27 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
             className: "mt-1",
             checked: coordinate,
             disabled: busy || !!gate || !!pending && !expired || !!retry,
-            onChange: (e) => setCoordinate(e.target.checked)
+            onChange: (e) => {
+              setCoordinate(e.target.checked);
+              setWriting(false);
+            }
           }
         ),
         "Also let them ask for help and reviews",
         retry?.introduce === false ? " on shared tasks" : ", including help with new tasks",
         "."
+      ] }),
+      coordinate && retry?.introduce !== false && /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex items-start gap-2", children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "input",
+          {
+            type: "checkbox",
+            checked: writing,
+            disabled: busy || !!gate || !!pending && !expired || !!retry,
+            onChange: (e) => setWriting(e.target.checked)
+          }
+        ),
+        "Let them write back and forth about the task."
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "They’ll see each other’s name. Your draft stays here." }),
       expired ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Permission ended." }) : pending && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -795,7 +818,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
     )
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BoD9kbtz.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B1btvRjP.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function ProjectChoice({ label, senders, selected, onChange }) {
   if (!senders.length) return null;
   if (selected && senders.length === 1) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -1115,7 +1138,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BoD9kbtz.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-B1btvRjP.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;

@@ -1,6 +1,7 @@
 //! Resolve name-only handles inside an enrolled endpoint. A dashboard label,
 //! a normal question or another member's introduction grants no authority.
 use super::super::Step;
+mod access;
 mod dispatch;
 mod writing;
 use super::*;
@@ -8,7 +9,7 @@ use crate::agent_network_local::{
     context_documents::{self, Introduction},
     round_inbox,
 };
-use dispatch::{ordered, status_value, Dispatch};
+use dispatch::{status_value, Dispatch};
 
 // Retain replay protection until expiry without retaining a completed packet.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,56 +76,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         ..
     } = &action
     {
-        owner.verify(home)?;
-        return ordered(home, || {
-            let _lock = read();
-            let mut state = core::load(home);
-            let endpoint = state
-                .inbox_endpoint
-                .as_mut()
-                .filter(|e| e.scope == profiles::scope(owner))
-                .ok_or_else(changed)?;
-            if let Some(entry) = endpoint
-                .teammate_access
-                .iter_mut()
-                .find(|a| a.handle == *handle)
-            {
-                entry.allowed = false;
-                project_brief::forget_peer(&mut endpoint.peer_notes, &entry.slot);
-            } else {
-                let invite = state
-                    .context_proposals
-                    .iter()
-                    .find(|p| {
-                        p.package.package_id == *handle
-                            && p.package.disclosure_class == "cluster-peer-v1"
-                            && p.state == "quarantined"
-                            && not_expired(&p.package.expires_at)
-                            && p.relay_receipt.is_some()
-                            && p.verified_source.as_ref().is_some_and(|s| {
-                                s.network_id == endpoint.network
-                                    && s.sender_key_id == endpoint.peer
-                                    && s.relay_envelope_digest.is_some()
-                            })
-                    })
-                    .ok_or_else(changed)?;
-                endpoint.teammate_access.retain(|a| not_expired(&a.expiry));
-                if endpoint.teammate_access.len() >= 64 {
-                    return Err(changed());
-                }
-                endpoint.teammate_access.push(Access {
-                    handle: handle.clone(),
-                    expiry: invite.package.expires_at.clone(),
-                    allowed: false,
-                    written_replies: false,
-                    slot: String::new(),
-                });
-            }
-            endpoint.exchanges.retain(|e| e.handle != *handle);
-            endpoint.completed.retain(|e| e.handle != *handle);
-            core::save(home, &state).map_err(|_| changed())?;
-            Ok(json!({"state":"stopped"}))
-        });
+        return access::stop(home, owner, handle);
     }
     unattended(home)?;
     let scope = profiles::scope(owner);

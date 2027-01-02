@@ -1,21 +1,7 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
+use super::access::ordered;
+use super::writing::valid_message;
 use super::*;
-
-// Only a peer send and a stop share this fence. Never hold the journal or
-// state mutex across transport. Contention is reported before claiming a stop.
-pub(super) fn ordered<T>(
-    home: &Path,
-    operation: impl FnOnce() -> Result<T, (u16, Value)>,
-) -> Result<T, (u16, Value)> {
-    let lock =
-        crate::resident_state::private_lock_file(&home.join(".cluster-peer-send.lock"), home)
-            .map_err(|_| changed())?;
-    #[cfg(windows)]
-    let (lock, _directory_binding) = lock;
-    crate::resident_state::try_lock_exclusive_briefly(&lock)
-        .map_err(|_| (409, json!({"error":"peer_delivery_busy"})))?;
-    operation()
-}
 
 // Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
 pub(super) fn task_tag(link: &str, task: Option<&str>) -> Result<Option<String>, (u16, Value)> {
@@ -40,8 +26,6 @@ pub(super) fn status_value(value: &str) -> bool {
         "not_started" | "working" | "needs_help" | "ready" | "done" | "unknown"
     )
 }
-
-use super::writing::valid_message;
 
 // Only an explicitly approved writing invitation may carry a message.
 fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
