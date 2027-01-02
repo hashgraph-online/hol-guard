@@ -6,7 +6,7 @@ import { ambiguousLabels, providerLabel, recipientLabels } from "./network-choic
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
 import { CloudConfirmation } from "./network-owner-questions";
-import { InboxChecks } from "./network-profile-devices";
+import { InboxChecks, InboxRecovery } from "./network-profile-devices";
 
 // A short list is quicker to scan than to search.
 const searchFrom = 6;
@@ -54,7 +54,9 @@ export function LinkedInboxes({ recipients, open, ask, network }: {
               onClick={() => ask(r)}>Ask <bdi>{label(r.key_id, r.uaid)}</bdi></button>
           : <span className="text-slate-600">{r.owner_questions && "Questions and "}Notes</span>}
         {r.confirmation && <CloudConfirmation resume name={label(r.key_id, r.uaid)} invite={r.confirmation} />}
-        {ask && r.local_label && r.owner_questions && <InboxChecks key={network} network={network} device={r.key_id} />}
+        {ask && r.local_label && r.owner_questions
+          ? <InboxChecks key={network} network={network} device={r.key_id} />
+          : network && r.key_id && <InboxRecovery key={network} network={network} device={r.key_id} />}
       </li>)}
     </ul>
   </section>;

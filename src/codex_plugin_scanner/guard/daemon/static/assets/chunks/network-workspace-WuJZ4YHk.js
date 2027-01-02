@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-COMSmEsT.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-DGplxqJr.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DNhxjiQv.js","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-cloud-connector-Zxenv9SH.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DyBWJH4S.js","assets/chunks/network-thread-BY2Gd14R.js","assets/chunks/release-notes-DW1Gu6gC.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-COMSmEsT.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-DGplxqJr.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BoD9kbtz.js","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-cloud-connector-Zxenv9SH.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DyBWJH4S.js","assets/chunks/network-thread-fGuDMqta.js","assets/chunks/release-notes-DW1Gu6gC.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, B as BrandHero, i as BrandHeroFacts, k as Badge, m as harnessDisplayName, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, n as ask, p as parseContextScope, o as fetchContextData, f as fetchContextAssistance, q as fetchWithGuardAuth, s as createAgentNetwork, t as registerAgentNetworkAgent, v as fetchAgentNetworkAgents, x as fetchSettings, y as withLocalProtectionDeadline, z as fetchAgentNetworkStatus, D as controlContextAssistance, r as reactExports, E as HiMiniCheck, S as SettingsSaveProofModal, F as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, G as updateAgentNetworkWork, I as normalizeHarnessSlug, J as isConnectableAppHarness, K as listContextAgentSessions, L as lazyWorkspace, M as AgentNetworkContextApprovalStaleError, N as prepareAgentNetworkContext, O as cancelAgentNetworkContextSend, P as submitAgentNetworkHookEffect, Q as ConfirmDialog, R as previewAgentNetworkContext, U as updateAgentNetworkContextProposal, V as HiMiniComputerDesktop, W as HiMiniArrowLeft, X as HiMiniChevronDown, Y as applyAgentNetworkMembershipUpdate, Z as refreshAgentNetworkKeys, $ as listAgentNetworkMembershipUpdates, a0 as createAgentNetworkJoinRequest, a1 as connectAgentNetworkRelay, a2 as prepareAgentNetworkInvite, a3 as clusterDevices, a4 as removeClusterDevice, a5 as HiMiniChevronRight, a6 as fetchAgentNetworkContextProposals, a7 as fetchAgentNetworkAudit, a8 as fetchAgentNetworkRecovery, a9 as NetworkUnavailable, aa as acknowledgeAgentNetworkRecovery, ab as reactDomExports, ac as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { l as listFolders, c as cigarBusyHold, s as sameCigarPreferences, a as saveCigarPreference, b as activateAndVerifyCigar, d as loadCigarVersionsData, i as isCigarProofError, e as cigarSetupReason, C as CigarSetupError, f as CONNECTABLE_APPS, g as approvedNoteText, Q as QRCode } from "./index-BJ6lLwqS.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-tEhII144.js";
@@ -1725,7 +1725,7 @@ After successful sign-in, use "$G" connect --headless --guard-home "$P" --inbox-
 3. Wait for my setup confirmation in this conversation. Add only the saved join_request to that join object. Before submitting, atomically save the full pinned object as private pending-join.json (0600) beside inbox.json. If interrupted, retry the identical join object. Only joined means success. On joined, atomically save the confirmed network_id in inbox.json before removing pending-join.json. Reload inbox.json. ${verifyInbox(id)} Report the state. Do not start a schedule.`;
   const recover = `Recover only my existing Cluster inbox for profile ${id}. Run once in the original private setup chat, never in a schedule. Ask me to confirm this recovery first. Never sign in, pair, join or change permissions.
 Use only this provider account's persistent private settings. Require exactly one saved connection with this profile and the original private Guard directory P. Never guess paths, scan directories, follow links, use chat history as settings or print private values. Stop on ambiguity or conflicting records.
-If network_id or hosted_network is missing, ask me to open Agents → Cluster inboxes → How to get replies under this agent → Recover an older inbox. Ask for “Inbox details for recovery”. Use only its network_id and device_key_id as expected values. Require both and reject conflicts with saved values. Never change an existing network choice.
+If network_id or hosted_network is missing, ask me to select the Cluster containing this inbox, then open Agents → Cluster inboxes. Under this agent, open How to get replies if shown, then Recover an older inbox. Ask for “Inbox details for recovery”. Use only its network_id and device_key_id as expected values. Require both and reject conflicts with saved values. Never change an existing network choice.
 Keep P and the previous executable intact. Use a separate private environment for the verified executable G.
 ${installSteps(release)}
 Run "$G" connect --headless --guard-home "$P" --inbox-setup --json. Pass one JSON object on stdin and close it. Use --hosted-network when saved true. If the choice is missing, use that flag only if the provider requires a proxy and supplies HTTPS_PROXY and SSL_CERT_FILE. Never display them or disable certificate checks. Check {"action":"check_connection"} first. For a missing choice only, on use_managed_network omit the flag and check again. Require reachable. Keep this choice for the inbox check.
@@ -1752,6 +1752,21 @@ Only on matched, atomically save the verified G with the original P, profile_id,
       /* @__PURE__ */ jsxRuntimeExports.jsx(CopyValue, { id: "cloud-agent-recovery", label: "Recovery steps", value: recover })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(InboxChecks, { profile: id })
+  ] });
+}
+function InboxRecovery({ network, device }) {
+  const id = reactExports.useId();
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "w-full", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Recover an older inbox" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Only share these details if this agent asks for them during recovery. They identify its inbox without granting access." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      CopyValue,
+      {
+        id: "inbox-recovery-" + id,
+        label: "Inbox details for recovery",
+        value: JSON.stringify({ network_id: network, device_key_id: device })
+      }
+    )
   ] });
 }
 function InboxChecks({ profile, network, device, label: label2, direct = false }) {
@@ -1793,18 +1808,7 @@ On any other error or unexpected result, stop and tell me privately only that th
     /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-3 font-medium", children: summary }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Paste these instructions into the private chat where you connected this agent. For Grok, check the account before opening Main Bot." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "If your agent needs an update, open Agents → Set up or manage profiles → Devices beside its name, then Recover an existing connection." }),
-    !profile && network && device && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: "cursor-pointer py-2", children: "Recover an older inbox" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Only share these details if this agent asks for them during recovery. They identify its inbox without granting access." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        CopyValue,
-        {
-          id: "inbox-recovery-" + id,
-          label: "Inbox details for recovery",
-          value: JSON.stringify({ network_id: network, device_key_id: device })
-        }
-      )
-    ] }),
+    !profile && network && device && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxRecovery, { network, device }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "mt-2 block", children: [
       "When to check",
       /* @__PURE__ */ jsxRuntimeExports.jsxs("select", { className: "mt-1 block min-h-11 w-full rounded-lg border bg-white px-2", value: repeat ? "repeat" : "once", onChange: (e) => setRepeat(e.target.value === "repeat"), children: [
@@ -2206,8 +2210,8 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     !consent && !invitation.current && network && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy, onClick: () => showListed(true), children: "Reconnect a listed agent" })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNhxjiQv.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNhxjiQv.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BoD9kbtz.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BoD9kbtz.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -4734,7 +4738,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DNhxjiQv.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BoD9kbtz.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -6888,7 +6892,7 @@ function LinkedInboxes({ recipients, open, ask: ask2, network }) {
         "Notes"
       ] }),
       r.confirmation && /* @__PURE__ */ jsxRuntimeExports.jsx(CloudConfirmation, { resume: true, name: label2(r.key_id, r.uaid), invite: r.confirmation }),
-      ask2 && r.local_label && r.owner_questions && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxChecks, { network, device: r.key_id }, network)
+      ask2 && r.local_label && r.owner_questions ? /* @__PURE__ */ jsxRuntimeExports.jsx(InboxChecks, { network, device: r.key_id }, network) : network && r.key_id && /* @__PURE__ */ jsxRuntimeExports.jsx(InboxRecovery, { network, device: r.key_id }, network)
     ] }, r.key_id)) })
   ] });
 }
@@ -7028,7 +7032,7 @@ function useFirstConnect(route, status, network, roster) {
     }
   };
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BY2Gd14R.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-fGuDMqta.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();
