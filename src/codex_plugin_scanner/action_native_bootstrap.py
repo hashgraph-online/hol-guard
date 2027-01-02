@@ -1,4 +1,4 @@
-"""Optionally add the Marketplace Action's exact verified native runtime."""
+"""Install and verify the Marketplace Action's exact native runtime."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from .guard.cli.native_wheel_sources import (
 from .guard.cli.update_native_wheel import bundled_native_runtime_missing, download_native_wheel, install_native_payload
 from .guard.mdm.network import managed_urlopen
 from .guard.mdm.network_urlopen import ManagedResponse
+from .guard.mdm.runtime_request import runtime_offers
 from .version import __version__
 
 _RELEASE_ASSET_HOSTS = frozenset({"release-assets.githubusercontent.com", "objects.githubusercontent.com"})
@@ -51,12 +52,14 @@ def _open_release_asset(request: Request) -> ManagedResponse:
 
 def install_action_runtime(pure_wheel: Path, version: str, environ: Mapping[str, str]) -> bool:
     """Reuse the verified pure wheel's manifest without discovering other releases."""
-    if any(environ.get(flag, "").strip().lower() in _OFFLINE_FLAGS for flag in ("PIP_NO_INDEX", "UV_OFFLINE")):
-        return True
     if version != __version__ or is_alpha_version(version):
         return False
-    if not bundled_native_runtime_missing():
+    if runtime_offers("native-scanner-category-page-v2", allow_bundled_helper=True):
         return True
+    if any(environ.get(flag, "").strip().lower() in _OFFLINE_FLAGS for flag in ("PIP_NO_INDEX", "UV_OFFLINE")):
+        return False
+    if not bundled_native_runtime_missing():
+        return False
     try:
         manifest = native_wheel_archive_manifest(pure_wheel, version)
         downloaded = download_native_wheel(version, opener=_open_release_asset, verified_manifest=manifest)
@@ -66,7 +69,7 @@ def install_action_runtime(pure_wheel: Path, version: str, environ: Mapping[str,
             downloaded.cleanup()
     except (OSError, NativeWheelError, ValueError):
         return False
-    return True
+    return runtime_offers("native-scanner-category-page-v2", allow_bundled_helper=True)
 
 
 def main() -> int:
@@ -75,8 +78,8 @@ def main() -> int:
     except (ImportError, OSError, RuntimeError, ValueError):
         installed = False
     if not installed:
-        print("Native scanner runtime unavailable; continuing with the installed scanner.", file=sys.stderr)
-    return 0
+        print("Required native scanner runtime unavailable.", file=sys.stderr)
+    return 0 if installed else 1
 
 
 if __name__ == "__main__":

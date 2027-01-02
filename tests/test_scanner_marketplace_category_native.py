@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 import pytest
-
-from codex_plugin_scanner.checks import category_native, marketplace, marketplace_native
+from codex_plugin_scanner.checks import category_native, category_page, marketplace, marketplace_native
+from tests import scanner_marketplace_historical as historical
 
 
 @pytest.mark.parametrize(
@@ -26,9 +25,9 @@ def test_prior_and_explicit_output_limit_reuse_original_observations(tmp_path, m
     path = tmp_path / "marketplace.json"
     if raw is not None:
         path.write_text(raw, encoding="utf-8")
-    legacy = marketplace._legacy_run_marketplace_checks(tmp_path)
-    original_loader = marketplace.load_marketplace_context
-    original_validator = marketplace.validate_marketplace_path_requirements
+    legacy = historical._legacy_run_marketplace_checks(tmp_path)
+    original_loader = marketplace_native.load_marketplace_context
+    original_validator = marketplace_native.validate_marketplace_path_requirements
     calls = []
     validations = []
 
@@ -40,72 +39,49 @@ def test_prior_and_explicit_output_limit_reuse_original_observations(tmp_path, m
         validations.append(row)
         return original_validator(context, row)
 
-    monkeypatch.setattr(marketplace, "load_marketplace_context", load)
-    monkeypatch.setattr(marketplace, "validate_marketplace_path_requirements", validate)
-    monkeypatch.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
-    assert marketplace.run_marketplace_checks(tmp_path) == legacy
-    assert len(calls) == 3
-    old_validations = list(validations)
-    calls.clear()
-    validations.clear()
+    monkeypatch.setattr(marketplace_native, "load_marketplace_context", load)
+    monkeypatch.setattr(marketplace_native, "validate_marketplace_path_requirements", validate)
 
-    def limit(feature, command, prepare, **kwargs):
-        assert feature == "native-scanner-marketplace-category-v1"
-        assert command == "scanner-category-validation"
-        assert kwargs["bounded_input"]
-        wire = prepare()
-        if raw is None:
-            assert wire is None
-            return None
+    def limit(category, facts, slots):
+        assert category == "marketplace"
+        wire = json.dumps(facts)
         assert "PRIVATE_PATH" not in wire and str(tmp_path) not in wire
         path.unlink(missing_ok=True)
-        kwargs["on_dispatch"]()
-        return {
-            "schema": "guard-scanner-category-result.v1",
-            "category": "marketplace",
-            "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
-            "result": "output_limit",
-        }
+        raise category_native.NativeCategoryValidationError("output limit")
 
-    monkeypatch.setattr(category_native, "runtime_answer", limit)
-    assert marketplace.run_marketplace_checks(tmp_path) == legacy
+    monkeypatch.setattr(category_page, "category_transport", lambda: limit)
+    if raw is None:
+        assert marketplace.run_marketplace_checks(tmp_path) == legacy
+    else:
+        with pytest.raises(category_native.NativeCategoryValidationError):
+            marketplace.run_marketplace_checks(tmp_path)
     assert len(calls) == 3
-    assert validations == old_validations
+    if raw is None or raw in ("{", "[]", "{}", '{"name":42}'):
+        assert not validations
+    assert len(legacy) == 3
 
 
 def test_ambiguous_postdispatch_does_not_replay(tmp_path, monkeypatch):
     (tmp_path / "marketplace.json").write_text('{"name":"example","plugins":[]}', encoding="utf-8")
+    calls = []
 
-    def ambiguous(feature, command, prepare, **kwargs):
-        assert prepare()
-        kwargs["on_dispatch"]()
-        return None
+    def ambiguous(*args):
+        calls.append(1)
+        raise category_native.NativeCategoryValidationError("lost")
 
-    monkeypatch.setattr(category_native, "runtime_answer", ambiguous)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Ambiguous selected result must not run legacy scoring")
-
-    monkeypatch.setattr(marketplace_native._Snapshot, "legacy_checks", forbidden)
+    monkeypatch.setattr(category_page, "category_transport", lambda: ambiguous)
     with pytest.raises(category_native.NativeCategoryValidationError):
         marketplace.run_marketplace_checks(tmp_path)
+    assert calls == [1]
+    assert not hasattr(marketplace, "_legacy_run_marketplace_checks")
 
 
-def test_predispatch_row_limit_keeps_captured_first_observation(tmp_path, monkeypatch):
+def test_oversized_native_slices_keep_full_observations(tmp_path, monkeypatch, native_hook_force):
     path = tmp_path / "marketplace.json"
     path.write_text(json.dumps({"name": "example", "plugins": [False, False]}), encoding="utf-8")
-    expected_first = marketplace.check_marketplace_json(tmp_path)
+    expected = historical._legacy_run_marketplace_checks(tmp_path)
     monkeypatch.setattr(marketplace_native, "_MAX_ROWS", 1)
-
-    def preflight(feature, command, prepare, **kwargs):
-        assert prepare() is None
-        path.unlink()
-        return None
-
-    monkeypatch.setattr(category_native, "runtime_answer", preflight)
-    checks = marketplace.run_marketplace_checks(tmp_path)
-    assert checks[0] == expected_first
-    assert not checks[1].applicable and not checks[2].applicable
+    assert marketplace.run_marketplace_checks(tmp_path) == expected
 
 
 @pytest.mark.parametrize(
@@ -127,13 +103,11 @@ def test_bound_native_reply_cannot_hide_observed_failures(tmp_path, monkeypatch,
     )
     if mode == "invalid-json-pass":
         path.write_text("{", encoding="utf-8")
-    expected = marketplace._legacy_run_marketplace_checks(tmp_path)
+    expected = historical._legacy_run_marketplace_checks(tmp_path)
 
-    def native(feature, command, prepare, **kwargs):
-        wire = prepare()
-        request = json.loads(wire)
-        locations = request["facts"]["locations"]
-        kwargs["on_dispatch"]()
+    def native(category, facts, slots):
+        assert category == "marketplace"
+        locations = facts["locations"]
         rows = []
         for index, check in enumerate(expected):
             findings = [
@@ -174,14 +148,9 @@ def test_bound_native_reply_cannot_hide_observed_failures(tmp_path, monkeypatch,
             rows[0]["findings"][0]["rule_id"] = "MARKETPLACE_SOURCE_INVALID"
         elif mode == "wrong-path":
             rows[0]["findings"][0]["file_path"] = "__hol_scanner_slot_99__"
-        return {
-            "schema": "guard-scanner-category-result.v1",
-            "category": "marketplace",
-            "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
-            "checks": rows,
-        }
+        return rows
 
-    monkeypatch.setattr(category_native, "runtime_answer", native)
+    monkeypatch.setattr(category_page, "category_transport", lambda: native)
     if mode == "honest":
         assert marketplace.run_marketplace_checks(tmp_path) == expected
     else:
@@ -189,40 +158,30 @@ def test_bound_native_reply_cannot_hide_observed_failures(tmp_path, monkeypatch,
             marketplace.run_marketplace_checks(tmp_path)
 
 
-def test_three_absent_observations_need_no_native_dispatch_or_old_scoring(tmp_path, monkeypatch):
-    expected = marketplace._legacy_run_marketplace_checks(tmp_path)
-    original = marketplace.load_marketplace_context
-    calls = []
+def test_three_absent_observations_need_no_runtime(tmp_path, monkeypatch):
+    expected = historical._legacy_run_marketplace_checks(tmp_path)
+    original = marketplace_native.load_marketplace_context
+    reads = []
 
     def load(root):
-        calls.append(root)
+        reads.append(root)
         return original(root)
 
-    def selected(_feature, _command, prepare, **_kwargs):
-        assert prepare() is None
-        return None
+    monkeypatch.setattr(marketplace_native, "load_marketplace_context", load)
 
-    def forbidden(*_args, **_kwargs):
-        pytest.fail("Three captured absences need no old scoring or native dispatch")
+    def unexpected():
+        pytest.fail("Ordinary absence must not dispatch a native scan")
 
-    monkeypatch.setattr(marketplace, "load_marketplace_context", load)
-    monkeypatch.setattr(category_native, "runtime_answer", selected)
-    for check in (
-        "_legacy_run_marketplace_checks",
-        "check_marketplace_json",
-        "check_policy_fields",
-        "check_sources_safe",
-    ):
-        monkeypatch.setattr(marketplace, check, forbidden)
+    monkeypatch.setattr(category_page, "category_transport", unexpected)
     assert marketplace.run_marketplace_checks(tmp_path) == expected
-    assert len(calls) == 3
+    assert len(reads) == 3
     assert all(not check.applicable and check.passed for check in expected)
 
 
 def test_mixed_absent_and_present_observations_still_dispatch(tmp_path, monkeypatch):
     manifest = tmp_path / "marketplace.json"
     manifest.write_text('{"name":"example","plugins":[]}', encoding="utf-8")
-    original = marketplace.load_marketplace_context
+    original = marketplace_native.load_marketplace_context
     reads = 0
 
     def load(root):
@@ -230,16 +189,14 @@ def test_mixed_absent_and_present_observations_still_dispatch(tmp_path, monkeypa
         reads += 1
         return None if reads == 1 else original(root)
 
-    def selected(_feature, _command, prepare, **kwargs):
-        wire = prepare()
-        facts = json.loads(wire)["facts"]
+    def selected(category, facts, slots):
+        assert category == "marketplace"
         assert facts["json"]["status"] == "absent"
         assert facts["policy"]["status"] == facts["sources"]["status"] == "present"
-        kwargs["on_dispatch"]()
-        return None
+        raise category_native.NativeCategoryValidationError("lost")
 
-    monkeypatch.setattr(marketplace, "load_marketplace_context", load)
-    monkeypatch.setattr(category_native, "runtime_answer", selected)
+    monkeypatch.setattr(marketplace_native, "load_marketplace_context", load)
+    monkeypatch.setattr(category_page, "category_transport", lambda: selected)
     with pytest.raises(category_native.NativeCategoryValidationError):
         marketplace.run_marketplace_checks(tmp_path)
     assert reads == 3

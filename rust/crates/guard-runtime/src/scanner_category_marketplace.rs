@@ -182,7 +182,7 @@ fn failed(name: &'static str, message: impl Into<String>, findings: Vec<Finding>
     }
 }
 
-fn json_check(observation: JsonObservation) -> Check {
+fn json_check(offset: usize, observation: JsonObservation) -> Check {
     let (name_valid, plugins) = match observation {
         JsonObservation::Absent => return not_applicable(JSON_CHECK),
         JsonObservation::InvalidJson => {
@@ -196,7 +196,7 @@ fn json_check(observation: JsonObservation) -> Check {
                     "The marketplace manifest could not be parsed.",
                     "Fix the JSON syntax in marketplace.json.",
                 )],
-            )
+            );
         }
         JsonObservation::InvalidValue => {
             return Check {
@@ -214,7 +214,7 @@ fn json_check(observation: JsonObservation) -> Check {
                     remediation:
                         "Ensure marketplace.json is a valid JSON object within the repository root.",
                 }],
-            }
+            };
         }
         JsonObservation::Present {
             name_valid,
@@ -248,6 +248,7 @@ fn json_check(observation: JsonObservation) -> Check {
         );
     };
     for (index, row) in plugins.into_iter().enumerate() {
+        let index = offset + index;
         let JsonRow::Object {
             source,
             policy_present,
@@ -266,16 +267,38 @@ fn json_check(observation: JsonObservation) -> Check {
             );
         };
         match source {
-            SourceShape::NotObject => return failed(JSON_CHECK,
-                format!("marketplace.json plugin[{index}] missing \"source\" object"), vec![finding(
-                    "MARKETPLACE_SOURCE_MISSING", "medium", "Marketplace plugin source is missing",
-                    format!("plugin[{index}] in marketplace.json is missing a \"source\" object."),
-                    "Add a \"source\" object with \"source\" and \"path\" fields for each marketplace entry.")]),
-            SourceShape::Invalid => return failed(JSON_CHECK,
-                format!("marketplace.json plugin[{index}] must declare source.source=\"local\" and source.path"), vec![finding(
-                    "MARKETPLACE_SOURCE_INVALID", "medium", "Marketplace source shape is invalid",
-                    format!("plugin[{index}] in marketplace.json must declare \"source\": {{\"source\": \"local\", \"path\": \"./plugins/...\"}}"),
-                    "Use the official repo marketplace shape with a local source object.")]),
+            SourceShape::NotObject => {
+                return failed(
+                    JSON_CHECK,
+                    format!("marketplace.json plugin[{index}] missing \"source\" object"),
+                    vec![finding(
+                        "MARKETPLACE_SOURCE_MISSING",
+                        "medium",
+                        "Marketplace plugin source is missing",
+                        format!(
+                            "plugin[{index}] in marketplace.json is missing a \"source\" object."
+                        ),
+                        "Add a \"source\" object with \"source\" and \"path\" fields for each marketplace entry.",
+                    )],
+                );
+            }
+            SourceShape::Invalid => {
+                return failed(
+                    JSON_CHECK,
+                    format!(
+                        "marketplace.json plugin[{index}] must declare source.source=\"local\" and source.path"
+                    ),
+                    vec![finding(
+                        "MARKETPLACE_SOURCE_INVALID",
+                        "medium",
+                        "Marketplace source shape is invalid",
+                        format!(
+                            "plugin[{index}] in marketplace.json must declare \"source\": {{\"source\": \"local\", \"path\": \"./plugins/...\"}}"
+                        ),
+                        "Use the official repo marketplace shape with a local source object.",
+                    )],
+                );
+            }
             SourceShape::Valid => {}
         }
         if !policy_present {
@@ -295,14 +318,14 @@ fn json_check(observation: JsonObservation) -> Check {
     passed(JSON_CHECK, "marketplace.json is valid")
 }
 
-fn policy_check(observation: PolicyObservation) -> Check {
+fn policy_check(offset: usize, observation: PolicyObservation) -> Check {
     let plugins = match observation {
         PolicyObservation::Absent => return not_applicable(POLICY_CHECK),
         PolicyObservation::InvalidJson => {
             return passed(
                 POLICY_CHECK,
                 "Cannot parse marketplace.json, skipping check",
-            )
+            );
         }
         PolicyObservation::Present { plugins } => plugins,
     };
@@ -314,6 +337,7 @@ fn policy_check(observation: PolicyObservation) -> Check {
     }
     let mut issues = Vec::new();
     for (index, row) in plugins.into_iter().enumerate() {
+        let index = offset + index;
         let PolicyRow::Object {
             installation,
             authentication,
@@ -342,7 +366,7 @@ fn policy_check(observation: PolicyObservation) -> Check {
             "Add policy.installation, policy.authentication, and category for each marketplace entry.")).collect())
 }
 
-fn sources_check(observation: SourcesObservation) -> Check {
+fn sources_check(offset: usize, observation: SourcesObservation) -> Check {
     let SourcesObservation::Present { issues } = observation else {
         return not_applicable(SOURCE_CHECK);
     };
@@ -350,7 +374,7 @@ fn sources_check(observation: SourcesObservation) -> Check {
         .into_iter()
         .enumerate()
         .filter_map(|(index, issue)| {
-            issue.map(|item| format!("plugin[{index}]={}", item.message()))
+            issue.map(|item| format!("plugin[{}]={}", offset + index, item.message()))
         })
         .collect();
     if unsafe_entries.is_empty() {
@@ -367,6 +391,13 @@ fn sources_check(observation: SourcesObservation) -> Check {
 }
 
 pub(super) fn evaluate(facts: Value, slot_count: usize) -> Result<Value, &'static str> {
+    evaluate_bounded(facts, slot_count, MAX_ROWS)
+}
+pub(super) fn evaluate_bounded(
+    facts: Value,
+    slot_count: usize,
+    max_rows: usize,
+) -> Result<Value, &'static str> {
     let request: Request = serde_json::from_value(facts).map_err(|_| INVALID)?;
     let json_location_required = !matches!(&request.json, JsonObservation::Absent);
     let error_required = matches!(&request.json, JsonObservation::InvalidValue);
@@ -387,14 +418,14 @@ pub(super) fn evaluate(facts: Value, slot_count: usize) -> Result<Value, &'stati
     };
     if [json_rows, policy_rows, source_rows]
         .into_iter()
-        .any(|n| n > MAX_ROWS)
+        .any(|n| n > max_rows)
     {
         return Err(INVALID);
     }
     let checks = [
-        json_check(request.json),
-        policy_check(request.policy),
-        sources_check(request.sources),
+        json_check(0, request.json),
+        policy_check(0, request.policy),
+        sources_check(0, request.sources),
     ];
     // Every slot must be consumed exactly once in the caller's observed order:
     // JSON label (even for a passing present manifest), policy/source labels
@@ -426,29 +457,40 @@ pub(super) fn evaluate(facts: Value, slot_count: usize) -> Result<Value, &'stati
     if next_slot != slot_count {
         return Err(INVALID);
     }
-    let mut out = Vec::with_capacity(checks.len());
-    for (index, check) in checks.into_iter().enumerate() {
-        let error = request.error.map(slot);
-        let message = check.message.or_else(|| error.clone()).ok_or(INVALID)?;
-        let mut findings = Vec::with_capacity(check.findings.len());
-        for item in check.findings {
-            let location = request.locations[index].ok_or(INVALID)?;
-            findings.push(serde_json::json!({
-                "rule_id": item.rule_id, "severity": item.severity,
-                "title": item.title, "category": "marketplace",
-                "description": item.description.or_else(|| error.clone()).ok_or(INVALID)?,
-                "remediation": item.remediation, "file_path": slot(location),
-                "line_number": null, "source": "native",
-            }));
-        }
-        out.push(serde_json::json!({
-            "name": check.name, "passed": check.passed, "points": check.points,
-            "max_points": check.max_points, "applicable": check.applicable,
-            "message": message, "findings": findings, "completed": true,
+    Ok(Value::Array(
+        checks
+            .into_iter()
+            .enumerate()
+            .map(|(index, check)| render(check, request.locations[index], request.error))
+            .collect::<Result<_, _>>()?,
+    ))
+}
+
+fn render(
+    check: Check,
+    location: Option<usize>,
+    error: Option<usize>,
+) -> Result<Value, &'static str> {
+    let error = error.map(slot);
+    let message = check.message.or_else(|| error.clone()).ok_or(INVALID)?;
+    let mut findings = Vec::with_capacity(check.findings.len());
+    for item in check.findings {
+        let location = location.ok_or(INVALID)?;
+        findings.push(serde_json::json!({
+            "rule_id":item.rule_id,"severity":item.severity,"title":item.title,"category":"marketplace",
+            "description":item.description.or_else(||error.clone()).ok_or(INVALID)?,
+            "remediation":item.remediation,"file_path":slot(location),"line_number":null,"source":"native",
         }));
     }
-    Ok(Value::Array(out))
+    Ok(serde_json::json!({
+        "name":check.name,"passed":check.passed,"points":check.points,"max_points":check.max_points,
+        "applicable":check.applicable,"message":message,"findings":findings,"completed":true,
+    }))
 }
+
+#[path = "scanner_category_marketplace_chunks.rs"]
+mod chunks;
+pub(super) use chunks::{chunk, summary};
 
 #[cfg(test)]
 #[path = "scanner_category_marketplace_tests.rs"]

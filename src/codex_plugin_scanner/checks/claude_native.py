@@ -1,26 +1,24 @@
 """Bounded local observations for the native Claude category.
 
 Only shape facts and local string slot indices cross the subprocess boundary.
-The original check functions remain the prior-runtime compatibility path.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
 from ..ecosystems.types import NormalizedPackage
 from ..models import CheckResult
-from .category_native import CheckContract, NativeCategoryValidationError, run_native_category
+from .category_native import CheckContract, NativeCategoryValidationError
 from .category_observed_binding import require_observed_checks
+from .category_page import run_paged_category
 from .claude_category_binding import claude_bindings
+from .claude_chunked import _FACTS, _GROUPS, _fact_count, project_shared
 from .claude_observations import ClaudeObservation, ComponentsObservation, observe_components
+from .claude_package_chunked import project_package
 
-_MAX_PACKAGES = 32
-_MAX_FACTS = 512
-_MAX_NODES = 16384
-_MAX_DEPTH = 96
 _PATH_FIELDS = ("path", "pluginPath", "directory")
 
 
@@ -40,39 +38,34 @@ class _Slots:
         return self.indices[value]
 
 
-class _Budget:
-    def __init__(self) -> None:
-        self.nodes = 0
-        self.facts = 0
-
-    def add(self, *, nodes: int = 0, facts: int = 0) -> None:
-        self.nodes += nodes
-        self.facts += facts
-        if self.nodes > _MAX_NODES or self.facts > _MAX_FACTS:
-            raise _UnsupportedError
-
-
-def _path_shapes(value: object, budget: _Budget, depth: int = 0) -> list[dict[str, object]]:
-    """The original depth-first field order, without transmitting path values."""
-
-    if depth > _MAX_DEPTH:
-        raise _UnsupportedError
-    budget.add(nodes=1)
+def _path_shapes(value: object) -> list[dict[str, object]]:
+    """Observe paths in historical depth-first order without recursive stack growth."""
     rows: list[dict[str, object]] = []
-    if isinstance(value, dict):
-        for key, item in cast(dict[str, object], value).items():
-            if key in _PATH_FIELDS and isinstance(item, str):
-                budget.add(facts=1)
+    # Enter and leave markers retain ancestor identity without rejecting
+    # shared-but-acyclic containers. JSON manifests are normally acyclic.
+    pending = [(False, None, value)]
+    active: set[int] = set()
+    while pending:
+        leaving, key, item = pending.pop()
+        if leaving:
+            active.remove(id(item))
+            continue
+        if key in _PATH_FIELDS and isinstance(item, str):
+            if not item:
+                shape = "empty"
+            elif item.startswith("./"):
+                shape = "relative"
+            else:
                 shape = "other"
-                if not item:
-                    shape = "empty"
-                elif item.startswith("./"):
-                    shape = "relative"
-                rows.append({"field": key, "shape": shape})
-            rows.extend(_path_shapes(item, budget, depth + 1))
-    elif isinstance(value, list):
-        for item in cast(list[object], value):
-            rows.extend(_path_shapes(item, budget, depth + 1))
+            rows.append({"field": key, "shape": shape})
+        if isinstance(item, (dict, list)):
+            identity = id(item)
+            if identity in active:
+                raise RecursionError("Cyclic Claude manifest")
+            active.add(identity)
+            pending.append((True, None, item))
+            entries = item.items() if isinstance(item, dict) else ((None, v) for v in item)
+            pending.extend((False, k, v) for k, v in reversed(list(entries)))
     return rows
 
 
@@ -80,9 +73,7 @@ def _label(path: Path, package: NormalizedPackage) -> str:
     return str(path.relative_to(package.root_path)) if path.is_relative_to(package.root_path) else str(path)
 
 
-def _manifest_facts(
-    package: NormalizedPackage, slots: _Slots, budget: _Budget, *, include_components: bool
-) -> dict[str, object]:
+def _manifest_facts(package: NormalizedPackage, slots: _Slots) -> dict[str, object]:
     manifest = package.raw_manifest
     marketplace = package.package_kind == "marketplace"
     entry = package.manifest_entry_index
@@ -96,7 +87,6 @@ def _manifest_facts(
     plugins = manifest.get("plugins")
     strict_rows: list[str] | None = None
     if marketplace and isinstance(plugins, list):
-        budget.add(facts=len(plugins))
         strict_rows = []
         for plugin in cast(list[object], plugins):
             if not isinstance(plugin, dict) or "strict" not in plugin:
@@ -112,20 +102,6 @@ def _manifest_facts(
             "conflicts": slots.add(", ".join(conflicts)) if conflicts else None,
             "hooks_invalid": package.marketplace_hooks_invalid,
         }
-    budget.add(facts=6)
-    if include_components and not marketplace:
-        hooks = package.components.get("hooks", ())
-        skills = package.components.get("skills", ())
-        budget.add(facts=1 + len(hooks) + len(skills))
-        # A read can be inside the resolved root but outside its lexical path.
-        # The old checker forms a relative label only when it emits a finding;
-        # leave those uncommon spellings to that exact compatibility path.
-        if any(
-            not (package.root_path / path).is_relative_to(package.root_path)
-            for group in (hooks, skills)
-            for path in group
-        ):
-            raise _UnsupportedError
     manifest_label = ".claude-plugin/marketplace.json" if marketplace else ".claude-plugin/plugin.json"
     if package.manifest_path is not None:
         manifest_label = _label(package.manifest_path, package)
@@ -139,7 +115,7 @@ def _manifest_facts(
         "entry": entry_facts,
         "root_strict_present": "strict" in manifest if marketplace else False,
         "plugins_strict": strict_rows,
-        "paths": _path_shapes(manifest, budget),
+        "paths": _path_shapes(manifest),
     }
 
 
@@ -174,18 +150,17 @@ def prepare_claude_facts(
     shared: bool,
     observations: list[ClaudeObservation] | None = None,
 ) -> tuple[dict[str, object], Sequence[str]] | None:
-    if not packages or len(packages) > _MAX_PACKAGES or (not shared and len(packages) != 1):
+    if not packages or (not shared and len(packages) != 1):
         return None
     if shared and len({package.package_kind == "marketplace" for package in packages}) != 1:
         # The original strict zip raises for a mixed four/five-check group.
         return None
     slots = _Slots()
-    budget = _Budget()
     try:
-        rows = [_manifest_facts(package, slots, budget, include_components=include_components) for package in packages]
+        rows = [_manifest_facts(package, slots) for package in packages]
     except _UnsupportedError:
         return None
-    # All representability limits were checked without touching the filesystem.
+    # Observe each listed filesystem fact only once.
     # Observe each package once, in legacy package/manifest/hooks/skills order.
     for package, facts in zip(packages, rows, strict=True):
         exists = package.manifest_path is not None and package.manifest_path.exists()
@@ -204,7 +179,6 @@ def native_claude_checks(
     *,
     include_components: bool,
     shared: bool,
-    legacy: Callable[[Sequence[ClaudeObservation] | None], tuple[CheckResult, ...]],
 ) -> tuple[CheckResult, ...]:
     marketplace = bool(packages) and packages[0].package_kind == "marketplace"
     contracts = (
@@ -241,27 +215,17 @@ def native_claude_checks(
                 incomplete_rules=frozenset({"CLAUDE_HOOKS_UNCHECKED", "CLAUDE_SKILL_UNCHECKED"}),
             ),
         )
-    observations: list[ClaudeObservation] = []
-    prepared: list[tuple[dict[str, object], Sequence[str]]] = []
-    used_legacy = False
-
-    def prepare() -> tuple[dict[str, object], Sequence[str]] | None:
-        item = prepare_claude_facts(
-            packages, include_components=include_components, shared=shared, observations=observations
-        )
-        if item is not None:
-            prepared.append(item)
-        return item
-
-    def compatibility() -> tuple[CheckResult, ...]:
-        nonlocal used_legacy
-        used_legacy = True
-        return legacy(observations if observations else None)
-
-    result = run_native_category("claude", prepare, compatibility, contracts, allow_captured_fallback=True)
-    if not used_legacy:
-        if len(prepared) != 1:
-            raise NativeCategoryValidationError("Native category requires exactly one captured observation.")
-        facts, slots = prepared[0]
-        require_observed_checks(result, claude_bindings(facts, slots))
+    prepared = prepare_claude_facts(packages, include_components=include_components, shared=shared)
+    if prepared is None:
+        raise NativeCategoryValidationError("Claude category observation exceeds native transport bounds.")
+    facts, slots = prepared
+    package_facts = cast(list[dict[str, object]], facts["packages"])
+    oversized = len(package_facts) > _GROUPS or sum(_fact_count(row) for row in package_facts) > _FACTS
+    if shared and oversized:
+        result = project_shared(facts, slots, contracts)
+    elif oversized:
+        result = project_package(package_facts[0], slots, contracts)
+    else:
+        result = run_paged_category("claude", facts, slots, contracts)
+    require_observed_checks(result, claude_bindings(facts, slots))
     return result

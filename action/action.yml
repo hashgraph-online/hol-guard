@@ -241,6 +241,15 @@ runs:
           else
             python3 -P -m pip install "$LOCAL_SOURCE"
           fi
+          # Local source scans use the compiled runtime from this checkout.
+          if ! python3 -I -c 'from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers; raise SystemExit(not runtime_offers("native-scanner-category-page-v2", allow_bundled_helper=True))'; then
+            NATIVE_TARGET="$(mktemp -d "$ACTION_RUNTIME_ROOT/hol-guard-native-XXXXXX")"
+            (cd "$LOCAL_SOURCE/rust" && cargo build --release --bin hol-guard-runtime --target-dir "$NATIVE_TARGET")
+            NATIVE_BINARY="$NATIVE_TARGET/release/hol-guard-runtime"
+            if [ -f "$NATIVE_BINARY.exe" ]; then NATIVE_BINARY="$NATIVE_BINARY.exe"; fi
+            HOL_GUARD_NATIVE=force HOL_GUARD_NATIVE_BINARY="$NATIVE_BINARY" python3 -I -c 'from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers; raise SystemExit(not runtime_offers("native-scanner-category-page-v2", allow_bundled_helper=True))' || exit 1
+            printf 'HOL_GUARD_NATIVE=force\nHOL_GUARD_NATIVE_BINARY=%s\n' "$NATIVE_BINARY" >> "$GITHUB_ENV"
+          fi
         elif [ "$INSTALL_SOURCE" = "pypi" ]; then
           SCANNER_VERSION_FILE="$GITHUB_ACTION_PATH/scanner-version.txt"
           SCANNER_SHA256_FILE="$GITHUB_ACTION_PATH/scanner-sha256.txt"
@@ -341,11 +350,11 @@ runs:
             python3 -P -m pip install --no-deps "$GUARD_WHEEL_PATH"
           fi
           python3 -P -m pip install --no-deps "$WHEEL_PATH"
-          # For thin scanner wheels, optionally add the exact native payload
+          # For thin scanner wheels, add the exact native payload
           # pinned by the already digest- and provenance-verified pure core.
           if [ -n "$GUARD_WHEEL_PATH" ]; then
             case "$MODE" in
-              scan|lint|submit)
+              scan|lint|submit|verify)
                 # Earlier releases ship without the optional setup module.
                 BOOTSTRAP_MODULE=codex_plugin_scanner.action_native_bootstrap
                 HAS_BOOTSTRAP="$(python3 -I - "$GUARD_WHEEL_PATH" "$BOOTSTRAP_MODULE" <<'PY'
@@ -357,7 +366,8 @@ runs:
                 if [ "$HAS_BOOTSTRAP" = 0 ]; then
                   echo "This release has no native setup module. Using the installed scanner."
                 elif ! python3 -I -m "$BOOTSTRAP_MODULE" "$GUARD_WHEEL_PATH" "$SCANNER_VERSION"; then
-                  echo "Native scanner setup was unavailable; the scanner will continue." >&2
+                  echo "Required native scanner runtime could not be installed. Use a verified cached runtime for offline scans." >&2
+                  exit 1
                 fi
                 ;;
             esac

@@ -147,7 +147,7 @@ struct Skill {
     description: bool,
 }
 
-#[derive(Clone, Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq, Hash)]
 struct Finding {
     rule_id: &'static str,
     severity: &'static str,
@@ -217,9 +217,9 @@ impl Check {
 #[path = "scanner_category_claude_checks.rs"]
 mod checks;
 
-fn validate(input: &Input, slot_count: usize) -> bool {
+fn validate(input: &Input, slot_count: usize, max_packages: usize, max_facts: usize) -> bool {
     if input.packages.is_empty()
-        || input.packages.len() > MAX_PACKAGES
+        || input.packages.len() > max_packages
         || (!input.shared && input.packages.len() != 1)
     {
         return false;
@@ -262,7 +262,7 @@ fn validate(input: &Input, slot_count: usize) -> bool {
                 return false;
             }
         }
-        if facts > MAX_FACTS {
+        if facts > max_facts {
             return false;
         }
     }
@@ -270,45 +270,68 @@ fn validate(input: &Input, slot_count: usize) -> bool {
 }
 
 pub(crate) fn evaluate(facts: Value, slot_count: usize) -> Result<Value, &'static str> {
+    evaluate_bounded(facts, slot_count, MAX_PACKAGES, MAX_FACTS)
+}
+pub(crate) fn evaluate_bounded(
+    facts: Value,
+    slot_count: usize,
+    max_packages: usize,
+    max_facts: usize,
+) -> Result<Value, &'static str> {
     let input: Input = serde_json::from_value(facts).map_err(|_| INVALID)?;
-    if !validate(&input, slot_count) {
+    if !validate(&input, slot_count, max_packages, max_facts) {
         return Err(INVALID);
     }
     let categories: Vec<_> = input.packages.iter().map(checks::package).collect();
     let result = if input.shared {
-        let mut result = Vec::new();
-        for index in 0..categories[0].len() {
-            let checks = categories.iter().map(|checks| &checks[index]);
-            let failures = checks.clone().filter(|check| !check.passed).count();
-            let mut worst = (*checks
-                .clone()
-                .min_by_key(|check| (check.points, check.passed, !check.applicable))
-                .ok_or(INVALID)?)
-            .clone();
-            worst.passed = failures == 0;
-            worst.completed = checks.clone().all(|check| check.completed);
-            if failures != 0 {
-                worst.message = format!(
-                    "{failures} of {} Claude plugin entries failed.",
-                    categories.len()
-                );
-            }
-            worst.findings.clear();
-            for check in checks {
-                for finding in &check.findings {
-                    if !worst.findings.contains(finding) {
-                        worst.findings.push(finding.clone());
-                    }
-                }
-            }
-            result.push(worst);
-        }
-        result
+        aggregate(&categories)?
+            .into_iter()
+            .map(|(check, _)| check)
+            .collect()
     } else {
         categories.into_iter().next().ok_or(INVALID)?
     };
     serde_json::to_value(result).map_err(|_| INVALID)
 }
+
+fn aggregate(categories: &[Vec<Check>]) -> Result<Vec<(Check, usize)>, &'static str> {
+    let mut result = Vec::new();
+    for index in 0..categories[0].len() {
+        let checks = categories.iter().map(|checks| &checks[index]);
+        let failures = checks.clone().filter(|check| !check.passed).count();
+        let mut worst = (*checks
+            .clone()
+            .min_by_key(|check| (check.points, check.passed, !check.applicable))
+            .ok_or(INVALID)?)
+        .clone();
+        worst.passed = failures == 0;
+        worst.completed = checks.clone().all(|check| check.completed);
+        if failures != 0 {
+            worst.message = format!(
+                "{failures} of {} Claude plugin entries failed.",
+                categories.len()
+            );
+        }
+        worst.findings.clear();
+        let mut seen = std::collections::HashSet::new();
+        for check in checks {
+            for finding in &check.findings {
+                if seen.insert(finding) {
+                    worst.findings.push(finding.clone());
+                }
+            }
+        }
+        result.push((worst, failures));
+    }
+    Ok(result)
+}
+
+#[path = "scanner_category_claude_chunks.rs"]
+mod chunks;
+pub(crate) use chunks::{shared_chunk, shared_summary};
+#[path = "scanner_category_claude_package_chunks.rs"]
+mod package_chunks;
+pub(crate) use package_chunks::{package_chunk, package_summary};
 
 #[cfg(test)]
 #[path = "scanner_category_claude_tests.rs"]

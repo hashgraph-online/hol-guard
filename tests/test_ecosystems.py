@@ -5,8 +5,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner.checks.gemini import check_context_and_mcp
+from codex_plugin_scanner.checks.gemini import run_gemini_checks
 from codex_plugin_scanner.checks.opencode import check_opencode_config, check_opencode_plugins
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
@@ -1148,7 +1147,9 @@ def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path, mo
     assert "permissions" in check.message
 
 
-def test_gemini_context_file_outside_repo_is_rejected_even_when_it_exists(tmp_path: Path) -> None:
+def test_gemini_context_file_outside_repo_is_rejected_even_when_it_exists(
+    tmp_path: Path, native_hook_force: Path
+) -> None:
     outside_file = tmp_path.parent / "outside-context.md"
     outside_file.write_text("secret", encoding="utf-8")
     package = NormalizedPackage(
@@ -1158,7 +1159,7 @@ def test_gemini_context_file_outside_repo_is_rejected_even_when_it_exists(tmp_pa
         raw_manifest={"contextFileName": "../outside-context.md"},
     )
 
-    result = check_context_and_mcp(package)
+    result = run_gemini_checks(package)[2]
 
     assert result.passed is False
     assert any("contextFileName" in finding.description for finding in result.findings)
@@ -1182,7 +1183,7 @@ def test_opencode_plugin_reference_outside_repo_is_rejected_even_when_it_exists(
 
 
 def test_gemini_context_file_resolve_runtime_error_is_rejected_without_crashing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_hook_force: Path
 ) -> None:
     original_resolve = Path.resolve
 
@@ -1199,7 +1200,7 @@ def test_gemini_context_file_resolve_runtime_error_is_rejected_without_crashing(
         raw_manifest={"contextFileName": "./loop"},
     )
 
-    result = check_context_and_mcp(package)
+    result = run_gemini_checks(package)[2]
 
     assert result.passed is False
     assert any(finding.rule_id == "GEMINI_CONTEXT_FILE_UNSAFE" for finding in result.findings)

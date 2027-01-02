@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from codex_plugin_scanner.checks import claude, claude_native
+from codex_plugin_scanner.checks import claude_native
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import CheckResult
+from tests import scanner_claude_historical as claude
 
 
 def _write(root: Path, path: str, text: str) -> Path:

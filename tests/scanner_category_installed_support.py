@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import replace
 from pathlib import Path
 from zipfile import ZipFile
 
-import pytest
-
 import codex_plugin_scanner
+import pytest
+from codex_plugin_scanner import scanner
 from codex_plugin_scanner.checks import category_native, claude, code_quality, gemini, opencode
 from codex_plugin_scanner.checks import marketplace as codex_marketplace_checks
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.models import ScanOptions, ScanResult
 from codex_plugin_scanner.scanner import scan_plugin
+from tests import scanner_claude_historical as historical_claude
+from tests import scanner_gemini_historical as historical_gemini
+from tests import scanner_marketplace_historical as historical_marketplace
 from tests.scanner_claude_category_fixtures import cases, legacy, oracle_vectors
 from tests.scanner_kimi_category_installed_support import assert_installed_kimi
 
@@ -76,6 +80,11 @@ def assert_installed_categories(
     with ZipFile(wheel) as archive:
         for relative in (
             "checks/category_native.py",
+            "checks/category_page.py",
+            "checks/claude_chunked.py",
+            "checks/claude_package_chunked.py",
+            "checks/gemini_chunked.py",
+            "checks/marketplace_chunked.py",
             "checks/claude.py",
             "checks/claude_native.py",
             "checks/claude_observations.py",
@@ -100,10 +109,22 @@ def assert_installed_categories(
     for category in (*categories, "marketplace", "code-quality", "opencode"):
         assert (f"native-scanner-{category}-category-v1" in status.capabilities.features) == (kind == "current")
 
+    helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 20)
+    assert helper.identity and helper.manifest and helper.capabilities
+    assert "native-scanner-category-page-v2" in helper.capabilities.features
+    assert ("native-scanner-category-page-v2" in status.capabilities.features) == (kind == "current")
+    category_binary = selected_binary if kind == "current" else helper.identity.path.resolve()
+    for module, old in (
+        (claude, "_legacy_run_claude_checks"),
+        (claude, "_legacy_run_shared_claude_checks"),
+        (gemini, "_legacy_gemini_checks"),
+        (codex_marketplace_checks, "_legacy_run_marketplace_checks"),
+    ):
+        assert not hasattr(module, old)
     fixtures = [_fixture(tmp_path / category, category) for category in categories]
     expected = (
-        claude._legacy_run_claude_checks(fixtures[0]),
-        gemini._legacy_gemini_checks(fixtures[1]),
+        historical_claude._legacy_run_claude_checks(fixtures[0]),
+        historical_gemini._legacy_gemini_checks(fixtures[1]),
     )
     oracle_root = tmp_path / "claude-marketplace"
     oracle_name = "scanner_category_claude_parity.json"
@@ -134,10 +155,10 @@ def assert_installed_categories(
         ),
         encoding="utf-8",
     )
-    expected_codex_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(codex_marketplace)
+    expected_codex_marketplace = historical_marketplace._legacy_run_marketplace_checks(codex_marketplace)
     absent_marketplace = tmp_path / "empty-marketplace"
     absent_marketplace.mkdir()
-    expected_absent_marketplace = codex_marketplace_checks._legacy_run_marketplace_checks(absent_marketplace)
+    expected_absent_marketplace = historical_marketplace._legacy_run_marketplace_checks(absent_marketplace)
     quality = tmp_path / "quality"
     quality.mkdir()
     (quality / "PRIVATE_quality.ts").write_text(
@@ -151,14 +172,19 @@ def assert_installed_categories(
     scan_options = ScanOptions(ecosystem="auto", cisco_skill_scan="off", cisco_mcp_scan="off")
     with monkeypatch.context() as prior:
         prior.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
+        prior.setattr(scanner, "run_claude_checks", historical_claude._legacy_run_claude_checks)
+        prior.setattr(scanner, "run_shared_claude_checks", historical_claude._legacy_run_shared_claude_checks)
+        prior.setattr(scanner, "run_gemini_checks", historical_gemini._legacy_gemini_checks)
+        prior.setattr(scanner, "run_marketplace_checks", historical_marketplace._legacy_run_marketplace_checks)
         expected_scan = _stable(scan_plugin(multi, scan_options))
     assert set(categories) <= set(expected_scan.ecosystems)
     calls: list[str] = []
     original = native_runtime._run_native_process
 
     def observe(path, args, **kwargs):
-        if args == ("scanner-category-validation", "--stdin"):
-            assert Path(path).resolve() == selected_binary
+        if args in (("scanner-category-validation", "--stdin"), ("scanner-category-validation-page", "--stdin")):
+            expected_runtime = category_binary if args[0].endswith("-page") else selected_binary
+            assert Path(path).resolve() == expected_runtime
             wire = kwargs["input_text"]
             assert isinstance(wire, str)
             for private in ("private-", "PRIVATE_", "example.invalid", str(tmp_path)):
@@ -173,14 +199,8 @@ def assert_installed_categories(
     with monkeypatch.context() as patches:
         patches.setattr(native_runtime, "_run_native_process", observe)
         if kind == "current":
-            patches.setattr(claude, "_legacy_run_claude_checks", no_legacy)
-            patches.setattr(claude, "_legacy_run_shared_claude_checks", no_legacy)
-            patches.setattr(gemini, "_legacy_gemini_checks", no_legacy)
             for name in ("check_no_eval", "check_no_shell_injection", "_project_eval", "_project_shell"):
                 patches.setattr(code_quality, name, no_legacy)
-            patches.setattr(codex_marketplace_checks, "_legacy_run_marketplace_checks", no_legacy)
-            for check in ("check_marketplace_json", "check_policy_fields", "check_sources_safe"):
-                patches.setattr(codex_marketplace_checks, check, no_legacy)
         result = (
             claude.run_claude_checks(fixtures[0]),
             gemini.run_gemini_checks(fixtures[1]),
@@ -190,7 +210,10 @@ def assert_installed_categories(
         assert codex_marketplace_checks.run_marketplace_checks(absent_marketplace) == expected_absent_marketplace
         assert calls == before_absent
         actual_quality = code_quality.run_code_quality_checks(quality)
+        before_scan = len(calls)
         actual_scan = _stable(scan_plugin(multi, scan_options))
+        scan_calls = calls[before_scan:]
+        after_scan = len(calls)
         marketplace = claude.run_claude_checks(marketplace_packages[0], include_components=marketplace_include)
         shared_marketplace = claude.run_shared_claude_checks(shared_packages)
     assert actual_quality == expected_quality
@@ -199,14 +222,17 @@ def assert_installed_categories(
     assert shared_marketplace == expected_shared
     assert actual_scan == expected_scan
     assert result == expected
-    expected_calls = [*categories, "marketplace", *categories, "claude", "claude"]
+    legacy_calls = {"code-quality", "operational-security", "best-practices"}
+    assert [name for name in calls[:before_scan] if name not in legacy_calls] == [
+        *categories,
+        "marketplace",
+    ]
+    assert set(categories) <= set(scan_calls)
+    assert [name for name in calls[after_scan:] if name not in legacy_calls] == ["claude", "claude"]
     if kind == "current":
-        assert [
-            name for name in calls if name not in {"code-quality", "operational-security", "best-practices"}
-        ] == expected_calls
         assert calls.count("code-quality") == 3
     else:
-        assert calls == []
+        assert not legacy_calls.intersection(calls)
     assert Path(category_native.__file__).resolve().is_relative_to(package)
 
     assert_installed_kimi(kind, tmp_path, monkeypatch, wheel, selected_binary)

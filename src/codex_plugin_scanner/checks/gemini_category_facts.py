@@ -9,11 +9,6 @@ from ..ecosystems.types import NormalizedPackage
 from ..path_support import is_safe_relative_path
 from .security_mcp_transport import mcp_transport_url_hardened
 
-# The public category transport has a larger byte ceiling. This finite subset
-# gives a conservative pre-observation bound and leaves legacy over-cap intact.
-_MAX_FACTS = 512
-_MAX_VERSION = 4096
-
 
 @dataclass(frozen=True, slots=True)
 class GeminiObservation:
@@ -34,11 +29,19 @@ class GeminiObservation:
             chars: list[str] = []
             for char in self.version:
                 if char.isdecimal():
-                    chars.append("0")
+                    kind = "0"
                 elif char in ".\n":
-                    chars.append(char)
+                    kind = char
                 else:
-                    chars.append("x")
+                    kind = "x"
+                # The parser's decimal-run length does not affect the native
+                # syntax predicate. Preserve enough shape to prove any
+                # longer normalized sequence invalid without sending the value.
+                if kind == "0" and chars and chars[-1] == "0":
+                    continue
+                chars.append(kind)
+                if len(chars) == 7:
+                    break
             decimal = "".join(chars)
         return (
             {
@@ -99,16 +102,12 @@ def _exclude_tools_valid(value: object) -> bool:
     return value is None or (isinstance(value, list) and all(isinstance(item, str) for item in value))
 
 
-def prepare_gemini_observation(
-    package: NormalizedPackage, parse_toml: Callable[[str], object]
-) -> GeminiObservation | None:
+def prepare_gemini_observation(package: NormalizedPackage, parse_toml: Callable[[str], object]) -> GeminiObservation:
     manifest = package.raw_manifest
     version = nonblank_text(manifest.get("version"))
     paths = tuple(package.components.get("commands", ()))
     servers = manifest.get("mcpServers")
     urls = mcp_urls(servers)
-    if len(paths) > _MAX_FACTS or len(urls) > _MAX_FACTS or (version is not None and len(version) > _MAX_VERSION):
-        return None
     context = nonblank_text(manifest.get("contextFileName"))
     # The same reads/observations are ordered exactly as the legacy category.
     command_valid = command_observation(package, paths, parse_toml)

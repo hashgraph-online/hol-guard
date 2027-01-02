@@ -3,11 +3,19 @@
 import tempfile
 from pathlib import Path
 
-from codex_plugin_scanner.checks.marketplace import (
-    check_marketplace_json,
-    check_policy_fields,
-    run_marketplace_checks,
-)
+import pytest
+from codex_plugin_scanner.checks.marketplace import run_marketplace_checks
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
+
+
+def check_marketplace_json(root: Path):
+    return run_marketplace_checks(root)[0]
+
+
+def check_policy_fields(root: Path):
+    return run_marketplace_checks(root)[1]
+
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
