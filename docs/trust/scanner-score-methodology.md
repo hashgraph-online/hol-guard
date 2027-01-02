@@ -319,8 +319,11 @@ Each calibration case records completed and applicable check counts, `checkCover
 zero points. If `coveragePercent` drops, compare the fingerprints to see whether the checks
 also changed. Comparisons skip these five measurements when an older baseline lacks them.
 
-With the `cisco-mcp` dependency group installed and MCP containment available, add
-`--include-behavior` to measure accuracy in the high-confidence bucket. It runs read-only discovery
+With the `cisco-mcp` dependency group installed, MCP containment available, and the
+matching native scanner runtime installed, add `--include-behavior` to measure
+accuracy in the high-confidence bucket. From a source checkout, build the native
+runtime and explicitly select that executable with `HOL_GUARD_NATIVE=force` and
+`HOL_GUARD_NATIVE_BINARY`. It runs read-only discovery
 against a bundled local fixture while checking a labeled pair of workflow configurations. If the
 analyzer or contained probe cannot produce high-confidence evidence, the two cases count as unavailable.
 The default run uses static checks only.
