@@ -1,4 +1,5 @@
 """Hydrate exact native YAML values that JSON cannot carry directly."""
+
 from __future__ import annotations
 
 import json

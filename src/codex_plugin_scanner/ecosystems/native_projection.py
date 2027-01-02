@@ -82,7 +82,8 @@ def _decode_tree(value: object) -> object:
         return {
             _decode(str(k)): (
                 v
-                if k in {
+                if k
+                in {
                     "raw_manifest_json",
                     "entry_json",
                     "component_manifests_json",
