@@ -52,6 +52,27 @@ fn managed_settings(ctx: &Ctx) -> PathBuf {
     PathBuf::from("/etc/claude-code/managed-settings.json")
 }
 
+/// The managed settings files, highest precedence first. Claude Code reads
+/// `managed-settings.json`, then each visible `*.json` file of the
+/// `managed-settings.d` folder beside it in name order, and a later file wins.
+fn managed_files(ctx: &Ctx) -> Vec<PathBuf> {
+    let base = managed_settings(ctx);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(ctx.absolute(&base.with_extension("d")))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.ends_with(".json") && !name.starts_with('.')
+        })
+        .map(|entry| entry.path())
+        .collect();
+    files.sort_unstable_by(|left, right| right.cmp(left));
+    files.push(base);
+    files
+}
+
 /// The bytes of a regular settings file no larger than
 /// [`MAX_SETTINGS_BYTES`]. Devices, FIFOs, directories and oversized files are
 /// not read.
@@ -89,6 +110,21 @@ impl Layer {
     fn flag(&self, key: &str) -> Option<bool> {
         self.settings.get(key)?.as_bool()
     }
+
+    /// Whether this file reaches every project, not only one.
+    fn everywhere(&self) -> bool {
+        matches!(self.scope, "managed" | "user")
+    }
+
+    /// Claude's sandbox switch, when this file sets it. An unreadable value
+    /// counts as on in managed settings; Claude Code skips it elsewhere.
+    fn sandbox(&self) -> Option<bool> {
+        match self.settings.pointer("/sandbox/enabled")? {
+            Value::Bool(on) => Some(*on),
+            Value::Null => None,
+            _ => (self.scope == "managed").then_some(true),
+        }
+    }
 }
 
 /// Highest precedence first, as Claude Code documents it. `user` is the
@@ -100,7 +136,10 @@ fn layers(ctx: &Ctx, settings: &Path, user: Value) -> Vec<Layer> {
         path,
         guard_writes: false,
     };
-    let mut layers = vec![other("managed", managed_settings(ctx))];
+    let mut layers: Vec<Layer> = managed_files(ctx)
+        .into_iter()
+        .map(|path| other("managed", path))
+        .collect();
     if let Some(workspace) = &ctx.workspace {
         let project = workspace.join(".claude");
         layers.push(other("project_local", project.join("settings.local.json")));
@@ -148,8 +187,11 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
             ),
         }));
     }
-    let managed = &layers[0];
-    if managed.flag("allowManagedHooksOnly") == Some(true) {
+    let managed_only = layers
+        .iter()
+        .filter(|layer| layer.scope == "managed")
+        .find_map(|layer| Some((layer, layer.flag("allowManagedHooksOnly")?)));
+    if let Some((managed, true)) = managed_only {
         found.push(json!({
             "code": "managed_hooks_only",
             "scope": managed.scope,
@@ -180,18 +222,28 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
 /// sandbox without the exclusions Guard's box needs.
 pub(super) fn hooks_blocked(ctx: &Ctx, settings: &Path, user: &Value) -> bool {
     let layers = layers(ctx, settings, user.clone());
-    // The highest-precedence file that sets the switch decides; a value that
-    // is not a boolean counts as on. Claude Code joins the exclusion lists.
-    let sandboxed = !ctx.windows
-        && layers
-            .iter()
-            .find_map(|layer| layer.settings.pointer("/sandbox/enabled"))
-            .is_some_and(|enabled| *enabled != Value::Bool(false));
-    !overrides(ctx, &layers, settings).is_empty()
-        || (sandboxed
-            && !layers
-                .iter()
-                .any(|layer| claude_sandbox_exclusion::present(&layer.settings)))
+    !overrides(ctx, &layers, settings).is_empty() || (!ctx.windows && sandbox_blocks(&layers))
+}
+
+/// Whether Claude's sandbox is on without an exclusion that covers the hooks.
+/// The highest-precedence file that sets the switch decides. Guard's hooks run
+/// in every project, so a sandbox that is on everywhere needs an exclusion
+/// that applies everywhere; Claude Code can also ignore a project's
+/// exclusions when managed settings turn the sandbox on. A project that turns
+/// it on by itself may bring its own.
+fn sandbox_blocks(layers: &[Layer]) -> bool {
+    if layers.iter().find_map(Layer::sandbox) != Some(true) {
+        return false;
+    }
+    let everywhere = layers
+        .iter()
+        .filter(|layer| layer.everywhere())
+        .find_map(Layer::sandbox)
+        == Some(true);
+    !layers
+        .iter()
+        .filter(|layer| layer.everywhere() || !everywhere)
+        .any(|layer| claude_sandbox_exclusion::present(&layer.settings))
 }
 
 /// The uninstall command for this install. It names the same home and Guard

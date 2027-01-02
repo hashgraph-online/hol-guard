@@ -1,6 +1,8 @@
 //! `live_hook_verification` of a Claude Code install whose settings changed
 //! after Guard recorded them.
 
+use std::path::PathBuf;
+
 use super::*;
 
 /// An install whose proof covers `settings.json` and one file only Guard writes.
@@ -196,11 +198,38 @@ fn a_sandbox_that_lost_guards_exclusions_is_not_verified() {
     }
     fs::write(&managed, json!({"sandbox": {"enabled": "yes"}}).to_string()).unwrap();
     assert!(!install.after(|settings| settings["sandbox"] = json!({"enabled": false})));
+    // Claude Code skips a switch it cannot read outside managed settings.
+    fs::write(&managed, json!({"sandbox": {"enabled": null}}).to_string()).unwrap();
+    for unread in [json!(null), json!("yes")] {
+        assert!(install.after(|settings| settings["sandbox"] = json!({"enabled": unread})));
+    }
+}
+
+#[test]
+fn managed_drop_in_files_outrank_the_managed_settings_file() {
+    let install = Install::new(false);
+    let root = &install.home.root;
+    let drop_ins = root.join("managed-settings.d");
+    fs::create_dir_all(&drop_ins).unwrap();
+    let verified = || install.after(|settings| settings["theme"] = json!("dark"));
+    let write = |path: PathBuf, settings: Value| fs::write(path, settings.to_string()).unwrap();
+    for key in ["disableAllHooks", "allowManagedHooksOnly"] {
+        write(root.join("managed-settings.json"), json!({key: true}));
+        write(drop_ins.join("10-first.json"), json!({key: false}));
+        assert!(verified());
+        write(drop_ins.join("20-second.json"), json!({key: true}));
+        assert!(!verified());
+        fs::remove_file(drop_ins.join("20-second.json")).unwrap();
+        // Claude Code ignores hidden files and other extensions.
+        write(drop_ins.join(".hidden.json"), json!({key: true}));
+        write(drop_ins.join("30-third.txt"), json!({key: true}));
+        assert!(verified());
+    }
 }
 
 #[test]
 #[cfg(unix)]
-fn sandbox_exclusions_count_from_the_workspace_settings_too() {
+fn a_workspace_exclusion_covers_only_a_sandbox_the_workspace_turns_on() {
     let mut install = Install::new(false);
     let workspace = install.home.root.join("workspace");
     let project = workspace.join(".claude");
@@ -218,15 +247,33 @@ fn sandbox_exclusions_count_from_the_workspace_settings_too() {
     }))
     .unwrap();
     install.written = serde_json::from_str(&after(&answer["files"][0])).unwrap();
-    let sandbox = install.written["sandbox"].clone();
-    assert!(sandbox["excludedCommands"].is_array());
-    let lost = |settings: &mut Value| settings["sandbox"] = json!({"enabled": true});
+    let excluded = install.written["sandbox"]["excludedCommands"].clone();
+    assert!(excluded.is_array());
+    let write = |path: PathBuf, sandbox: Value| {
+        fs::write(path, json!({"sandbox": sandbox}).to_string()).unwrap();
+    };
+    let lost = |settings: &mut Value| settings["sandbox"] = json!({});
+    let lost_and_on = |settings: &mut Value| settings["sandbox"] = json!({"enabled": true});
+
+    write(project.join("settings.json"), json!({"enabled": true}));
+    assert!(install.after(|settings| settings["theme"] = json!("dark")));
     assert!(!install.after(lost));
-    fs::write(
+    write(
         project.join("settings.json"),
-        json!({"sandbox": sandbox}).to_string(),
-    )
-    .unwrap();
+        json!({"enabled": true, "excludedCommands": excluded}),
+    );
+    assert!(install.after(lost));
+
+    // The hooks also run in projects without that exclusion.
+    assert!(!install.after(lost_and_on));
+    // Claude Code can ignore it when managed settings turn the sandbox on.
+    let managed = install.home.root.join("managed-settings.json");
+    write(managed.clone(), json!({"enabled": true}));
+    assert!(!install.after(lost));
+    write(
+        managed,
+        json!({"enabled": true, "excludedCommands": excluded}),
+    );
     assert!(install.after(lost));
 }
 
