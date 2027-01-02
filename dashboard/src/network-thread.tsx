@@ -305,10 +305,11 @@ export default function OverviewConversation({
     {failed && <p role="alert">Couldn’t check project access. <button onClick={retry}>Try again</button></p>}
     {readFailed && !disabled && <p role="status">Checking the conversation again…</p>}
   </>;
-  if (appsFirst) return <>{panel}{trouble}</>;
   return <>
     {panel}
-    <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
+    {!paused && delivery.direct}
+    {appsFirst && trouble}
+    {!appsFirst && <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Try it here"}</h4>
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp}
         shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}
@@ -494,6 +495,6 @@ export default function OverviewConversation({
           onConfirm={(credentials) => void send(credentials)}
         />
       )}
-    </section>
+    </section>}
   </>;
 }

@@ -45,7 +45,7 @@ function currentAttempt(key: string) {
 
 type Props = {
   pairKey: string;
-  network: string; epoch?: number | null; project?: ContextWorkspaceScope;
+  network: string; epoch?: number | null; project: ContextWorkspaceScope;
   routes: { key_id: string; uaid: string; local_label: string }[];
 };
 
@@ -63,7 +63,7 @@ export function PeerPermission(props: Props) {
 }
 
 function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
-  const scope = project?.scope_id;
+  const scope = project.scope_id;
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
   const [coordinate, setCoordinate] = useState(() => currentAttempt(pairKey)?.coordinate ?? false);
@@ -180,9 +180,8 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   let label = retry?.started && !pending ? "Retry invitations" : "Allow for one hour";
   if (pending && !expired) label = error ? "Retry delivery" : "Check delivery";
   if (busy) label = "Checking…";
-  return <details className="rounded-xl border border-slate-200 px-3">
-    <summary className="cursor-pointer py-3 font-medium">Let {names} ask each other</summary>
-    <div className="space-y-2 pb-3">
+  return <>
+    <div className="space-y-2">
       <p>{detail}</p>
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={coordinate}
@@ -190,20 +189,20 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
           onChange={e => setCoordinate(e.target.checked)} />
         Also let them ask for help and reviews{retry?.introduce === false ? " on shared tasks" : ", including help with new tasks"}.
       </label>
-      <p>Use two agents linked to your Guard account. They’ll see each other’s name. Your draft stays here.</p>
-      <p>Send the invitations first, then confirm the other agent in each private chat.</p>
-      {routes.map(route => <InboxChecks key={route.key_id} network={network} device={route.key_id} direct label={route.local_label} />)}
+      <p>They’ll see each other’s name. Your draft stays here.</p>
       {expired ? <p>Permission ended.</p> : pending && <p>Ends at {new Date(pending.expires_at).toLocaleTimeString()}.</p>}
       {status && !expired && <p role="status">{status}</p>}
       {error && <p role="alert">{error}</p>}
-      {!scope && <p role="status">Choose a sending project above to allow direct questions.</p>}
-      {scope && epoch == null && <p role="status">Waiting for Guard to verify both memberships.</p>}
+      {epoch == null && <p role="status">Waiting for Guard to verify both memberships.</p>}
       <ActionButton variant="outline" disabled={busy || !!gate || !scope || epoch == null} onClick={() => void connect()}>
         {label}
       </ActionButton>
+      <p>After you send the invitations, open each agent’s original account. Use the steps below to confirm the other agent in each private chat.</p>
+      {routes.map(route => <InboxChecks key={route.key_id} network={network} device={route.key_id} direct label={route.local_label} />)}
+      <p>Try it in <bdi>{routes[0].local_label}</bdi>’s chat. Ask “Check on <bdi>{routes[1].local_label}</bdi>.” You’ll get the last update they chose to share, or a message that there’s no update yet.</p>
     </div>
-    {gate && project && <SettingsSaveProofModal open mode="verify-save" gate={gate}
+    {gate && <SettingsSaveProofModal open mode="verify-save" gate={gate}
       title="Allow direct questions" detail={detail + " This permission applies to " + project.workspace + " on this device."} confirmLabel="Allow for one hour"
       pending={busy} error={error || null} onCancel={() => { setGate(undefined); setError(""); }} onConfirm={proof => void connect(proof)} />}
-  </details>;
+  </>;
 }
