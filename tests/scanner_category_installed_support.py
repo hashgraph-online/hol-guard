@@ -226,7 +226,6 @@ def assert_installed_categories(
     assert [name for name in calls[:before_scan] if name not in legacy_calls] == [
         *categories,
         "marketplace",
-        "marketplace",
     ]
     assert set(categories) <= set(scan_calls)
     assert [name for name in calls[after_scan:] if name not in legacy_calls] == ["claude", "claude"]
