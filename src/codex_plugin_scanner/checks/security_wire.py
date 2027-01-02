@@ -151,7 +151,10 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
     if py["state"] == "native_fact_limit":
         raise SecurityProjectionError("Native Python fact collection incomplete")
     if py["state"] == "parsed":
-        py = pack_facts(py)
+        try:
+            py = pack_facts(py)
+        except MemoryError as error:
+            raise SecurityProjectionError("Native Python observation allocation failed") from error
     python_symbolic = sorted(python_symbolic_reference_spans(path, text))
     workflow = workflow_shell_sources(path, text)
     if len(path.parts) > 256:

@@ -143,3 +143,36 @@ def test_nested_lambda_observations_use_shared_membership(depth: int, long_names
 def test_invalid_function_observations_raise_value_error(value: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="Invalid parser observation functions"):
         python_facts.pack_facts(value)
+
+
+def test_long_conditional_observations_share_branch_tails() -> None:
+    content = "import os\nif x: pass\n" + "elif x: pass\n" * 4000 + "os.getenv('SYNTHETIC_TOKEN')\n"
+    result = receipt(Path("fixture.py"), content)
+    if python_facts.collect(content)["state"] == "parse_or_fact_limit":
+        assert result["python_state"] == "parse_or_fact_limit" and result["python_incomplete"]
+    else:
+        assert result["python_lines"] == [4003]
+        assert not result["python_incomplete"]
+
+
+def test_long_conditional_chain_with_live_literal_bindings() -> None:
+    bindings = "".join(f"v{index}='PUBLIC_FLAG'\n" for index in range(1200))
+    content = (
+        "import os\n" + bindings + "if flag: pass\n" + "elif flag: pass\n" * 2400 + "os.getenv('SYNTHETIC_TOKEN')\n"
+    )
+    assert len(content) < 128 * 1024
+    result = receipt(Path("fixture.py"), content)
+    if python_facts.collect(content)["state"] == "parse_or_fact_limit":
+        assert result["python_state"] == "parse_or_fact_limit" and result["python_incomplete"]
+    else:
+        assert result["python_lines"] == [3603]
+        assert not result["python_incomplete"]
+
+
+def test_parser_packing_allocation_failure_is_not_a_clean_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_value):
+        raise MemoryError
+
+    monkeypatch.setattr(security_wire, "pack_facts", fail)
+    with pytest.raises(security_wire.SecurityProjectionError, match="allocation failed"):
+        security_wire.request_for_file(Path("fixture.py"), "import os\nos.getenv('SYNTHETIC_TOKEN')", declared=False)

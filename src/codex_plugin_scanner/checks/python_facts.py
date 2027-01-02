@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import cast
 
+from .python_fact_wire import IfChain
 from .python_fact_wire import pack_facts as pack_facts
 
 MAX_RUNTIME_SOURCE = 128 * 1024
@@ -231,10 +232,8 @@ class ParserFacts:
         if isinstance(n, ast.If):
             branch = {"test": self.node(n.test), "body": self.nodes(n.body)}
             alternative = self.nodes(n.orelse)
-            if len(alternative) == 1 and isinstance(alternative[0], dict) and "IfChain" in alternative[0]:
-                tail = alternative[0]["IfChain"]
-                return _tag("IfChain", {"branches": [branch, *tail["branches"]], "alternative": tail["alternative"]})
-            return _tag("IfChain", {"branches": [branch], "alternative": alternative})
+            tail = alternative[0] if len(alternative) == 1 and isinstance(alternative[0], IfChain) else alternative
+            return IfChain(branch, tail)
         if isinstance(n, (ast.For, ast.AsyncFor, ast.While)):
             test = n.test if isinstance(n, ast.While) else n.iter
             body = n.body if isinstance(n, ast.While) else [n.target, *n.body]
@@ -372,12 +371,14 @@ def collect(content):
         return {"state": "size_limit"}
     try:
         tree = ast.parse(content)
+    except MemoryError:
+        return {"state": "native_fact_limit"}
     except (SyntaxError, ValueError, RecursionError, OverflowError, UnicodeError):
         return {"state": "parse_or_fact_limit"}
     try:
         facts = ParserFacts(tree)
         root = facts.node(tree)
-    except (FactLimitError, RecursionError, OverflowError):
+    except (FactLimitError, RecursionError, OverflowError, MemoryError):
         # A legitimate Python parse can exceed the transport's fact shape.
         # Preserve the incomplete state so the scanner refuses an unchecked result.
         return {"state": "native_fact_limit"}

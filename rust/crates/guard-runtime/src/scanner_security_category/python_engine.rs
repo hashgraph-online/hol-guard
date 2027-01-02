@@ -11,6 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "python_scope_lifetime.rs"]
 mod lifetime;
 use lifetime::{branch, consume_deferred, finish, pin_deferred, Frame};
+#[path = "python_if_chain.rs"]
+mod if_chain;
+use if_chain::ChainCursor;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,8 +143,10 @@ enum Task<'a> {
     BindDefinition(&'a str, usize, usize),
     BindValues(&'a str, BindingValues, usize),
     Fork(&'a Node, usize),
-    VisitIfChain(&'a [IfBranch], &'a [Node], usize),
-    ForkIfChain(&'a [IfBranch], &'a [Node], usize),
+    VisitIfChain(ChainCursor<'a>),
+    ForkIfChain(ChainCursor<'a>),
+    CollectIfArm(ChainCursor<'a>, usize),
+    FinishIfChain(usize, usize, Scope),
     ClassBody(&'a str, &'a [Node], usize),
 }
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -221,24 +226,13 @@ pub fn analyze(
                     out.incomplete = true;
                 }
             }
-            Task::VisitIfChain(branches, alternative, scope) => {
-                if let Some((first, _)) = branches.split_first() {
-                    stack.push(Task::ForkIfChain(branches, alternative, scope));
-                    stack.push(Task::Visit(&first.test, scope));
-                } else {
-                    push(&mut stack, alternative, scope);
-                }
-            }
-            Task::ForkIfChain(branches, alternative, scope) => {
-                if let Some((branch_head, rest)) = branches.split_first() {
-                    let first = branch(&mut scopes, scope);
-                    let second = branch(&mut scopes, scope);
-                    stack.push(Task::Join(vec![first, second], scope));
-                    stack.push(Task::VisitIfChain(rest, alternative, second));
-                    push(&mut stack, &branch_head.body, first);
-                } else {
-                    out.incomplete = true;
-                }
+            Task::VisitIfChain(cursor) => cursor.visit(&mut stack, &mut out),
+            Task::ForkIfChain(cursor) => cursor.fork(&mut stack, &mut scopes, &mut out),
+            Task::CollectIfArm(cursor, arm) => cursor.collect(arm, &mut stack, &mut scopes),
+            Task::FinishIfChain(root, active, mut accumulated) => {
+                let state = std::mem::take(&mut scopes[active].state);
+                accumulated.merge_branch(&state);
+                scopes[root].state.replace_bindings(accumulated);
             }
             Task::Fork(node, scope) => {
                 let first = branch(&mut scopes, scope);
@@ -326,7 +320,11 @@ pub fn analyze(
                     if branches.is_empty() {
                         out.incomplete = true;
                     } else {
-                        stack.push(Task::VisitIfChain(branches, alternative, scope));
+                        stack.push(Task::VisitIfChain(ChainCursor::new(
+                            branches,
+                            alternative,
+                            scope,
+                        )));
                     }
                 }
                 Node::If { test, .. } | Node::Loop { test, .. } => {

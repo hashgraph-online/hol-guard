@@ -3,6 +3,24 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class IfChain:
+    """A shared branch tail; materialize only the complete chain on the wire."""
+
+    branch: dict[str, object]
+    tail: IfChain | list[object]
+
+
+def _flat_chain(chain: IfChain) -> dict[str, object]:
+    branches = []
+    tail: IfChain | list[object] = chain
+    while isinstance(tail, IfChain):
+        branches.append(tail.branch)
+        tail = tail.tail
+    return {"IfChain": {"branches": branches, "alternative": tail}}
 
 
 def pack_facts(value):
@@ -56,6 +74,9 @@ def pack_facts(value):
     stack = [(value, False)]
     while stack:
         item, ready = stack.pop()
+        if isinstance(item, IfChain):
+            stack.append((_flat_chain(item), False))
+            continue
         if isinstance(item, (dict, list, tuple)):
             if isinstance(item, dict):
                 children = list(item.values())
