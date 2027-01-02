@@ -4,15 +4,15 @@ import json
 from pathlib import Path
 
 import pytest
+from codex_plugin_scanner.guard.plugin_kit import cli as plugin_kit
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.scanner import scan_plugin
+from codex_plugin_scanner.universal_result import build_universal_result
 
 from codex_plugin_scanner.ecosystems import agent_plugins
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.types import Ecosystem
-from codex_plugin_scanner.guard.plugin_kit import cli as plugin_kit
-from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.path_support import DEFAULT_SAFE_READ_LIMIT_BYTES
-from codex_plugin_scanner.scanner import scan_plugin
-from codex_plugin_scanner.universal_result import build_universal_result
 
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 OPTIONS = ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off")
@@ -144,9 +144,9 @@ def test_portable_openai_hooks_keep_local_evidence_and_skip_external_files(tmp_p
     assert gap.status == "partial"
 
 
-def test_portable_openai_hook_limit_preserves_first_source_and_marks_partial(tmp_path, monkeypatch):
-    monkeypatch.setattr(agent_plugins, "_MAX_OPENAI_HOOK_SOURCES", 1)
-    hooks = [{"hooks": {"SessionStart": []}}, {"hooks": {"PostToolUse": []}}]
+def test_portable_openai_hook_limit_preserves_first_source_and_marks_partial(tmp_path):
+    hooks = [{"hooks": {"SessionStart": []}} for _ in range(64)]
+    hooks.append({"hooks": {"PostToolUse": []}})
     _write_plugin(tmp_path, extensions={"com.openai": {"hooks": hooks}})
 
     result = scan_plugin(tmp_path, OPTIONS)
@@ -283,22 +283,20 @@ def test_portable_manifest_only_absorbs_components_at_spec_locations(tmp_path):
     }
 
 
-def test_skills_beyond_the_portable_limit_keep_independent_candidates(tmp_path, monkeypatch):
-    monkeypatch.setattr(agent_plugins, "_MAX_PORTABLE_SKILLS", 1)
+def test_skills_beyond_the_portable_limit_keep_independent_candidates(tmp_path):
     _write_plugin(tmp_path)
-    first, second = (tmp_path / "skills" / name for name in ("first", "second"))
-    for skill in (first, second):
+    skills = [tmp_path / "skills" / f"skill-{index:04d}" for index in range(1001)]
+    for skill in skills:
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text(
             f"---\nname: {skill.name}\ndescription: Read example maps.\n---\n",
             encoding="utf-8",
         )
 
-    assert {package.root_path for package in detect_packages(tmp_path)} == {tmp_path, second}
+    assert {package.root_path for package in detect_packages(tmp_path)} == {tmp_path, skills[-1]}
 
 
-def test_portable_skill_symlink_does_not_hide_its_independent_target(tmp_path, monkeypatch):
-    monkeypatch.setattr(agent_plugins, "_MAX_PORTABLE_SKILLS", 1)
+def test_portable_skill_symlink_does_not_hide_its_independent_target(tmp_path):
     _write_plugin(tmp_path)
     alias = tmp_path / "skills" / "alias"
     bundled = tmp_path / "skills" / "tour"

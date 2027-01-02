@@ -15,8 +15,10 @@ from codex_plugin_scanner.scanner import scan_plugin
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def sample_scan():
+    # Function scope runs after the per-test native distribution and runtime pins.
+    # This still exercises the real scanner, not a fabricated receipt.
     return scan_plugin(ROOT / "tests/fixtures/good-plugin")
 
 

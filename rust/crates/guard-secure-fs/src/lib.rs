@@ -13,7 +13,9 @@ use std::os::unix::fs::MetadataExt;
 
 mod credential_path;
 pub mod credential_store_names;
+mod scanner_read;
 mod secure_open;
+pub use scanner_read::{open_scanner_within_root, read_scanner_within_root};
 mod source_path;
 
 pub use credential_path::{credential_directory_path, credential_named_path};

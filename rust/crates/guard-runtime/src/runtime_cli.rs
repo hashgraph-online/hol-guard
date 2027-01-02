@@ -1054,6 +1054,9 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&secrets_cli::run_command(&bytes)?)
         }
+        [command, flag] if command == crate::scanner_ecosystem::COMMAND && flag == "--stdin" => {
+            write_json(&crate::scanner_ecosystem::answer(&read_stdin_bounded()?))
+        }
         [command, flag]
             if command == crate::aibom_stored_export_wire::COMMAND && flag == "--stdin" =>
         {

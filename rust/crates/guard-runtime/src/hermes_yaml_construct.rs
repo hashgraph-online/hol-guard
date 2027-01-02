@@ -134,7 +134,7 @@ fn flatten(pairs: &[(Node, Node)]) -> Built<Vec<(&Node, &Node)>> {
                     merge.extend(group);
                 }
             }
-            Node::Scalar { .. } => return fail(Failure::Parse),
+            Node::Scalar { .. } | Node::RecursiveAlias => return fail(Failure::Parse),
         }
     }
     merge.extend(rest);
@@ -456,3 +456,7 @@ pub(crate) fn validate_json(value: PyVal) -> Built<PyVal> {
     step!(validate(&value));
     Ok(Ok(into_pyval(value)))
 }
+
+#[path = "hermes_yaml_skill_construct.rs"]
+mod skill;
+pub(crate) use skill::{construct_skill, skill_pyval};

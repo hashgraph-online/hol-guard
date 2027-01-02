@@ -457,8 +457,14 @@ def _dispatch_scanner_command(
         ) as error:
             print(f"{command.capitalize()} could not finish: {error}", file=sys.stderr)
             return 2
-    if args.command == "verify":
-        return _run_verify(args)
+    if args.command in {"verify", "doctor"}:
+        from .models import RequiredScanEvidenceUnavailableError
+
+        try:
+            return {"verify": _run_verify, "doctor": _run_doctor}[args.command](args)
+        except RequiredScanEvidenceUnavailableError as error:
+            print(f"{args.command.capitalize()} could not finish: {error}", file=sys.stderr)
+            return 2
     if args.command == "verify-hosted-plugin":
         from .hosted_plugin import run_hosted_check
 
@@ -467,8 +473,6 @@ def _dispatch_scanner_command(
         from .release_provenance import run_verify_release
 
         return run_verify_release(args, parser)
-    if args.command == "doctor":
-        return _run_doctor(args)
     if args.command == "init-ci":
         from .ci_scaffold import run_init_ci
 

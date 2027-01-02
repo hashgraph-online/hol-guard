@@ -503,7 +503,7 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
             if (
                 package.package_kind == "single-plugin"
                 and package_root in opencode_package_roots
-                and codex_wrapper_kind(package_root, package.raw_manifest) == "invalid"
+                and (package.native_wrapper_kind or codex_wrapper_kind(package_root, package.raw_manifest)) == "invalid"
             ):
                 # Keep the invalid wrapper's unique Codex checks and package
                 # metadata. The OpenCode pass owns common checks and providers.

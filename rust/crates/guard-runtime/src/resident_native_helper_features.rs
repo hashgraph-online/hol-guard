@@ -285,6 +285,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::aibom_report_summaries_op::DISPLAY_FEATURE,
     crate::policy_delivery_status::DISPLAY_FEATURE,
     crate::aibom_stored_export_wire::FEATURE,
+    crate::scanner_ecosystem::FEATURE,
     crate::aibom_scanner_attribution::FEATURE,
     crate::scanner_analyzer_availability::FEATURE,
     crate::scanner_release_binding::FEATURE,

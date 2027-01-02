@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 
 class Ecosystem(str, Enum):
@@ -35,6 +36,7 @@ class PackageCandidate:
     manifest_entry_index: int | None = None
     marketplace_manifest_path: Path | None = None
     source_entry: Path | None = None
+    required_evidence_unavailable: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,3 +66,6 @@ class NormalizedPackage:
     openai_hook_sources_unchecked: int = 0
     openai_settings_unchecked: tuple[str, ...] = ()
     openai_settings_source: str | None = None
+    native_wrapper_kind: Literal["authored", "compatible", "invalid"] | None = field(
+        default=None, repr=False, compare=False
+    )
