@@ -18,11 +18,15 @@
 //! person to pair it again. End of input closes the pairing like `close`.
 
 use std::io::{BufRead, Read, Write};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
 use crate::managed_resident::HeldLease;
 
+#[cfg(all(test, feature = "agent_network_mls"))]
+#[path = "context_mcp_ask_tests.rs"]
+mod ask_tests;
 #[path = "context_mcp_catalog.rs"]
 mod catalog;
 #[cfg(test)]
@@ -32,6 +36,8 @@ mod tests;
 pub(crate) const COMMAND: &str = "context-mcp";
 
 const MAX_LINE_BYTES: u64 = 256 * 1024;
+/// One answer call waits this long, inside the MCP server's 30-second limit.
+const ANSWER_WAIT: Duration = Duration::from_secs(18);
 const UNAVAILABLE: &str = "native_context_assistance_unavailable";
 const INVALID: &str = "native_context_assistance_payload_invalid";
 const ERROR_MESSAGE: &str = "Context is unavailable or this connection needs current \
@@ -82,6 +88,8 @@ fn serve_with_tool_updates(
 ) -> i32 {
     let mut session = Session {
         clusters_enabled: Some(clusters_enabled),
+        answer_wait: ANSWER_WAIT,
+        asker: asker(),
         ..Session::default()
     };
     loop {
@@ -115,6 +123,15 @@ pub(crate) struct Session<'a> {
     credential: Option<String>,
     started: bool,
     clusters_enabled: Option<&'a dyn Fn() -> bool>,
+    answer_wait: Duration,
+    /// Sent with each Cluster question and never shown to the app.
+    asker: String,
+}
+
+/// A random name for this process. The resident refuses a question without one.
+fn asker() -> String {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_or_else(|_| String::new(), |()| hex::encode(bytes))
 }
 
 impl Session<'_> {
@@ -123,8 +140,13 @@ impl Session<'_> {
     }
 
     fn available(ask: &mut Ask<'_>) -> Result<bool, String> {
+        Self::discover(ask).map(|(available, _)| available)
+    }
+
+    /// Whether context is available, and whether apps may ask the Cluster.
+    fn discover(ask: &mut Ask<'_>) -> Result<(bool, bool), String> {
         let discovery = ask(json!({"action": "discover"}))?;
-        Ok(discovery.get("available") == Some(&Value::Bool(true)))
+        Ok((discovery["available"] == true, discovery["asks"] == true))
     }
 
     /// Pair once when context is available: discover, then begin at most once.
@@ -148,16 +170,52 @@ impl Session<'_> {
 
     /// The tool names this connection may use now.
     fn allowed(&mut self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
-        if self.credential.is_none() && self.clusters_enabled() {
-            // An app can list the check tool without starting a pairing.
-            return if !self.started && Self::available(ask)? {
-                Ok(vec![catalog::STATUS_TOOL.to_owned()])
-            } else {
-                Ok(Vec::new())
-            };
+        if !self.clusters_enabled() {
+            self.ensure(ask)?;
+            return self.current_tools(ask);
         }
-        self.ensure(ask)?;
-        self.current_tools(ask)
+        let (available, asks) = Self::discover(ask)?;
+        let mut tools = if self.credential.is_some() {
+            let paired = self.ensure(ask).and_then(|()| self.current_tools(ask));
+            // An ended pairing must not take the question tools with it.
+            if asks {
+                paired.unwrap_or_default()
+            } else {
+                paired?
+            }
+        } else if available && !self.started {
+            // An app can list the check tool without starting a pairing.
+            vec![catalog::STATUS_TOOL.to_owned()]
+        } else {
+            Vec::new()
+        };
+        if asks {
+            tools.extend(catalog::ASK_TOOLS.map(str::to_owned));
+        }
+        Ok(tools)
+    }
+
+    /// A Cluster question carries no credential. The resident checks the
+    /// person's saved choice on every call.
+    fn ask_cluster(
+        &self,
+        action: &str,
+        arguments: &Value,
+        ask: &mut Ask<'_>,
+    ) -> Result<Value, String> {
+        let deadline = Instant::now() + self.answer_wait;
+        let mut message = json!({"action": action, "arguments": arguments});
+        if action != catalog::ANSWER_TOOL {
+            message["asker"] = json!(self.asker);
+        }
+        loop {
+            let reply = ask(message.clone())?;
+            let waiting = action == catalog::ANSWER_TOOL && reply["status"] == "answering";
+            if !waiting || Instant::now() >= deadline {
+                return Ok(reply);
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
     }
 
     fn current_tools(&self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
@@ -196,7 +254,15 @@ fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
     }
     // An existing context grant can outlive the Clusters setting.
     match ask(json!({"action": "watch", "credential": credential})) {
-        Ok(state) => json!({"tool_names": state["tools"]}),
+        Ok(mut state) => {
+            // The same names `tools` lists, or every check reports a change.
+            if state["asks"] == true && session.clusters_enabled() {
+                if let Some(names) = state["tools"].as_array_mut() {
+                    names.extend(catalog::ASK_TOOLS.map(Value::from));
+                }
+            }
+            json!({"tool_names": state["tools"]})
+        }
         Err(code) if code == "native_context_assistance_context_scope_denied" => {
             json!({"tool_names": []})
         }
@@ -226,6 +292,14 @@ pub(crate) fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'
             let Some(action) = catalog::action(name) else {
                 return json!({"known": false});
             };
+            let arguments = request
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Map::new()));
+            if catalog::ASK_TOOLS.contains(&name) && session.clusters_enabled() {
+                let result = session.ask_cluster(action, &arguments, ask);
+                return json!({"known": true, "text": envelope(result)});
+            }
             if name != catalog::STATUS_TOOL
                 && session.credential.is_none()
                 && session.clusters_enabled()
@@ -233,10 +307,6 @@ pub(crate) fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'
                 let refusal = Err("native_context_assistance_context_scope_denied".to_owned());
                 return json!({"known": true, "text": envelope(refusal)});
             }
-            let arguments = request
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Map::new()));
             let result = session.ensure(ask).and_then(|()| {
                 ask(json!({
                     "action": action,

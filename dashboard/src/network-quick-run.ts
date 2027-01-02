@@ -5,26 +5,40 @@ import { saveCigarPreference } from "./context-assistance/one-click-api";
 import { sameCigarPreferences } from "./context-assistance/selection-settings";
 import { loadCigarVersionsData } from "./context-assistance/versions-data";
 import { listContextWorkspaces, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
-import { createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkStatus, fetchSettings, registerAgentNetworkAgent } from "./guard-api";
+import { createAgentNetwork, fetchAgentNetworkAgents, fetchAgentNetworkStatus, fetchSettings, fetchWithGuardAuth, registerAgentNetworkAgent, withLocalProtectionDeadline } from "./guard-api";
 import { isDeviceRef } from "./network-choice-labels";
 import { canEnableNotes, canExpand, notesChange, readProjectStatus, reusableProjects, setupClusterTeam } from "./network-project-sessions";
 
-export const quickSteps = ["cluster", "apps", "notes", "send"] as const;
+export const quickSteps = ["cluster", "apps", "notes", "settings", "ask"] as const;
+/** Apps whose own settings Guard knows how to change, in the order people see them. */
+export const settable = ["claude-code", "codex", "cursor", "omp", "gemini", "muse", "grok"];
+
 export type QuickStep = typeof quickSteps[number];
 
 /** What this run has confirmed so far. Trying again continues from here. */
 export type QuickRun = {
-  message: string;
+  /** Every app the person chose. Each one can ask. */
   apps: string[];
+  /** The chosen apps Guard can start, so these answer. */
+  helpers: string[];
   /** The Clusters that were here before this run asked for its own. */
   before?: string[];
   network?: string;
   device?: string;
-  /** The saved question this run last saw. Saving over anything newer is refused. */
-  draft?: { revision: string; message: string };
   joined: string[];
-  /** A question that may have gone out, and the conversation that was there before it. */
-  sent?: { message: string; after?: string };
+  /** Apps whose settings already start Guard. */
+  ready: string[];
+  /** Guard accepted the typed approval, so a mistyped one can’t leave half a setup behind. */
+  approved?: boolean;
+};
+
+/** What a finished run leaves for the person to know. */
+export type QuickResult = {
+  network: string;
+  /** Apps whose settings Guard couldn’t confirm. */
+  missed: string[];
+  /** Apps chosen to answer that had no room beside other projects. */
+  quiet: string[];
 };
 
 /** A stop with words for the person. `open` means trying again here can’t help. */
@@ -34,12 +48,26 @@ export class QuickStop extends Error {
 
 const firstCluster = "My Cluster";
 
+/** Saves what is already on, which Guard only accepts with the right approval. Nothing else changes. */
+async function checkApproval(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal) {
+  if (run.approved || !(proof?.currentPassword || proof?.totpCode)) return;
+  const response = await fetchWithGuardAuth("/v1/settings", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+    body: JSON.stringify({ settings: { experimental_agent_networks_enabled: true }, approval_password: proof.currentPassword, approval_totp_code: proof.totpCode }),
+  });
+  run.approved = response.ok;
+  const code: unknown = response.ok ? "" : (await response.json().catch(() => null))?.error;
+  if (code === "approval_gate_locked") throw new ContextAssistanceApiError(code, "Too many tries. Wait a few minutes, then try again.");
+  if (typeof code === "string" && code.startsWith("approval_")) throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+  if (!response.ok) throw new QuickStop("Guard couldn’t check your approval. Try again.");
+}
+
 async function ownCluster(run: QuickRun, signal: AbortSignal) {
   const clusters = async () => (await fetchAgentNetworkStatus(signal)).local_networks ?? [];
   // A reply can be lost after the save. Look for that Cluster, and never make a second one.
   const arrived = async (before: string[]) => {
     const made = (await clusters()).filter(n => !before.includes(n.network_id) && n.display_name === firstCluster);
-    if (made.length > 1) throw new QuickStop("More than one new Cluster is here. Choose one to ask your question in.", true);
+    if (made.length > 1) throw new QuickStop("More than one new Cluster is here. Choose one to connect your apps to.", true);
     return made[0]?.network_id;
   };
   if (!run.network) {
@@ -53,46 +81,11 @@ async function ownCluster(run: QuickRun, signal: AbortSignal) {
       signal.throwIfAborted();
       run.network = await arrived(run.before!);
     }
-    if (!run.network) throw new QuickStop("Guard couldn’t create your Cluster. Your question is still here.");
+    if (!run.network) throw new QuickStop("Guard couldn’t create your Cluster.");
   }
   const device = (await clusters()).find(n => n.network_id === run.network)?.device_enrollment_ref;
   if (!device || !isDeviceRef(device)) throw new QuickStop("Your Cluster is saved, but this computer isn’t ready to use it yet. Try again in a moment.");
   run.device = device;
-}
-
-const unsaved = () => new QuickStop("Guard couldn’t save your question. It’s still here.");
-
-function draft(run: QuickRun, signal: AbortSignal, update?: { revision: string; message: string }) {
-  return requestContextWorkspace("workspace-access", {
-    action: "cluster_draft", network_id: run.network, device_ref: run.device, ...(update ? { update } : {}),
-  }, undefined, signal);
-}
-
-/** Reads the saved question again, and stops if it isn’t the one this run knows. */
-async function readQuestion(run: QuickRun, signal: AbortSignal) {
-  const current = await draft(run, signal);
-  if (current.unconfirmed === true) throw new QuickStop("Your question may already be on its way. Open your Cluster to check.", true);
-  if (typeof current.revision !== "string") throw unsaved();
-  const message = typeof current.message === "string" ? current.message : "";
-  const known = !message || message === run.message || message === run.draft?.message;
-  run.draft = { revision: current.revision, message };
-  if (!known) throw new QuickStop("A different question was saved here in another window. Try again to replace it with this one.");
-}
-
-/** Saves the question in the Cluster, so closing the window can’t lose it. */
-async function saveQuestion(run: QuickRun, signal: AbortSignal) {
-  if (!run.draft) await readQuestion(run, signal);
-  if (run.draft!.message === run.message) return;
-  try {
-    const { revision } = await draft(run, signal, { revision: run.draft!.revision, message: run.message });
-    if (typeof revision !== "string") throw unsaved();
-    run.draft = { revision, message: run.message };
-  } catch {
-    signal.throwIfAborted();
-    // The save may have worked and only its reply been lost.
-    await readQuestion(run, signal);
-    if (run.draft!.message !== run.message) throw unsaved();
-  }
 }
 
 async function addApps(run: QuickRun, signal: AbortSignal) {
@@ -103,7 +96,7 @@ async function addApps(run: QuickRun, signal: AbortSignal) {
       const agent = await registerAgentNetworkAgent({ network_id: run.network!, device_ref: run.device!, local_app: app }, signal);
       if (agent.state === "local" && agent.network_id === run.network) run.joined.push(app);
     } catch {
-      // One app can still answer without the other.
+      // The others can still work together without this one.
       signal.throwIfAborted();
       missed = true;
     }
@@ -113,7 +106,7 @@ async function addApps(run: QuickRun, signal: AbortSignal) {
     const here = (await fetchAgentNetworkAgents(signal)).items.filter(a => a.network_id === run.network && a.state === "local").map(a => a.provider);
     run.joined = run.apps.filter(app => run.joined.includes(app) || here.includes(app));
   }
-  if (!run.joined.length) throw new QuickStop("Guard couldn’t add your apps to the Cluster.");
+  if (!run.joined.some(app => run.helpers.includes(app))) throw new QuickStop("Guard couldn’t add your apps to the Cluster.");
 }
 
 /** The apps that fit beside projects already in use, and whether that takes more room. */
@@ -138,7 +131,7 @@ async function turnOnNotes(run: QuickRun, proof: ContextProof | undefined, signa
   const ready = status.effective_enabled && features.agent_context && features.shared_agents && storage.mode === "sqlite";
   // Nothing is connected while notes are off, so there is no list to read yet.
   const scopes = status.effective_enabled ? await readProjectStatus(listContextWorkspaces, signal) : [];
-  const team = teamThatFits(run.joined, scopes, starter, limits.max_active_workspaces, canExpand(status));
+  const team = teamThatFits(run.helpers.filter(app => run.joined.includes(app)), scopes, starter, limits.max_active_workspaces, canExpand(status));
   if (!team) throw new QuickStop("Your agents are already busy with other projects. Open your Cluster to choose one of them, or free a project under Context.", true);
   const found = { folder: starter, apps: team.apps };
   if (ready && !team.expand) return found;
@@ -170,60 +163,68 @@ async function connectProjects(run: QuickRun, { folder, apps }: { folder: string
   return scopes;
 }
 
-/** True when this run’s question started a conversation, even if Guard’s reply was lost. */
-async function wentOut(run: QuickRun, signal: AbortSignal) {
-  const thread = await conversation(run, signal);
-  if (!run.sent || !thread || thread.thread_id === run.sent.after || thread.message !== run.sent.message) return false;
-  if (run.sent.message !== run.message) throw new QuickStop("Your first question was already sent. Open your Cluster to see the answer, then ask this one.", true);
-  return true;
+type Place = { network?: string; device?: string };
+
+async function appSetup({ network, device }: Place, app: string, signal: AbortSignal, body: Record<string, unknown>) {
+  // Waiting for a person to approve on their phone doesn’t count against Guard’s own time.
+  return withLocalProtectionDeadline(async (timeout, deadline) => {
+    const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.any([signal, timeout]),
+      body: JSON.stringify({ network_id: network, device_ref: device, app, ...body }),
+    }, { onPending: deadline.pause, onApproved: deadline.restart });
+    const data = await response.json();
+    // Only the approval is asked for again. Nothing was changed.
+    if (data?.state === "approval_failed") throw new ContextAssistanceApiError("approval_gate_denied", "That didn’t match. Try again.");
+    // 409 is Guard’s answer that it can’t set this app up. Anything else is no answer.
+    return response.ok || response.status === 409 ? data : null;
+  }, 20_000, "Guard did not finish changing this app’s settings in time.");
 }
 
-async function conversation(run: QuickRun, signal: AbortSignal) {
-  const { thread } = await requestContextWorkspace("workspace", { action: "cluster_thread", network_id: run.network }, undefined, signal);
-  return thread as { thread_id: string; message: string } | null | undefined;
+/** Whether this app’s settings already start Guard, or undefined when Guard couldn’t look. Reading them changes nothing. */
+export async function startsGuard(place: Place, app: string, signal: AbortSignal): Promise<boolean | undefined> {
+  return appSetup(place, app, signal, { action: "check" }).then(found => typeof found?.state === "string" ? found.state === "configured" : undefined, () => undefined);
 }
 
-async function ask(run: QuickRun, scopes: ContextWorkspaceScope[], proof: ContextProof | undefined, signal: AbortSignal) {
-  run.sent = { message: run.message, after: (await conversation(run, signal))?.thread_id };
-  try {
-    await requestContextWorkspace("workspace-grant", {
-      action: "start_cluster_thread", inboxes: null, draft_revision: run.draft!.revision, network_id: run.network, device_ref: run.device,
-      message: run.message, attachment: null, participants: scopes.map(s => ["start:" + s.app, s.scope_id]),
-    }, proof, signal);
-  } catch (cause) {
-    signal.throwIfAborted();
-    if (cause instanceof ContextAssistanceApiError && cause.code.startsWith("approval")) {
-      run.sent = undefined;
-      throw cause;
-    }
-    if (cause instanceof ContextAssistanceApiError && cause.code.endsWith("context_resource_limit")) {
-      throw new QuickStop("Your agents are busy right now. Wait for one to finish, then try again.");
-    }
-    // A lost reply is not a lost question. Look before offering to send it twice.
-    if (!await wentOut(run, signal).catch(() => false)) {
+/** Adds Guard to each app’s own settings. An app that can’t be changed safely is left alone. */
+async function addToSettings(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal) {
+  for (const app of run.joined) {
+    if (run.ready.includes(app)) continue;
+    try {
+      // Guard takes one review at a time and refuses it if the file changed since.
+      const review = await appSetup(run, app, signal, { action: "preview" });
+      const done = review?.state === "review" ? await appSetup(run, app, signal, { action: "apply", review_id: review.review_id,
+        approval_password: proof?.currentPassword, approval_totp_code: proof?.totpCode }) : review;
+      if (done?.state === "saved" || done?.state === "configured") run.ready.push(app);
+    } catch (cause) {
       signal.throwIfAborted();
-      throw new QuickStop("Guard couldn’t confirm your question was sent. Open your Cluster to check.", true);
+      if (cause instanceof ContextAssistanceApiError) throw cause;
+      // The change can be saved even when Guard’s reply was lost.
+      if (await startsGuard(run, app, signal)) run.ready.push(app);
     }
   }
 }
 
-/** Takes one question from an empty screen to agents working on it. */
-export async function quickStart(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal, onStep: (step: QuickStep) => void) {
+/** Takes someone’s own apps from strangers to a working Cluster. Returns the apps left to set up by hand. */
+export async function connectApps(run: QuickRun, proof: ContextProof | undefined, signal: AbortSignal, onStep: (step: QuickStep) => void): Promise<QuickResult> {
   onStep("cluster");
+  await checkApproval(run, proof, signal);
   if (!run.device) await ownCluster(run, signal);
-  if (run.sent) {
-    if (await wentOut(run, signal)) return run.network!;
-    await readQuestion(run, signal);
-    run.sent = undefined;
-  }
-  await saveQuestion(run, signal);
   onStep("apps");
   await addApps(run, signal);
   onStep("notes");
   const team = await turnOnNotes(run, proof, signal);
   signal.throwIfAborted();
-  const scopes = await connectProjects(run, team, proof, signal);
-  onStep("send");
-  await ask(run, scopes, proof, signal);
-  return run.network!;
+  await connectProjects(run, team, proof, signal);
+  onStep("settings");
+  await addToSettings(run, proof, signal);
+  if (!run.ready.length) throw new QuickStop("Guard couldn’t add itself to any of these apps, so none of them can ask yet. Open your Cluster and add Guard to one under Agents.", true);
+  onStep("ask");
+  const allowed = await requestContextWorkspace("workspace-grant", {
+    action: "allow_cluster_ask", network_id: run.network, device_ref: run.device, workspace: team.folder, apps: team.apps,
+  }, proof, signal);
+  if (allowed.state !== "on") throw new QuickStop("Guard couldn’t let your apps ask this Cluster. Try again.");
+  return {
+    network: run.network!, missed: run.apps.filter(app => !run.ready.includes(app)),
+    quiet: run.helpers.filter(app => !team.apps.includes(app)),
+  };
 }

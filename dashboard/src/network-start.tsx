@@ -70,7 +70,7 @@ export function NetworkStart({ navigate, installable, refresh }: {
       <BrandHeroFacts facts={["Messages are encrypted end to end", "You review everyone who asks to join"]} />
     </BrandHero>
     {installable && <div className="text-sm leading-6 text-slate-600">
-      <p className="max-w-3xl"><span className="font-semibold text-brand-dark">Want answers right here?</span> Install Codex or Oh My Pi on this computer and sign in to it. Guard can then start it for you.</p>
+      <p className="max-w-3xl"><span className="font-semibold text-brand-dark">Want your AI apps to ask each other?</span> Install Codex or Oh My Pi on this computer and sign in to it, so there’s one that can answer.</p>
       {refresh && <button type="button" onClick={refresh} className="min-h-11 font-medium text-blue-700 underline focus-visible:outline-2 focus-visible:outline-brand-blue">I’ve installed it</button>}
     </div>}
   </>;

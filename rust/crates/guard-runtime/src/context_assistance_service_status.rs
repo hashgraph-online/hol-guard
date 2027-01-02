@@ -1,13 +1,20 @@
 //! Bounded native status projection; no probe, SDK call or source read.
 use super::*;
 
+impl State {
+    /// Whether the person's settings let project context run at all.
+    pub(super) fn permitted(&self) -> bool {
+        self.settings.requested.enabled
+            && self.settings.effective.enabled
+            && self.settings.verification_permitted
+            && self.settings.diagnostic.is_none()
+    }
+}
+
 impl Service {
     pub(crate) fn status(&self) -> Result<Value, String> {
         let state = lock(&self.state)?;
-        let effective = state.settings.requested.enabled
-            && state.settings.effective.enabled
-            && state.settings.verification_permitted
-            && state.settings.diagnostic.is_none()
+        let effective = state.permitted()
             && state.runtime.as_ref().is_some_and(|runtime| {
                 let status = runtime.status();
                 status.active
