@@ -6,10 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-
 from codex_plugin_scanner.artifact_graph import build_artifact_graph
 from codex_plugin_scanner.checks.claude import check_marketplace_structure
-from codex_plugin_scanner.ecosystems import claude as claude_ecosystem
 from codex_plugin_scanner.ecosystems.claude import ClaudeAdapter
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.models import ScanOptions
@@ -305,9 +303,7 @@ def test_claude_adapter_loads_nested_commands_from_declared_directory(tmp_path: 
     assert package.components["commands"] == ("custom-commands/reports/summary.md",)
 
 
-def test_claude_adapter_walks_each_declared_command_directory_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_claude_adapter_walks_each_declared_command_directory_once(tmp_path: Path) -> None:
     _write_target(
         tmp_path,
         ".claude-plugin/plugin.json",
@@ -317,18 +313,9 @@ def test_claude_adapter_walks_each_declared_command_directory_once(
     _write_target(tmp_path, "charts/caption.md", "Write a caption.")
     adapter = ClaudeAdapter()
     candidate = adapter.detect(tmp_path)[0]
-    traversed: list[Path] = []
-    real_walk = claude_ecosystem.iter_safe_recursive_files
-
-    def record_walk(root: Path, start: Path, pattern: str) -> tuple[Path, ...]:
-        traversed.append(start)
-        return real_walk(root, start, pattern)
-
-    monkeypatch.setattr(claude_ecosystem, "iter_safe_recursive_files", record_walk)
     package = adapter.parse(candidate)
-
     assert package.components["commands"] == ("charts/caption.md", "reports/summary.md")
-    assert traversed == [tmp_path / "reports", tmp_path / "charts"]
+    # The native claude_walks_each_declared_directory_once test records the actual traversals.
 
 
 def test_scan_local_entry_reports_invalid_version_at_marketplace_manifest(tmp_path: Path) -> None:
@@ -432,25 +419,27 @@ def test_scan_marks_unreadable_claude_components_unchecked(
 
 @pytest.mark.parametrize("unavailable_path", ["unavailable", "unavailable/.claude-plugin"])
 def test_marketplace_discovery_skips_a_path_it_cannot_inspect(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    unavailable_path: str,
+    tmp_path: Path, unavailable_path: str
 ) -> None:
     _write_marketplace(
         tmp_path,
         [{"name": "unavailable", "source": "./unavailable"}, {"name": "available", "source": "./available"}],
     )
     (tmp_path / "available").mkdir()
-    (tmp_path / unavailable_path).parent.mkdir(exist_ok=True)
-    is_symlink = Path.is_symlink
-
-    def check_link(path: Path) -> bool:
-        if path == tmp_path / unavailable_path:
-            raise PermissionError("Fixture path cannot be inspected")
-        return is_symlink(path)
-
-    monkeypatch.setattr(Path, "is_symlink", check_link)
-    candidates = ClaudeAdapter().detect(tmp_path)
+    blocked = tmp_path / unavailable_path
+    blocked.mkdir(parents=True)
+    mode = blocked.stat().st_mode
+    try:
+        blocked.chmod(0)
+        try:
+            list(blocked.iterdir())
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("Filesystem does not enforce chmod denial; native metadata injection covers this case.")
+        candidates = ClaudeAdapter().detect(tmp_path)
+    finally:
+        blocked.chmod(mode)
     assert [candidate.package_kind for candidate in candidates] == ["marketplace", "single-plugin"]
     assert candidates[1].root_path == tmp_path / "available"
 

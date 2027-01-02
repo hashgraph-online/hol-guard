@@ -1,0 +1,218 @@
+//! Native normalization against an already-authorized package root.
+use super::{
+    fs_discovery::{config, path_exists, py_value, rel},
+    manifest_parse, pyjson, secure_io, walk,
+};
+use serde_json::{json, Map, Value};
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
+pub(crate) fn root_relative(root: &Path, raw: &str) -> Option<PathBuf> {
+    let os = super::path_codec::decode(raw)?;
+    let path = Path::new(&os);
+    if path.is_absolute() {
+        return None;
+    }
+    let candidate = root.join(path);
+    // Python resolve(strict=False) follows the existing part; handle absent
+    // leaf or glob without treating lexical parent escapes as authority.
+    let mut prefix = candidate.as_path();
+    let mut tail = Vec::new();
+    let mut resolved = loop {
+        if let Ok(p) = fs::canonicalize(prefix) {
+            break p;
+        }
+        tail.push(prefix.file_name()?.to_os_string());
+        prefix = prefix.parent()?;
+    };
+    for part in tail.into_iter().rev() {
+        if part == ".." {
+            resolved.pop();
+        } else if part != "." {
+            resolved.push(part)
+        }
+    }
+    if !resolved.starts_with(root) {
+        return None;
+    }
+    Some(candidate)
+}
+fn files_for(root: &Path, reference: &str, pattern: &str) -> Option<Vec<String>> {
+    if !reference.starts_with("./") {
+        return Some(vec![]);
+    }
+    let Some(path) = root_relative(root, reference) else {
+        return Some(vec![]);
+    };
+    if path.is_symlink() {
+        return Some(vec![]);
+    }
+    if path.is_file() {
+        if pattern == "*" || pattern == "*.md" && path.file_name()?.to_str()?.ends_with(".md") {
+            return Some(vec![rel(root, &path)?]);
+        }
+        return Some(vec![]);
+    }
+    walk::walk(root, &path, pattern, false)
+        .iter()
+        .map(|p| rel(root, p))
+        .collect()
+}
+pub(crate) fn raw_manifest(
+    root: &Path,
+    p: &Path,
+    limit: usize,
+) -> Result<(Value, String), &'static str> {
+    let bytes = secure_io::read(root, p, limit).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "file-not-found",
+        std::io::ErrorKind::PermissionDenied => "permission-denied",
+        _ => "read-error",
+    })?;
+    let text = String::from_utf8(bytes).map_err(|_| "invalid-encoding")?;
+    let value = pyjson::parse_escaping_lone_surrogates(&text).map_err(|_| "invalid-json")?;
+    if !matches!(value, pyjson::PyVal::Dict(_)) {
+        return Err("not-object");
+    }
+    let mut raw = String::new();
+    manifest_parse::serialize(&value, &mut raw);
+    Ok((py_value(&value), raw))
+}
+pub(crate) fn manifest_path(root: &Path, relative: &Value) -> Option<PathBuf> {
+    let r = super::path_codec::decode(relative.as_str()?)?;
+    let p = Path::new(&r);
+    if p.is_absolute()
+        || p.components()
+            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
+    {
+        return None;
+    }
+    Some(root.join(p))
+}
+pub(crate) fn texts<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    if let Some(s) = v.as_str() {
+        if !out.contains(&s) {
+            out.push(s)
+        }
+    } else if let Some(a) = v.as_array() {
+        for x in a {
+            texts(x, out)
+        }
+    } else if let Some(o) = v.as_object() {
+        for x in o.values() {
+            texts(x, out)
+        }
+    }
+}
+pub fn run(d: &Value) -> Option<Value> {
+    let root = fs::canonicalize(super::path_codec::decode(d["root"].as_str()?)?).ok()?;
+    let eco = d["ecosystem"].as_str()?;
+    if eco == "opencode" {
+        return super::fs_opencode::run(&root, d);
+    }
+    if eco == "skill" {
+        return super::fs_skill::standalone(&root, d);
+    }
+    let kind = d["kind"].as_str()?;
+    let path = manifest_path(&root, &d["manifest"]);
+    let mcp = eco == "mcp";
+    let result = path
+        .as_ref()
+        .map(|p| raw_manifest(&root, p, if mcp { 2 * 1024 * 1024 } else { 1024 * 1024 }))
+        .unwrap_or(Err("file-not-found"));
+    let (m, raw, error) = match result {
+        Ok((m, r)) => (m, r, Value::Null),
+        Err(e) => (json!({}), "{}".into(), json!(e)),
+    };
+    let mut fact = json!({"manifest":m,"single":kind=="single-plugin","parse_error_reason":error,"root_name":super::path_codec::encode(root.file_name()?),"manifest_name":path.as_ref().and_then(|p|p.file_name()).map(super::path_codec::encode)});
+    let result = match eco {
+        "codex" => {
+            fact["default_skills_exists"] = json!(path_exists(&root.join("skills")));
+            fact["declared_safe"] = json!(fact["manifest"]["skills"]
+                .as_str()
+                .and_then(|r| root_relative(&root, r))
+                .is_some());
+            super::codex(&fact)
+        }
+        "gemini" => {
+            let commands = root.join("commands");
+            let hooks = root.join("hooks/hooks.json");
+            fact["commands_dir"] = json!(commands.is_dir());
+            fact["command_paths"] = json!(walk::walk(&root, &commands, "*.toml", false)
+                .iter()
+                .map(|p| rel(&root, p))
+                .collect::<Option<Vec<_>>>()?);
+            fact["hooks_parent_symlink"] = json!(root.join("hooks").is_symlink());
+            fact["hooks_present"] = json!(path_exists(&hooks));
+            fact["hooks"] = config(&root, &hooks, 1024 * 1024).0;
+            super::gemini(&fact)
+        }
+        "deepseek-harness" => {
+            // A detected manifest may change before normalization. Preserve
+            // the explicit error-bearing package rather than losing it.
+            if !error.is_null() {
+                fact["parse_error_reason"] = json!(match (path.as_ref(), error.as_str()) {
+                    (None, _) => "missing manifest",
+                    (_, Some("not-object")) => "package.json must contain a JSON object",
+                    (_, Some("invalid-json")) => "package.json contains invalid JSON",
+                    (_, Some("invalid-encoding")) => "package.json is not valid UTF-8",
+                    (_, Some("permission-denied")) => "package.json permission denied",
+                    (_, Some("file-not-found")) => "package.json not found",
+                    _ => "package.json read failed",
+                });
+            }
+            super::other::deepseek(&fact)
+        }
+        "kimi" => {
+            let mut refs = vec!["./SKILL.md", "./agents/"];
+            texts(&m, &mut refs);
+            let mut patterns = Map::new();
+            for pattern in ["*", "*.md"] {
+                let mut observed = Map::new();
+                for r in &refs {
+                    observed.insert((*r).into(), json!(files_for(&root, r, pattern)?));
+                }
+                patterns.insert(pattern.into(), Value::Object(observed));
+            }
+            fact["files_by_pattern"] = Value::Object(patterns);
+            fact["default_skill_exists"] = json!(root.join("SKILL.md").is_file());
+            fact["default_agents_exists"] = json!(root.join("agents").is_dir());
+            super::other::kimi(&fact)
+        }
+        "agent-plugins" => super::fs_skill::agent(&root, &m, &raw)?,
+        "cursor" => super::fs_hosts::cursor(&root, d, &m, !error.is_null(), &raw)?,
+        "claude" => super::fs_hosts::claude(&root, d, &m, &raw)?,
+        "mcp" => {
+            if let Some(entry) = d["source_entry"].as_str() {
+                fact["source_entry"] = json!(entry)
+            }
+            super::mcp(&fact)
+        }
+        _ => return None,
+    };
+    // Output raw manifest as a lossless string so the existing model decoder
+    // preserves key order, nonfinite values and genuine surrogate spellings.
+    let mut result = result;
+    if eco != "claude" {
+        result["raw_manifest_json"] = json!(raw);
+    }
+    Some(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn changed_deepseek_manifest_keeps_error_bearing_package() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let path = root.join("package.json");
+        fs::write(&path, "[]").unwrap();
+        let result = run(&json!({"root":super::super::path_codec::encode(root.as_os_str()),"manifest":"package.json","ecosystem":"deepseek-harness","kind":"cordis-plugin"})).unwrap();
+        assert_eq!(result["manifest_parse_error"], true);
+        assert_eq!(
+            result["manifest_parse_error_reason"],
+            "package.json must contain a JSON object"
+        );
+    }
+}

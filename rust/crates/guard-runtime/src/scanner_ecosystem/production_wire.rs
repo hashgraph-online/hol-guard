@@ -1,0 +1,69 @@
+//! Native-only scanner ecosystem request/receipt framing.
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+pub const SCHEMA: &str = "guard.scanner-ecosystem.v1";
+pub const FEATURE: &str = "native-scanner-ecosystem-v1";
+pub const COMMAND: &str = "scanner-ecosystem";
+const MAX_REQUEST: usize = 3 * 1024 * 1024;
+const MAX_OUTPUT: usize = 32 * 1024 * 1024;
+const PAGE: usize = 1_400_000;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    schema: String,
+    body: String,
+    #[serde(default)]
+    offset: usize,
+}
+fn fail() -> Value {
+    json!({"schema":SCHEMA,"result":"unavailable"})
+}
+pub fn answer(bytes: &[u8]) -> Value {
+    if bytes.len() > MAX_REQUEST {
+        return fail();
+    }
+    let Ok(request) = serde_json::from_slice::<Request>(bytes) else {
+        return fail();
+    };
+    if request.schema != SCHEMA {
+        return fail();
+    }
+    let Ok(body) = serde_json::from_str::<Value>(&request.body) else {
+        return fail();
+    };
+    if !body.is_object() {
+        return fail();
+    }
+    let result = match body["op"].as_str() {
+        Some("discover") => super::fs_discovery::run(&body),
+        Some("full_discover") => super::fs_dedupe::run(&body),
+        Some("parse") => super::fs_parse::run(&body),
+        Some("dedupe") => Some(super::detect::dedupe(&body)),
+        Some("wrapper_kind") => {
+            let root = body["root"]
+                .as_str()
+                .and_then(super::path_codec::decode)
+                .and_then(|p| std::fs::canonicalize(p).ok());
+            let manifest = body["manifest_json"]
+                .as_str()
+                .and_then(super::raw_value::parse)
+                .as_ref()
+                .map(super::fs_discovery::py_value);
+            root.zip(manifest)
+                .map(|(r, m)| super::fs_dedupe::wrapper_kind(&r, &m))
+        }
+        _ => None,
+    };
+    let Some(result) = result else { return fail() };
+    let Ok(result) = serde_json::to_vec(&result) else {
+        return fail();
+    };
+    if result.len() > MAX_OUTPUT || request.offset >= result.len() {
+        return fail();
+    }
+    let end = result.len().min(request.offset.saturating_add(PAGE));
+    json!({"schema":SCHEMA,"result":"page","start":request.offset,"next":end,"total":result.len(),
+        "request_sha256":format!("{:x}",Sha256::digest(bytes)),"result_sha256":format!("{:x}",Sha256::digest(&result)),"data":STANDARD.encode(&result[request.offset..end])})
+}

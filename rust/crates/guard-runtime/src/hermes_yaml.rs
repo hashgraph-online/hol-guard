@@ -57,6 +57,7 @@ impl Failure {
 }
 
 /// A node of the composed document.
+#[derive(Clone)]
 pub(crate) enum Node {
     Scalar {
         value: String,
@@ -146,7 +147,7 @@ pub(crate) fn load(content: &str) -> Built<PyVal> {
     }
     // The scanner skips one byte order mark at the start of the stream.
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let value = match step!(compose(content)) {
+    let value = match step!(compose(content, false)) {
         None => Value::Null,
         Some(node) => step!(construct(&node)),
     };
@@ -224,7 +225,7 @@ fn tab_outside_scalars(content: &str, spans: &mut [(usize, usize)]) -> bool {
 
 /// Stream the events, applying the limits in event order, and compose the
 /// single document.
-fn compose(content: &str) -> Built<Option<Node>> {
+fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
     let mut parser = Parser::new_from_str(content);
     let mut aliases = 0usize;
     let mut depth = 0usize;
@@ -250,7 +251,7 @@ fn compose(content: &str) -> Built<Option<Node>> {
         match &event {
             Event::Alias(_) => {
                 aliases += 1;
-                if aliases > MAX_ALIASES {
+                if aliases > if skill { 256 } else { MAX_ALIASES } {
                     return fail(Failure::Alias);
                 }
             }
@@ -303,9 +304,21 @@ fn compose(content: &str) -> Built<Option<Node>> {
     let no_final_break = !content.ends_with(['\n', '\r']);
     let mut root: Option<Node> = None;
     let mut stack: Vec<Open> = Vec::new();
+    let mut stack_anchors = Vec::new();
+    let mut anchors = std::collections::BTreeMap::<usize, Node>::new();
+    let mut expanded = 0usize;
+    fn size(n: &Node) -> usize {
+        match n {
+            Node::Scalar { .. } => 1,
+            Node::Seq { items, .. } => 1 + items.iter().map(size).sum::<usize>(),
+            Node::Map { pairs, .. } => {
+                1 + pairs.iter().map(|(k, v)| size(k) + size(v)).sum::<usize>()
+            }
+        }
+    }
     for (position, (event, start)) in events.into_iter().enumerate() {
         match event {
-            Event::Scalar(value, style, _, tag) => {
+            Event::Scalar(value, style, anchor, tag) => {
                 let mut value = value.into_owned();
                 let block = matches!(style, ScalarStyle::Literal | ScalarStyle::Folded);
                 if block && value == "\n" {
@@ -329,26 +342,62 @@ fn compose(content: &str) -> Built<Option<Node>> {
                     style,
                     tag: tag.map(|tag| tag_text(&tag)),
                 };
+                if skill && anchor != 0 {
+                    anchors.insert(anchor, node.clone());
+                }
                 attach(&mut stack, &mut root, node);
             }
-            Event::SequenceStart(_, tag) => {
+            Event::SequenceStart(anchor, tag) => {
+                stack_anchors.push(anchor);
                 stack.push(Open::Seq(Vec::new(), tag.map(|tag| tag_text(&tag))));
             }
-            Event::MappingStart(_, tag) => {
+            Event::MappingStart(anchor, tag) => {
+                stack_anchors.push(anchor);
                 stack.push(Open::Map(Vec::new(), tag.map(|tag| tag_text(&tag)), None));
             }
             Event::SequenceEnd => {
                 if let Some(Open::Seq(items, tag)) = stack.pop() {
-                    attach(&mut stack, &mut root, Node::Seq { items, tag });
+                    let node = Node::Seq { items, tag };
+                    if let Some(anchor) = stack_anchors.pop().filter(|a| skill && *a != 0) {
+                        anchors.insert(anchor, node.clone());
+                    }
+                    attach(&mut stack, &mut root, node);
                 }
             }
             Event::MappingEnd => {
                 if let Some(Open::Map(pairs, tag, _)) = stack.pop() {
-                    attach(&mut stack, &mut root, Node::Map { pairs, tag });
+                    let node = Node::Map { pairs, tag };
+                    if let Some(anchor) = stack_anchors.pop().filter(|a| skill && *a != 0) {
+                        anchors.insert(anchor, node.clone());
+                    }
+                    attach(&mut stack, &mut root, node);
                 }
+            }
+            Event::Alias(anchor) if skill => {
+                let Some(node) = anchors.get(&anchor) else {
+                    return fail(Failure::Alias);
+                };
+                expanded = expanded.saturating_add(size(node));
+                if expanded > MAX_NODES {
+                    return fail(Failure::Nodes);
+                }
+                attach(&mut stack, &mut root, node.clone());
             }
             _ => {}
         }
     }
     Ok(Ok(root))
+}
+
+/// Skill profile: reject YAML merge keys without changing Hermes' existing profile.
+pub(crate) fn load_skill(content: &str) -> Built<PyVal> {
+    if !printable(content) {
+        return fail(Failure::Parse);
+    }
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let Some(node) = step!(compose(content, true)) else {
+        return Ok(Ok(PyVal::Null));
+    };
+    let value = step!(super::hermes_yaml_construct::construct_skill(&node));
+    super::hermes_yaml_construct::skill_pyval(value)
 }

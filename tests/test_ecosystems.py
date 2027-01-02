@@ -5,7 +5,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from codex_plugin_scanner.checks.gemini import check_context_and_mcp
 from codex_plugin_scanner.checks.opencode import check_opencode_config, check_opencode_plugins
 from codex_plugin_scanner.cli import main
@@ -895,27 +894,26 @@ def test_detect_packages_skips_nested_symlinked_directories_outside_root(tmp_pat
     assert detect_packages(tmp_path) == []
 
 
-def test_detect_packages_ignores_unreadable_entries_without_crashing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_detect_packages_ignores_unreadable_entries_without_crashing(tmp_path: Path) -> None:
     good_manifest = tmp_path / "good-plugin" / ".codex-plugin" / "plugin.json"
     good_manifest.parent.mkdir(parents=True, exist_ok=True)
     good_manifest.write_text("{}", encoding="utf-8")
     blocked_dir = tmp_path / "blocked"
-    blocked_dir.mkdir()
-
-    original_iterdir = Path.iterdir
-
-    def _guarded_iterdir(self: Path):
-        if self == blocked_dir:
-            raise OSError("denied")
-        yield from original_iterdir(self)
-
-    monkeypatch.setattr(Path, "iterdir", _guarded_iterdir)
-
-    packages = detect_packages(tmp_path)
-
+    blocked_manifest = blocked_dir / ".codex-plugin" / "plugin.json"
+    blocked_manifest.parent.mkdir(parents=True)
+    blocked_manifest.write_text("{}", encoding="utf-8")
+    mode = blocked_dir.stat().st_mode
+    try:
+        blocked_dir.chmod(0)
+        try:
+            list(blocked_dir.iterdir())
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("Filesystem does not enforce chmod denial; native walk injection covers this case.")
+        packages = detect_packages(tmp_path)
+    finally:
+        blocked_dir.chmod(mode)
     assert len(packages) == 1
     assert packages[0].ecosystem == Ecosystem.CODEX
 
@@ -1130,18 +1128,23 @@ def test_opencode_jsonc_keeps_block_comment_literals_inside_strings(tmp_path: Pa
     assert result.packages and result.packages[0].name is None
 
 
-def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path) -> None:
     config_path = tmp_path / "opencode.json"
     config_path.write_text('{"name":"demo"}', encoding="utf-8")
-
-    def _deny_read(self: Path, encoding: str = "utf-8") -> str:  # pragma: no cover - monkeypatched path
-        raise PermissionError("denied")
-
-    monkeypatch.setattr(Path, "read_text", _deny_read)
     candidate = OpenCodeAdapter().detect(tmp_path)[0]
-    package = OpenCodeAdapter().parse(candidate)
+    mode = config_path.stat().st_mode
+    try:
+        config_path.chmod(0)
+        try:
+            config_path.read_text(encoding="utf-8")
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("Filesystem does not enforce chmod denial; native permission injection covers this case.")
+        package = OpenCodeAdapter().parse(candidate)
+    finally:
+        config_path.chmod(mode)
     check = check_opencode_config(package)
-
     assert package.manifest_parse_error is True
     assert package.manifest_parse_error_reason == "permission-denied"
     assert check.passed is False

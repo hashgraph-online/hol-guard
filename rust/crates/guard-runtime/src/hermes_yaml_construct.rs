@@ -456,3 +456,7 @@ pub(crate) fn validate_json(value: PyVal) -> Built<PyVal> {
     step!(validate(&value));
     Ok(Ok(into_pyval(value)))
 }
+
+#[path = "hermes_yaml_skill_construct.rs"]
+mod skill;
+pub(crate) use skill::{construct_skill, skill_pyval};
