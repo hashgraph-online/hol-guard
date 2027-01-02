@@ -213,3 +213,41 @@ def test_function_boundary_ids_precede_descendants_in_decorators_and_defaults():
         expected = {item.id for item in ast.walk(node) if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load)}
         assert expanded(parser.ids[id(node)]) == expected
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [8]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'z="$ARGUMENTS"\nx=' + "not " * 9000 + "1\n",
+        'z="$ARGUMENTS"\n',
+    ],
+)
+def test_symbolic_parse_memory_exhaustion_withholds_exemption(source, monkeypatch):
+    import json
+
+    if len(source) < 100:
+
+        def fail(_content):
+            raise MemoryError("synthetic parser limit")
+
+        monkeypatch.setattr(python_facts.ast, "parse", fail)
+    else:
+        try:
+            python_facts.ast.parse(source)
+        except (SyntaxError, ValueError, RecursionError, OverflowError, MemoryError, UnicodeError):
+            pass
+        else:
+            # A parser which accepts the source is allowed to prove the literal.
+            pytest.skip("This interpreter parses the deep fixture; injected exhaustion covers the refusal.")
+    assert python_facts.python_symbolic_reference_spans(Path("fixture.py"), source) == frozenset()
+    wire = security_wire.request_for_file(Path("fixture.py"), source, declared=False)
+    assert wire is not None and json.loads(wire)["python_symbolic"] == []
+
+
+@pytest.mark.parametrize(("newline", "literal", "runtime"), [("\n", None, True), ("\r\n", 1, False), ("\r", 1, False)])
+def test_shell_read_keeps_historical_physical_line_boundary(newline, literal, runtime):
+    # The historical regex requires LF, EOF, or a semicolon after a shell
+    # assignment; CR bytes must not silently become an exemption.
+    result = receipt(Path("fixture.sh"), 'TOKEN="$(printenv TOKEN)"' + newline)
+    assert result["literal"] == literal
+    assert bool(result["shell_findings"]) is runtime

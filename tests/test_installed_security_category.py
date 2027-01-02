@@ -9,7 +9,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from codex_plugin_scanner.checks import security, security_transport
+from codex_plugin_scanner.checks import security, security_scan_batch, security_transport
+from codex_plugin_scanner.checks.security_wire import SecurityProjectionError
 from codex_plugin_scanner.guard import native_runtime
 
 pytestmark = [
@@ -54,11 +55,47 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
         "zzz-deep.py": "import os\n" + "not " * 75 + 'os.getenv("SYNTHETIC_TOKEN")\n',
     }
     for name, text in content.items():
-        (tmp_path / name).write_text(text, encoding="utf-8")
+        (tmp_path / name).write_bytes(text.encode("utf-8"))  # exact LF fixture on Windows too
     marker = '\npassword="synthetic-unlisted-value"\n'
     (tmp_path / "large.txt").write_bytes(("a" * (16 * 1024 * 1024 - len(marker)) + marker).encode("utf-8"))
     original = native_runtime._run_native_process
     calls = []
+    outcomes: list[dict[str, object]] = []
+    projection_errors: list[str] = []
+    original_result = native_runtime._run_native_process_result
+
+    def observe_result(path, args, **kwargs):
+        result = original_result(path, args, **kwargs)
+        if args in ((security_transport.COMMAND, "--stdin"), (security_transport.LARGE_COMMAND, "--stdin")):
+            outcomes.append(
+                {
+                    "command": args[0],
+                    "returncode": result.returncode,
+                    "timed_out": result.timed_out,
+                    "output_limit": result.output_limit_exceeded,
+                    "containment_failed": result.containment_failed,
+                    "never_started": result.never_started,
+                    "stdout_present": bool(result.stdout),
+                    "stderr_present": bool(result.stderr),
+                }
+            )
+        return result
+
+    def observe_projection(original_projection):
+        def wrapped(*args, **kwargs):
+            try:
+                return original_projection(*args, **kwargs)
+            except SecurityProjectionError as error:
+                # The projection layer emits only fixed diagnostic strings, not source text.
+                projection_errors.append(str(error))
+                raise
+
+        return wrapped
+
+    monkeypatch.setattr(native_runtime, "_run_native_process_result", observe_result)
+    monkeypatch.setattr(security_transport.Runtime, "call", observe_projection(security_transport.Runtime.call))
+    monkeypatch.setattr(security_scan_batch, "file_result", observe_projection(security_scan_batch.file_result))
+    monkeypatch.setattr(security_scan_batch, "batch_results", observe_projection(security_scan_batch.batch_results))
 
     def observe(path, args, **kwargs):
         if args in ((security_transport.COMMAND, "--stdin"), (security_transport.LARGE_COMMAND, "--stdin")):
@@ -77,7 +114,14 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     actual_literals, actual_runtime = security.check_credential_access(tmp_path)
     actual_approval = security.check_no_approval_bypass_defaults(tmp_path)
-    assert not actual_literals.passed and actual_runtime.passed and not actual_approval.passed
+    assert not actual_literals.passed and actual_runtime.passed and not actual_approval.passed, (
+        [(command, names) for _, command, names in calls],
+        outcomes,
+        projection_errors,
+        actual_literals.completed,
+        actual_runtime.completed,
+        actual_approval.completed,
+    )
     assert {(f.file_path, f.line_number) for f in actual_literals.findings} == {
         ("config.toml", 1),
         ("large.txt", 2),

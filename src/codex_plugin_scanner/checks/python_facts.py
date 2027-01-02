@@ -410,7 +410,7 @@ def python_symbolic_reference_spans(relative_path: Path, content: str) -> frozen
         return frozenset()
     try:
         tree = ast.parse(content)
-    except (SyntaxError, ValueError, RecursionError, UnicodeError):
+    except (SyntaxError, ValueError, RecursionError, OverflowError, MemoryError, UnicodeError):
         return frozenset()
     # AST positions use physical universal newlines, not Unicode separators
     # that str.splitlines() also treats as line boundaries inside strings.
