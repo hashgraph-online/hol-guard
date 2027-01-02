@@ -169,9 +169,9 @@ def test_local_enable_reviews_browser_evaluate_and_snapshot_but_leaves_wait_for_
 
 @pytest.mark.parametrize("tool_name", ("browser_evaluate", "browser_snapshot"))
 def test_block_is_never_relaxed_after_local_enable(tool_name: str) -> None:
-    """A block from the current policy may stay a block, but the contribution must not turn it into a review."""
+    """The contribution adds no decision to an existing block, so the block from the current policy stays."""
     decision = apply_contributed_mcp_decision(_local_admin_enabled(), _artifact(tool_name), "block")
-    assert decision is None or decision[0] == "block"
+    assert decision is None
     engaged = apply_contributed_mcp_decision(_local_admin_enabled(), _artifact(tool_name), "allow")
     assert engaged is not None
     assert engaged[:2] == ("review", "catalog-mcp-extension")
