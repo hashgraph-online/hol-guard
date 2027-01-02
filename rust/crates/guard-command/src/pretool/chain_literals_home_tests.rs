@@ -138,3 +138,24 @@ fn a_home_the_shell_would_rewrite_is_never_substituted() {
     assert_eq!(project("ls $HOME", "relative/home"), None);
     assert_eq!(project("ls $HOME", "/nonexistent-guard-home/x"), None);
 }
+
+#[test]
+#[cfg(unix)]
+fn an_exported_cluster_file_is_followed_only_where_every_shell_expands_it() {
+    let home = directory("cluster-home");
+    let h = home.to_str().unwrap();
+    for before in ["", "export WEB=1; ", "cd sub; ", "rg '(a|b)' log; "] {
+        let command = format!("{before}export KUBECONFIG=~/web.yaml; kubectl get pods");
+        let followed = cfg!(target_os = "macos").then(|| command.replace('~', h));
+        assert_eq!(project(&command, h), followed, "{command}");
+    }
+    for command in [
+        "export KUBECONFIG='~/web.yaml'; kubectl get pods",
+        "export KUBECONFIG=\\~/web.yaml; kubectl get pods",
+        "export KUBECONFIG=~root/web.yaml; kubectl get pods",
+        "echo KUBECONFIG=~/web.yaml; kubectl get pods",
+        "export HOME=/srv; export KUBECONFIG=~/web.yaml; kubectl get pods",
+    ] {
+        assert_eq!(project(command, h), None, "{command}");
+    }
+}
