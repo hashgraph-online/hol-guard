@@ -285,6 +285,25 @@ pub(in crate::pretool) fn credentials(
     found
 }
 
+/// The longest one proof that no credential has a second name may take.
+#[cfg(unix)]
+const MAX_PROOF: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Whether no credential of the home folder or of `cwd` has a second name,
+/// so that no search there can print one under another name. The answer is
+/// remembered either way: a place too large to finish once stays so for the
+/// other readings of the submission.
+#[cfg(unix)]
+pub(in crate::pretool) fn no_second_names(cwd: &Path, home: Option<&Path>) -> bool {
+    super::walk_memo::memoized_keyed(format!("no-second-names\0{home:?}\0{cwd:?}"), || {
+        let longest = crate::pretool::search_scope_budget::submission_walk_stop()
+            .map_or(MAX_PROOF, |stop| {
+                MAX_PROOF.min(stop.saturating_duration_since(Instant::now()))
+            });
+        crate::shell_secret_read_links::no_credential_has_a_second_name(cwd, home, longest)
+    })
+}
+
 /// What `read` finds, not reading again a place remembered to hold none.
 fn unless_none(key: String, read: impl Fn() -> LinkedCredentials) -> LinkedCredentials {
     let none = super::walk_memo::memoized_keyed(key, || read().is_empty());

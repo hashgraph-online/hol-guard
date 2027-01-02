@@ -304,3 +304,42 @@ fn an_inclusion_glob_or_disabled_ignores_widen_an_rg_search() {
         assert!(!rg_widens_reach(&words(arguments)), "{arguments}");
     }
 }
+
+/// A package tree too large to scan does not stop a search when no credential
+/// has a second name. One that has keeps the stop, whether it is the
+/// project's own or one of the home folder, and so does a proof that ran out
+/// of time.
+#[test]
+fn a_large_project_is_searched_unless_a_credential_has_a_second_name() {
+    use crate::shell_secret_read_links::no_credential_has_a_second_name as proven;
+    use std::time::Duration;
+    let ws = workspace("protected-large", true).canonicalize().unwrap();
+    let home = guard_home("large-home", &[]);
+    std::fs::write(ws.join(".env"), "KEY=SYNTHETIC_MARKER_ONLY\n").unwrap();
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_ed25519"), "SYNTHETIC_MARKER_ONLY\n").unwrap();
+    for folder in 0..21 {
+        let package = ws.join(format!("node_modules/p{folder}"));
+        std::fs::create_dir_all(&package).unwrap();
+        for file in 0..1_000 {
+            std::fs::write(package.join(format!("f{file}.js")), "").unwrap();
+        }
+    }
+    let stops = |command: &str| {
+        super::searches_a_linked_secret(&model(command), &ws, Some(home.to_str().unwrap()))
+    };
+    let searches = ["rg -n marker", "grep -rn marker ."];
+    for command in searches {
+        assert!(!stops(command), "{command}");
+    }
+    assert!(!proven(&ws, Some(&home), Duration::ZERO));
+    for credential in [ws.join(".env"), home.join(".ssh/id_ed25519")] {
+        let linked = ws.join("node_modules/p3/notes.txt");
+        std::fs::hard_link(&credential, &linked).unwrap();
+        for command in searches {
+            assert!(stops(command), "{command} {}", credential.display());
+        }
+        std::fs::remove_file(linked).unwrap();
+    }
+    assert!(!stops("rg -n marker"));
+}
