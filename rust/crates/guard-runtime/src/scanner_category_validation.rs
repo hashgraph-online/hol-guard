@@ -23,7 +23,25 @@ mod marketplace;
 #[path = "scanner_category_opencode.rs"]
 mod opencode;
 
+#[path = "scanner_category_page.rs"]
+mod category_page;
+#[path = "scanner_category_compact_claude.rs"]
+mod compact_claude;
+#[path = "scanner_category_compact_other.rs"]
+mod compact_other;
 pub(crate) const COMMAND: &str = "scanner-category-validation";
+pub(crate) const PAGE_COMMAND: &str = "scanner-category-validation-page";
+pub(crate) const PAGE_FEATURE: &str = "native-scanner-category-page-v2";
+pub(crate) fn is_command(command: &str) -> bool {
+    matches!(command, COMMAND | PAGE_COMMAND)
+}
+pub(crate) fn run_command(command: &str, reader: impl Read) -> io::Result<Vec<u8>> {
+    match command {
+        COMMAND => run(reader),
+        PAGE_COMMAND => run_page(reader),
+        _ => Err(invalid("unknown scanner category command")),
+    }
+}
 pub(crate) const BEST_PRACTICES_FEATURE: &str = "native-scanner-best-practices-category-v1";
 pub(crate) const OPERATIONAL_SECURITY_FEATURE: &str =
     "native-scanner-operational-security-category-v1";
@@ -131,6 +149,69 @@ pub(crate) fn run(reader: impl Read) -> io::Result<Vec<u8>> {
         }))?);
     }
     Ok(out)
+}
+
+// Compact observations are bounded independently from the legacy request.
+// Page intervals transport all findings without weakening the result cap.
+const MAX_PAGE_REQUEST: usize = 4 * 1024 * 1024;
+const MAX_PAGE_FACTS: usize = 200_000;
+const PAGE_REQUEST_SCHEMA: &str = "guard-scanner-category-page-request.v2";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PagedRequest {
+    schema: String,
+    category: String,
+    slot_count: usize,
+    facts: Value,
+    start: usize,
+}
+
+pub(crate) fn run_page(reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_PAGE_REQUEST + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PAGE_REQUEST {
+        return Err(invalid("scanner category page input too large"));
+    }
+    let request: PagedRequest = serde_json::from_slice(&bytes)?;
+    if request.schema != PAGE_REQUEST_SCHEMA || request.slot_count > MAX_PAGE_FACTS + 4 {
+        return Err(invalid("invalid scanner category page"));
+    }
+    let checks = match request.category.as_str() {
+        "claude" => claude::evaluate_bounded(
+            compact_claude::expand(request.facts).map_err(invalid)?,
+            request.slot_count,
+            32768,
+            MAX_PAGE_FACTS,
+        ),
+        "gemini" => gemini::evaluate_bounded(
+            compact_other::gemini(request.facts).map_err(invalid)?,
+            request.slot_count,
+            MAX_PAGE_FACTS,
+            MAX_PAGE_FACTS,
+        ),
+        "marketplace" => marketplace::evaluate_bounded(
+            compact_other::marketplace(request.facts).map_err(invalid)?,
+            request.slot_count,
+            MAX_PAGE_FACTS,
+        ),
+        "gemini-chunk" => gemini::chunk(request.facts, request.slot_count).map(|row| json!([row])),
+        "gemini-summary" => {
+            gemini::summary(request.facts, request.slot_count).map(|row| json!([row]))
+        }
+        "marketplace-chunk" => {
+            marketplace::chunk(request.facts, request.slot_count).map(|row| json!([row]))
+        }
+        "marketplace-summary" => {
+            marketplace::summary(request.facts).map(|row| json!([{"summary":row,"findings":[]}]))
+        }
+        _ => return Err(invalid("unknown scanner category page")),
+    }
+    .map_err(invalid)?;
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    category_page::page(&checks, &request.category, &digest, request.start).map_err(invalid)
 }
 
 #[cfg(test)]

@@ -91,6 +91,10 @@ fn marketplace_entry(entry: Option<&Entry>) -> Check {
 }
 
 fn marketplace_structure(p: &Package) -> Check {
+    marketplace_structure_at(p, 0)
+}
+
+fn marketplace_structure_at(p: &Package, offset: usize) -> Check {
     if !p.marketplace {
         return marketplace_entry(p.entry.0.as_ref());
     }
@@ -125,7 +129,7 @@ fn marketplace_structure(p: &Package) -> Check {
         if matches!(strict, StrictShape::Other) {
             findings.push(finding("CLAUDE_MARKETPLACE_STRICT_INVALID",
                 "Claude marketplace plugin strict mode is invalid",
-                format!(r#"plugins[{index}] "strict" must be a boolean when present."#),
+                format!(r#"plugins[{}] "strict" must be a boolean when present."#, offset + index),
                 r#"Set "strict": true or false on the plugin entry, or omit it to default to true."#,
                 p.marketplace_location, "medium"));
         }
@@ -246,10 +250,18 @@ fn components(c: &Components) -> Check {
 }
 
 pub(super) fn package(p: &Package) -> Vec<Check> {
+    package_at(p, 0)
+}
+
+pub(super) fn package_at(p: &Package, strict_offset: usize) -> Vec<Check> {
     let mut checks = vec![
         manifest_exists(p),
         required_fields(p),
-        marketplace_structure(p),
+        if strict_offset == 0 {
+            marketplace_structure(p)
+        } else {
+            marketplace_structure_at(p, strict_offset)
+        },
         relative_paths(p),
     ];
     if let Some(index) = p.entry_suffix.0 {

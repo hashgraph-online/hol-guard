@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 import copy
-import hashlib
 import json
 import os
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner.checks import category_native
+from codex_plugin_scanner.checks import category_native, category_page
 from codex_plugin_scanner.checks.category_observed_binding import require_observed_checks
 from codex_plugin_scanner.checks.claude_category_binding import claude_bindings
 from codex_plugin_scanner.checks.gemini_category_binding import gemini_bindings
@@ -138,15 +137,6 @@ def test_gemini_cannot_forge_observed_toml_remote_or_hook_outcomes(mode: str) ->
     _assert_rejected(rows, gemini_bindings(vector["facts"], vector["slots"]))
 
 
-def _answer(category, wire, checks):
-    return {
-        "schema": "guard-scanner-category-result.v1",
-        "category": category,
-        "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
-        "checks": checks,
-    }
-
-
 def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_path, monkeypatch) -> None:
     from codex_plugin_scanner.checks import claude
     from tests.scanner_claude_category_fixtures import cases, legacy
@@ -162,21 +152,13 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
                 return claude.run_shared_claude_checks(packages)
             return claude.run_claude_checks(packages[0], include_components=include)
 
-        def no_legacy(*args, **kwargs):
-            pytest.fail("Current category response invoked compatibility scoring")
-
-        def answer(feature, command, request, vector=vector, **kwargs):
-            wire = request()
-            assert json.loads(wire)["facts"] == vector["facts"]
-            kwargs["on_dispatch"]()
-            return _answer("claude", wire, vector["checks"])
+        def answer(category, facts, slots, vector=vector):
+            assert category == "claude"
+            assert facts == category_page.compact_facts("claude", vector["facts"])
+            return vector["checks"]
 
         with monkeypatch.context() as patch:
-            patch.setattr(category_native, "runtime_answer", lambda *args, **kwargs: None)
-            assert run() == expected
-            patch.setattr(category_native, "runtime_answer", answer)
-            patch.setattr(claude, "_legacy_run_claude_checks", no_legacy)
-            patch.setattr(claude, "_legacy_run_shared_claude_checks", no_legacy)
+            patch.setattr(category_page, "category_transport", lambda: answer)
             assert run() == expected
             if index == 1:
                 for mode in ("score", "title", "remediation"):
@@ -190,12 +172,7 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
                     else:
                         forged[1]["findings"][0]["remediation"] = "No changes required"
 
-                    def forged_answer(feature, command, request, forged=forged, **kwargs):
-                        wire = request()
-                        kwargs["on_dispatch"]()
-                        return _answer("claude", wire, forged)
-
-                    patch.setattr(category_native, "runtime_answer", forged_answer)
+                    patch.setattr(category_page, "category_transport", lambda forged=forged: lambda *_args: forged)
                     with pytest.raises(category_native.NativeCategoryValidationError):
                         run()
 
@@ -204,6 +181,7 @@ def test_claude_actual_bound_category_and_prior_reject_forged_field_score(tmp_pa
 def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch, mode: str) -> None:
     from codex_plugin_scanner.checks import gemini
     from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
+    from tests import scanner_gemini_historical as historical
 
     command = "PRIVATE_command.toml"
     (tmp_path / command).write_text("prompt = [unclosed", encoding="utf-8")
@@ -214,7 +192,7 @@ def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch
         raw_manifest={"name": "synthetic", "version": "1.0.0", "mcpServers": {"x": {"url": "http://example.invalid"}}},
         components={"commands": (command,)},
     )
-    expected = gemini._legacy_gemini_checks(package)
+    expected = historical._legacy_gemini_checks(package)
     assert expected[1].points == 0 and expected[-1].points == 0
     assert expected[-1].findings[0].severity.value == "high"
     checks = json.loads(json.dumps([asdict(check) for check in expected]))
@@ -235,46 +213,30 @@ def test_gemini_actual_bound_invalid_toml_and_insecure_mcp(tmp_path, monkeypatch
         )
     calls = []
 
-    def answer(feature, name, request, **kwargs):
+    def answer(category, facts, slots):
         calls.append(1)
-        if mode == "prior":
-            return None
-        wire = request()
-        facts = json.loads(wire)["facts"]
-        assert facts["command_valid"] == [False] and facts["transport_hardened"] == [False]
+        assert category == "gemini"
+        assert list(base64.b64decode(facts["command_valid"])) == [0]
+        assert list(base64.b64decode(facts["transport_hardened"])) == [0]
+        wire = json.dumps(facts)
         assert command not in wire and "example.invalid" not in wire
         if mode in {"predispatch", "limit"}:
             (tmp_path / command).write_text("prompt = 1", encoding="utf-8")
 
             def no_read(*args, **kwargs):
-                pytest.fail("Captured compatibility reopened an observation")
+                pytest.fail("A native refusal reopened an observation")
 
             monkeypatch.setattr(Path, "read_text", no_read)
-            if mode == "predispatch":
-                return None
-        kwargs["on_dispatch"]()
-        if mode == "limit":
-            return {
-                "schema": "guard-scanner-category-result.v1",
-                "category": "gemini",
-                "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
-                "result": "output_limit",
-            }
-        if mode == "lost":
-            return None
-        return _answer("gemini", wire, checks)
+        if mode in {"prior", "predispatch", "limit", "lost"}:
+            raise category_native.NativeCategoryValidationError(mode)
+        return checks
 
-    def no_legacy(*args, **kwargs):
-        pytest.fail("Selected Gemini result replayed compatibility scoring")
-
-    monkeypatch.setattr(category_native, "runtime_answer", answer)
-    if mode in {"valid", "lost", "forged"}:
-        monkeypatch.setattr(gemini, "_legacy_gemini_checks", no_legacy)
-    if mode in {"lost", "forged"}:
+    monkeypatch.setattr(category_page, "category_transport", lambda: answer)
+    if mode == "valid":
+        assert gemini.run_gemini_checks(package) == expected
+    else:
         with pytest.raises(category_native.NativeCategoryValidationError):
             gemini.run_gemini_checks(package)
-    else:
-        assert gemini.run_gemini_checks(package) == expected
     assert calls == [1]
 
 

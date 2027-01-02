@@ -6,12 +6,18 @@ import json
 from pathlib import Path
 from typing import cast
 
-from ..marketplace_support import MarketplaceContext
+from ..marketplace_support import (
+    MarketplaceContext,
+    load_marketplace_context,
+    marketplace_label,
+    validate_marketplace_path_requirements,
+)
 from ..models import CheckResult
-from . import marketplace as legacy
-from .category_native import CheckContract, NativeCategoryValidationError, run_native_category
+from .category_native import CheckContract, NativeCategoryValidationError
+from .category_page import run_paged_category
+from .marketplace_chunked import project_chunked
 
-_MAX_ROWS = 4096
+_MAX_ROWS = 8192
 
 _NAMES = ("marketplace.json valid", "Policy fields present", "Marketplace sources are safe")
 _RULES = (
@@ -37,7 +43,7 @@ _ISSUE_CODES = {
 
 
 class _InputLimitError(Exception):
-    """The native operation cannot carry this legacy-compatible input."""
+    """The native operation cannot carry this observation in its bounded frame."""
 
 
 def _plugins(context: MarketplaceContext) -> list[object] | None:
@@ -45,8 +51,6 @@ def _plugins(context: MarketplaceContext) -> list[object] | None:
     if not isinstance(raw, list):
         return None
     rows = cast(list[object], raw)
-    if len(rows) > _MAX_ROWS:
-        raise _InputLimitError
     return rows
 
 
@@ -98,8 +102,7 @@ def _json_failure(name_valid: bool, rows: list[dict[str, object]] | None) -> str
 class _Snapshot:
     """Capture each independent historical read, including its own exception.
 
-    A pre-dispatch limit/absence may reuse captured observations in the old
-    implementation without reopening sources or repeating path validation.
+    Each read belongs to its original check; no fallback reopens sources.
     """
 
     def __init__(self, root: Path) -> None:
@@ -107,14 +110,13 @@ class _Snapshot:
         self.loaded: dict[int, MarketplaceContext | None | Exception] = {}
         self.labels: dict[int, str] = {}
         self.facts: dict[str, dict[str, object]] = {}
-        self.path_issues: list[str | None] = []
         self.invalid_value: str | None = None
         self.expected_findings: list[list[tuple[str, str | None]]] = [[], [], []]
 
     def load(self, index: int, root: Path) -> MarketplaceContext | None:
         if index not in self.loaded:
             try:
-                self.loaded[index] = legacy.load_marketplace_context(root)
+                self.loaded[index] = load_marketplace_context(root)
             except Exception as error:
                 self.loaded[index] = error
         observed = self.loaded[index]
@@ -137,7 +139,7 @@ class _Snapshot:
         if context is None:
             return {"status": "absent"}
         # The first historical check resolves this label before any schema test.
-        self.labels[0] = legacy.marketplace_label(context)
+        self.labels[0] = marketplace_label(context)
         rows = _plugins(context)
         name = context.payload.get("name")
         name_valid = isinstance(name, str) and bool(name)
@@ -173,7 +175,7 @@ class _Snapshot:
                 ]
             self.expected_findings[1].extend(("MARKETPLACE_POLICY_FIELDS_MISSING", issue) for issue in issues)
         if self.expected_findings[1]:
-            self.labels[1] = legacy.marketplace_label(context)
+            self.labels[1] = marketplace_label(context)
         return {"status": "present", "plugins": rows}
 
     def source_observation(self) -> dict[str, object]:
@@ -189,14 +191,13 @@ class _Snapshot:
                 issue = "invalid-entry"
                 issues.append("invalid_entry")
             else:
-                issue = legacy.validate_marketplace_path_requirements(context, row)
-                self.path_issues.append(issue)
+                issue = validate_marketplace_path_requirements(context, row)
                 if issue is None:
                     issues.append(None)
                 elif issue in _ISSUE_CODES:
                     issues.append(_ISSUE_CODES[issue])
                 else:
-                    # Preserve an unrecognized local observer result via the captured old path.
+                    # Never synthesize an observation for an unknown local outcome.
                     raise _InputLimitError
             if issue is not None:
                 description = (
@@ -205,19 +206,15 @@ class _Snapshot:
                 )
                 self.expected_findings[2].append(("MARKETPLACE_UNSAFE_SOURCE", description))
         if self.expected_findings[2]:
-            self.labels[2] = legacy.marketplace_label(context)
+            self.labels[2] = marketplace_label(context)
         return {"status": "present", "issues": issues}
 
-    def request(self) -> tuple[dict[str, object], tuple[str, ...]] | None:
+    def request(self) -> tuple[dict[str, object], tuple[str, ...]]:
         try:
             observations = (self.json_observation(), self.policy_observation(), self.source_observation())
-        except _InputLimitError:
-            return None
+        except _InputLimitError as error:
+            raise NativeCategoryValidationError("Marketplace observation exceeds native transport bounds.") from error
         self.facts = dict(zip(("json", "policy", "sources"), observations, strict=True))
-        # Three captured absences have a fixed zero-work result. Do not dispatch
-        # a category operation that could turn this ordinary absence into a timeout.
-        if self.all_absent():
-            return None
         slots: list[str] = []
         locations = []
         for index in range(len(observations)):
@@ -232,50 +229,24 @@ class _Snapshot:
             slots.append(self.invalid_value)
         return {**self.facts, "locations": locations, "error": error_slot}, tuple(slots)
 
-    def all_absent(self) -> bool:
-        return bool(self.facts) and all(observation["status"] == "absent" for observation in self.facts.values())
-
     def contracts(self) -> tuple[CheckContract, ...]:
         return tuple(
             CheckContract(name, 5, rules, applicable=self.facts[key]["status"] != "absent")
             for name, rules, key in zip(_NAMES, _RULES, ("json", "policy", "sources"), strict=True)
         )
 
-    def legacy_checks(self) -> tuple[CheckResult, ...]:
-        if self.all_absent():
-            return tuple(
-                CheckResult(
-                    name=name,
-                    passed=True,
-                    points=0,
-                    max_points=0,
-                    message="No marketplace.json found, check not applicable",
-                    applicable=False,
-                )
-                for name in _NAMES
-            )
-        if not self.loaded:
-            return legacy._legacy_run_marketplace_checks(self.root)
-        captured = iter(self.path_issues)
-        missing = object()
-
-        def path_issue(context: MarketplaceContext, row: dict[str, object]) -> str | None:
-            previous = next(captured, missing)
-            if previous is missing:
-                return legacy.validate_marketplace_path_requirements(context, row)
-            return cast(str | None, previous)
-
-        return (
-            legacy.check_marketplace_json(self.root, _loader=lambda root: self.load(0, root)),
-            legacy.check_policy_fields(self.root, _loader=lambda root: self.load(1, root)),
-            legacy.check_sources_safe(self.root, _loader=lambda root: self.load(2, root), _validator=path_issue),
-        )
-
 
 def native_marketplace_checks(root: Path) -> tuple[CheckResult, ...]:
     snapshot = _Snapshot(root)
-    checks = run_native_category(
-        "marketplace", snapshot.request, snapshot.legacy_checks, snapshot.contracts, allow_captured_fallback=True
+    facts, slots = snapshot.request()
+    sections = (("json", "plugins"), ("policy", "plugins"), ("sources", "issues"))
+    oversized = any(
+        isinstance(rows := facts[section].get(field), list) and len(rows) > _MAX_ROWS for section, field in sections
+    )
+    checks = (
+        project_chunked(facts, slots, snapshot.contracts())
+        if oversized
+        else run_paged_category("marketplace", facts, slots, snapshot.contracts())
     )
     if snapshot.facts:
         for index, check in enumerate(checks):

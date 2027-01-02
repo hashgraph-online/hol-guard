@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
+import base64
 import json
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner.checks import category_native, gemini
+from codex_plugin_scanner.checks import category_native, category_page, gemini
 from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from tests import scanner_gemini_historical as historical
 
 
 def _package(tmp_path: Path) -> NormalizedPackage:
@@ -41,48 +41,38 @@ def test_gemini_native_category_matches_exact_legacy_with_local_labels(
     tmp_path: Path, native_hook_force: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     package = _package(tmp_path)
-    legacy = gemini._legacy_gemini_checks(package)
-    actual = category_native.runtime_answer
+    legacy = historical._legacy_gemini_checks(package)
+    actual = category_page.category_transport
     seen = []
 
-    def observe(feature, command, prepare, **kwargs):
-        assert feature == "native-scanner-gemini-category-v1"
-        assert command == "scanner-category-validation"
+    def observe():
+        project = actual()
 
-        def bound_prepare():
-            request = prepare()
-            assert isinstance(request, str)
+        def send(category, facts, slots):
+            assert category == "gemini"
+            wire = json.dumps(facts)
             for private in ("private-", "example.invalid", "missing.toml", str(tmp_path)):
-                assert private not in request
-            envelope = json.loads(request)
-            assert envelope["slot_count"] == 7 and envelope["category"] == "gemini"
-            assert envelope["facts"]["transport_hardened"] == [True, True, False, False]
-            seen.append(request)
-            return request
+                assert private not in wire
+            assert len(slots) == 7
+            assert list(base64.b64decode(facts["transport_hardened"])) == [1, 1, 0, 0]
+            seen.append(wire)
+            return project(category, facts, slots)
 
-        result = actual(feature, command, bound_prepare, **kwargs)
-        assert result is not None
-        return result
-
-    def no_fallback(*args, **kwargs):
-        pytest.fail("selected current native category unexpectedly fell back")
+        return send
 
     status = native_runtime_status()
     assert status.identity is not None and status.identity.path.resolve() == native_hook_force.resolve()
-    assert status.capabilities is not None
-    assert "native-scanner-gemini-category-v1" in status.capabilities.features
-    monkeypatch.setattr(category_native, "runtime_answer", observe)
-    monkeypatch.setattr(gemini, "_legacy_gemini_checks", no_fallback)
+    monkeypatch.setattr(category_page, "category_transport", observe)
+    assert not hasattr(gemini, "_legacy_gemini_checks")
     assert gemini.run_gemini_checks(package) == legacy
     assert len(seen) == 1
 
 
-@pytest.mark.parametrize("mode", ["old", "captured_limit"])
-def test_gemini_legacy_fallback_observes_toml_only_once(
+@pytest.mark.parametrize("mode", ["missing_helper", "captured_limit"])
+def test_gemini_native_refusal_observes_toml_only_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     package = _package(tmp_path)
-    expected = gemini._legacy_gemini_checks(package)
     read_text = Path.read_text
     reads = []
 
@@ -91,22 +81,13 @@ def test_gemini_legacy_fallback_observes_toml_only_once(
             reads.append(path.name)
         return read_text(path, **kwargs)
 
-    def unavailable(_feature, _command, prepare, **kwargs):
-        if mode == "old":
-            return None
-        request = prepare()
-        assert isinstance(request, str)
-        kwargs["on_dispatch"]()
-        return {
-            "schema": "guard-scanner-category-result.v1",
-            "category": "gemini",
-            "request_sha256": hashlib.sha256(request.encode("ascii")).hexdigest(),
-            "result": "output_limit",
-        }
+    def unavailable(*_args):
+        raise category_native.NativeCategoryValidationError(mode)
 
     monkeypatch.setattr(Path, "read_text", read)
-    monkeypatch.setattr(category_native, "runtime_answer", unavailable)
-    assert gemini.run_gemini_checks(package) == expected
+    monkeypatch.setattr(category_page, "category_transport", lambda: unavailable)
+    with pytest.raises(category_native.NativeCategoryValidationError):
+        gemini.run_gemini_checks(package)
     assert reads == list(package.components["commands"])
 
 
@@ -128,7 +109,7 @@ def test_gemini_native_applicability_is_bound_to_observed_category(
         raw_manifest={"name": "synthetic", "version": "1.2.3", "mcpServers": servers},
         components={"commands": commands},
     )
-    rows = [asdict(row) for row in gemini._legacy_gemini_checks(package)]
+    rows = [asdict(row) for row in historical._legacy_gemini_checks(package)]
     assert rows[index]["applicable"] is present
     # A shape-valid, internally consistent but wrong applicability must not
     # change the category denominator or omit an observed applicable check.
@@ -138,33 +119,13 @@ def test_gemini_native_applicability_is_bound_to_observed_category(
         max_points=0 if present else max_points,
     )
 
-    def malformed(_feature, _command, prepare, **kwargs):
-        request = prepare()
-        assert isinstance(request, str)
-        kwargs["on_dispatch"]()
-        return {
-            "schema": "guard-scanner-category-result.v1",
-            "category": "gemini",
-            "request_sha256": hashlib.sha256(request.encode("ascii")).hexdigest(),
-            "checks": rows,
-        }
-
-    monkeypatch.setattr(category_native, "runtime_answer", malformed)
+    monkeypatch.setattr(category_page, "category_transport", lambda: lambda *_args: rows)
     with pytest.raises(category_native.NativeCategoryValidationError):
         gemini.run_gemini_checks(package)
 
 
-@pytest.mark.parametrize("captures", [0, 2])
-def test_selected_category_requires_one_observation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, captures: int
-) -> None:
+def test_selected_category_refuses_wrong_check_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     package = _package(tmp_path)
-
-    def malformed_transport(_category, prepare, *_args, **_kwargs):
-        for _ in range(captures):
-            assert prepare() is not None
-        return ()
-
-    monkeypatch.setattr(gemini, "run_native_category", malformed_transport)
-    with pytest.raises(category_native.NativeCategoryValidationError, match="exactly one"):
+    monkeypatch.setattr(category_page, "category_transport", lambda: lambda *_args: [])
+    with pytest.raises(category_native.NativeCategoryValidationError, match="count mismatch"):
         gemini.run_gemini_checks(package)

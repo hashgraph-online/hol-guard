@@ -134,12 +134,15 @@ fn required(facts: &Facts) -> Value {
 }
 
 fn commands(facts: &Facts) -> Value {
+    commands_slice(&facts.command_valid)
+}
+
+fn commands_slice(validity: &[bool]) -> Value {
     let name = "Gemini command TOML files parse";
-    if facts.command_valid.is_empty() {
+    if validity.is_empty() {
         return unavailable(name, "No Gemini command TOML files detected.");
     }
-    let slots: Vec<_> = facts
-        .command_valid
+    let slots: Vec<_> = validity
         .iter()
         .enumerate()
         .filter(|(_, valid)| !**valid)
@@ -254,12 +257,15 @@ fn hooks() -> Value {
 }
 
 fn transport(facts: &Facts) -> Value {
+    transport_at(&facts.transport_hardened, 0)
+}
+
+fn transport_at(hardened: &[bool], offset: usize) -> Value {
     let name = "MCP remote transports are hardened";
-    if facts.transport_hardened.is_empty() {
+    if hardened.is_empty() {
         return unavailable(name, "The configuration declares no remote MCP URLs.");
     }
-    let findings: Vec<_> = facts
-        .transport_hardened
+    let findings: Vec<_> = hardened
         .iter()
         .enumerate()
         .filter(|(_, valid)| !**valid)
@@ -271,7 +277,7 @@ fn transport(facts: &Facts) -> Value {
                 "MCP remote transport uses an insecure URL",
                 &format!(
                     "Remote endpoint declaration {} requires a valid HTTPS or loopback HTTP URL.",
-                    i + 1
+                    offset + i + 1
                 ),
                 "Use HTTPS and keep credentials out of URLs. Reserve HTTP for localhost.",
                 MANIFEST,
@@ -291,12 +297,19 @@ fn transport(facts: &Facts) -> Value {
 }
 
 fn evaluate_facts(facts: &Facts) -> io::Result<Vec<Value>> {
-    if facts.command_valid.len() > MAX_FACTS
-        || facts.transport_hardened.len() > MAX_FACTS
+    evaluate_bounded_facts(facts, MAX_FACTS, MAX_VERSION)
+}
+fn evaluate_bounded_facts(
+    facts: &Facts,
+    max_facts: usize,
+    max_version: usize,
+) -> io::Result<Vec<Value>> {
+    if facts.command_valid.len() > max_facts
+        || facts.transport_hardened.len() > max_facts
         || (!matches!(facts.mcp, Mcp::Object) && !facts.transport_hardened.is_empty())
         || facts.decimal_version.as_ref().is_some_and(|value| {
             value.is_empty()
-                || value.len() > MAX_VERSION
+                || value.len() > max_version
                 || !value
                     .bytes()
                     .all(|b| matches!(b, b'0' | b'.' | b'x' | b'\n'))
@@ -318,6 +331,14 @@ fn evaluate_facts(facts: &Facts) -> io::Result<Vec<Value>> {
 }
 
 pub(crate) fn evaluate(value: Value, slot_count: usize) -> Result<Value, &'static str> {
+    evaluate_bounded(value, slot_count, MAX_FACTS, MAX_VERSION)
+}
+pub(crate) fn evaluate_bounded(
+    value: Value,
+    slot_count: usize,
+    max_facts: usize,
+    max_version: usize,
+) -> Result<Value, &'static str> {
     if !value
         .as_object()
         .is_some_and(|fields| fields.len() == 8 && fields.contains_key("decimal_version"))
@@ -328,10 +349,14 @@ pub(crate) fn evaluate(value: Value, slot_count: usize) -> Result<Value, &'stati
     if slot_count != 4 + facts.command_valid.len() {
         return Err("invalid Gemini scanner slots");
     }
-    evaluate_facts(&facts)
+    evaluate_bounded_facts(&facts, max_facts, max_version)
         .map(Value::Array)
         .map_err(|_| "invalid Gemini scanner facts")
 }
+
+#[path = "scanner_category_gemini_chunks.rs"]
+mod chunks;
+pub(crate) use chunks::{chunk, summary};
 
 #[cfg(test)]
 mod tests {

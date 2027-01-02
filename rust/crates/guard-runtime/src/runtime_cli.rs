@@ -704,8 +704,8 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::scanner_skill_trust_rubric::project(&bytes)?)
         }
-        [command, flag] if command == scanner_category_validation::COMMAND && flag == "--stdin" => {
-            let response = scanner_category_validation::run(io::stdin().lock())
+        [command, flag] if scanner_category_validation::is_command(command) && flag == "--stdin" => {
+            let response = scanner_category_validation::run_command(command, io::stdin().lock())
                 .map_err(|error| error.to_string())?;
             write_bytes_response(&response)
         }
