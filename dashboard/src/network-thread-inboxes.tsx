@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import type { AgentNetworkContextRecipient } from "./guard-api";
@@ -33,13 +33,18 @@ function DirectQuestions({ options, senders, network, epoch, setup, scope }: {
 }) {
   const [picked, setPicked] = useState<Address[]>();
   const [project, setProject] = useState<string>();
+  // Access can arrive after opening. Pin the initial choice so another
+  // project appearing later cannot replace it or dismiss a review.
+  const sole = setup.loaded && senders.length === 1 ? senders[0].scope_id : undefined;
+  useEffect(() => {
+    if (picked && sole && project === undefined) setProject(sole);
+  }, [picked, sole, project]);
   const pair = options.filter(r => picked?.some(p => p.key_id === r.key_id && p.uaid === r.uaid && p.local_label === r.local_label));
   const selected = senders.find(p => p.scope_id === project);
   const key = JSON.stringify([scope, pair, selected?.scope_id]);
   function open() {
     if (picked) return;
     setPicked(options.length === 2 ? options : []);
-    if (setup.loaded && senders.length === 1) setProject(senders[0].scope_id);
   }
   return <details className="min-w-0 rounded-xl border border-slate-200 px-3 text-sm text-brand-dark"
     onToggle={e => { if (e.currentTarget.open) open(); }}>
@@ -58,10 +63,10 @@ function DirectQuestions({ options, senders, network, epoch, setup, scope }: {
       </fieldset>}
       {pair.length === 2 && <>
         {!setup.loaded && <p role="status">Checking project access…</p>}
-        {setup.loaded && !senders.length && <>
+        {!senders.length && <>
           <p>Choose a project for these questions. No files are shared.</p>
           <Suspense fallback={<p role="status">Opening setup…</p>}>
-            <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={false}
+            <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={!setup.loaded}
               ready={p => { setProject(p.scope_id); setup.refresh(); }} />
           </Suspense>
         </>}
