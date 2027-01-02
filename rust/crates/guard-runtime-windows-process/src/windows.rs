@@ -77,8 +77,8 @@ pub use child_tree::{
     ChildTree, ChildTreeOptions, CHILD_TREE_CREATION_FLAGS,
 };
 pub use directory_binding::{
-    bind_directory, bind_private_directory, bind_readonly_directory, create_private_directory,
-    path_is_within, PrivateDirectoryBinding,
+    bind_directory, bind_private_directory, bind_readonly_directory, bind_traversal_directory,
+    create_private_directory, path_is_within, PrivateDirectoryBinding,
 };
 pub use file_identity::{
     is_single_link_file, is_single_link_handle, remove_file_if_same, rename_no_replace,

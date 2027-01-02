@@ -260,6 +260,7 @@ pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
     crate::scanner_packaged_binary_op::FEATURE,
     crate::scanner_mcp_discovery_op::FEATURE,
     crate::scanner_mcp_discovery_op::DEEP_FEATURE,
+    crate::scanner_skill_resource_layout::FEATURE,
     crate::scanner_skill_trust_rubric::FEATURE,
     crate::scanner_category_validation::HYGIENE_BATCH_FEATURE,
     crate::scanner_category_validation::BEST_PRACTICES_FEATURE,

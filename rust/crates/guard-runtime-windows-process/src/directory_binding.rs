@@ -4,7 +4,10 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 
 use winapi::um::fileapi::GetLongPathNameW;
-use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ};
+use winapi::um::winnt::{
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
+    GENERIC_READ,
+};
 use windows_permissions::SecurityDescriptor;
 
 use super::file_identity::file_information;
@@ -258,6 +261,49 @@ pub fn bind_readonly_directory(path: &Path) -> io::Result<PrivateDirectoryBindin
     }
     Ok(PrivateDirectoryBinding {
         path,
+        handles,
+        created_final: false,
+    })
+}
+
+/// Hold the exact traversed ancestry without requiring list/read access to
+/// each ancestor. The caller separately opens only the directory it lists.
+pub fn bind_traversal_directory(path: &Path) -> io::Result<PrivateDirectoryBinding> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "traversal path must be absolute",
+        ));
+    }
+    let mut current = PathBuf::new();
+    let mut handles = Vec::new();
+    for component in path.components() {
+        if matches!(component, Component::ParentDir) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "traversal path contains parent component",
+            ));
+        }
+        current.push(component.as_os_str());
+        if matches!(component, Component::RootDir | Component::Normal(_)) {
+            let handle = open_raw_with_access(
+                &current,
+                true,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                FILE_READ_ATTRIBUTES | FILE_TRAVERSE,
+            )?;
+            super::bound_open::validate_traversal_directory(&handle)?;
+            handles.push(handle);
+        }
+    }
+    if handles.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "traversal path has no directory",
+        ));
+    }
+    Ok(PrivateDirectoryBinding {
+        path: path.to_owned(),
         handles,
         created_final: false,
     })

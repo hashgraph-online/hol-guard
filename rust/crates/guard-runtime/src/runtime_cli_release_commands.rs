@@ -67,6 +67,11 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
             crate::scanner_release_history::project
         }
         [command, flag]
+            if command == crate::scanner_skill_resource_layout::COMMAND && flag == "--stdin" =>
+        {
+            crate::scanner_skill_resource_layout::project
+        }
+        [command, flag]
             if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" =>
         {
             crate::scanner_release_binding::project

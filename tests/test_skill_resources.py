@@ -65,6 +65,9 @@ def test_unlinked_resource_symlink_records_partial_coverage(tmp_path, directory)
 def test_linked_resource_directory_is_never_enumerated(tmp_path, monkeypatch):
     from codex_plugin_scanner.checks import skill_resources
 
+    # Exercise the supported prior Python route; native layout has its own descriptor tests.
+    monkeypatch.setattr(skill_resources, "_native_layout_available", lambda: False)
+
     root = _skill(tmp_path / "guide")
     outside = tmp_path / "unreported-outside"
     outside.mkdir()
@@ -83,6 +86,9 @@ def test_linked_resource_directory_is_never_enumerated(tmp_path, monkeypatch):
 def test_budget_preserves_other_directory_checks(tmp_path, monkeypatch, limit):
     from codex_plugin_scanner.checks import skill_resources
 
+    # Exercise the supported prior Python route; native layout has its own descriptor tests.
+    monkeypatch.setattr(skill_resources, "_native_layout_available", lambda: False)
+
     root = _skill(tmp_path / "guide")
     (root / "scripts" / "one" / "two").mkdir(parents=True)
     (root / "assets").touch()
@@ -96,6 +102,9 @@ def test_budget_preserves_other_directory_checks(tmp_path, monkeypatch, limit):
 
 def test_resource_folder_replaced_during_scan_cannot_pass(tmp_path, monkeypatch):
     from codex_plugin_scanner.checks import skill_resources
+
+    # Exercise the supported prior Python route; native layout has its own descriptor tests.
+    monkeypatch.setattr(skill_resources, "_native_layout_available", lambda: False)
 
     root = _skill(tmp_path / "guide")
     folder = root / "assets"
@@ -121,6 +130,9 @@ def test_resource_folder_replaced_during_scan_cannot_pass(tmp_path, monkeypatch)
 
 def test_directory_read_failure_is_redacted(tmp_path, monkeypatch):
     from codex_plugin_scanner.checks import skill_resources
+
+    # Exercise the supported prior Python route; native layout has its own descriptor tests.
+    monkeypatch.setattr(skill_resources, "_native_layout_available", lambda: False)
 
     root = _skill(tmp_path / "guide")
     (root / "references").mkdir()
