@@ -155,9 +155,17 @@ fn connected_tool(name: &str) -> bool {
 }
 
 /// Whether Oh My Pi would read this argument's text from a file or from
-/// standard input.
+/// standard input. A flag takes its value as the next word or after `=`, and
+/// either spelling names a source the same way.
 fn reads_a_source(word: &str) -> bool {
-    word == "-" || word.starts_with('@')
+    let inline = word
+        .strip_prefix("--")
+        .and_then(|flag| flag.split_once('='))
+        .map(|(_, value)| value);
+    [Some(word), inline]
+        .into_iter()
+        .flatten()
+        .any(|value| value == "-" || value.starts_with('@'))
 }
 
 /// Whether `text` is only words: single-quoted text is literal, and outside

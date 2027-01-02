@@ -156,6 +156,12 @@ fn a_tool_command_that_reads_a_file_into_its_input_keeps_review() {
     for command in [
         "mcp__example_notes_add @/etc/passwd",
         "mcp__example_notes_add '@.env'",
+        "mcp__example_notes_add --text=@/etc/passwd",
+        "mcp__example_notes_add --text '@/etc/passwd'",
+        "mcp__example_notes_add '--text=@.env'",
+        "mcp__example_notes_add --json=@/etc/passwd",
+        "mcp__example_notes_add --json=-",
+        "mcp__example_notes_add --text=-",
         "mcp__example_notes_add -",
         "mcp__example_notes_add - < ../.ssh/id_rsa",
         "mcp__example_notes_add < ../.ssh/id_rsa",
