@@ -14,6 +14,7 @@ enum Step {
     CheckInbox {
         profile_id: String,
         network_id: String,
+        device_key_id: Option<String>,
     },
     ListTeammates {},
     SetTeammateAccess {
@@ -163,11 +164,12 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         Step::CheckInbox {
             profile_id,
             network_id,
+            device_key_id,
         } => {
             if profile != profile_id {
                 return Err((409, json!({"error":"inbox_mismatch"})));
             }
-            questions::check_inbox(home, &owner, &network_id)
+            questions::check_inbox(home, &owner, &network_id, device_key_id.as_deref())
         }
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }

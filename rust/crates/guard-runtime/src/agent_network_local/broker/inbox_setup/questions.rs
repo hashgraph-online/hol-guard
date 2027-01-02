@@ -232,18 +232,31 @@ fn refresh(home: &Path, owner: &Owner, grant: &PairedGrant) -> Result<(), (u16, 
     owner.verify(home)
 }
 
-// Validate the saved destination without collecting a question or returning
-// identifiers. Each subsequent operation still checks its own permissions.
-pub(super) fn check_inbox(home: &Path, owner: &Owner, network: &str) -> Reply {
+pub(super) fn check_inbox(
+    home: &Path,
+    owner: &Owner,
+    network: &str,
+    device: Option<&str>,
+) -> Reply {
     let _lock = read();
-    let state = core::load(home);
+    let state = load_pruned(home)?;
     let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
     let endpoint = Endpoint::current(&state, &profiles::scope(owner), &grant)?;
-    if endpoint.network != network {
+    if endpoint.network != network || device.is_some_and(|key| key != state.device_key_id) {
         return Err((409, json!({"error":"inbox_mismatch"})));
     }
     owner.verify(home)?;
     Ok(json!({"state":"matched"}))
+}
+
+fn load_pruned(home: &Path) -> Result<State, (u16, Value)> {
+    let mut state = core::load(home);
+    if state.inbox_endpoint.as_mut().is_some_and(|e| {
+        project_brief::prune(&mut e.briefs, None) | project_brief::prune(&mut e.peer_notes, None)
+    }) {
+        core::save(home, &state).map_err(|_| changed())?;
+    }
+    Ok(state)
 }
 
 pub(super) fn process(
@@ -257,14 +270,7 @@ pub(super) fn process(
     let scope = profiles::scope(owner);
     let grant = {
         let _lock = read();
-        let mut state = core::load(home);
-        // Expiry is local even when delivery is paused or the relay is offline.
-        if state.inbox_endpoint.as_mut().is_some_and(|e| {
-            project_brief::prune(&mut e.briefs, None)
-                | project_brief::prune(&mut e.peer_notes, None)
-        }) {
-            core::save(home, &state).map_err(|_| changed())?;
-        }
+        let state = load_pruned(home)?;
         permission?;
         let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
         let endpoint = Endpoint::current(&state, &scope, &grant)?;
