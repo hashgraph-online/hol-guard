@@ -268,26 +268,17 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             epoch,
         };
         match &action {
-            Step::SetTeammateNote {
+            Step::ResolveTeammateTask {
                 handle: target,
-                task,
-                text,
-            } if target == handle && peer.can_receive => {
-                if !text.is_empty() && !status_value(text) {
-                    return Err((409, json!({"error":"peer_status_only"})));
-                }
-                let mut updated = endpoint.clone();
-                let result = project_brief::set_peer_note(
-                    home,
-                    &mut updated.peer_notes,
-                    slot,
-                    dispatch::task_tag(&peer.link, task.as_deref())?
-                        .zip(task.clone())
-                        .map(|(tag, local_key)| project_brief::Task { tag, local_key }),
-                    epoch,
-                    expiry,
-                    text,
-                )?;
+                project,
+                local_task,
+            } if target == handle && peer.can_receive && project == &peer.project => {
+                return project_brief::resolve_task(&endpoint.peer_notes, &slot, epoch, local_task);
+            }
+            Step::SetTeammateNote { handle: target, .. }
+                if target == handle && peer.can_receive =>
+            {
+                let (updated, result) = route.save_note(slot, expiry, &action)?;
                 let mut next = state;
                 next.inbox_endpoint = Some(updated);
                 core::save(home, &next).map_err(|_| changed())?;
@@ -474,7 +465,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         }
                         return Ok(json!({
                           "state":"peer_question", "question_id":id, "question":kind,
-                          "project":peer.project, "task":note.local_key,
+                          "project":peer.project, "task":note.shared_key, "local_task":note.local_task,
                           "expires_at":expiry, "approved_status":note.status
                         }));
                     }

@@ -53,10 +53,7 @@ fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
     if kind == "invite_help" {
         return (peer.task_coordination
             && peer.task_introductions
-            && is_uuid(tag)
-            && tag.as_bytes()[14] == b'4'
-            && matches!(tag.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
-            && !tag.bytes().any(|b| b.is_ascii_uppercase()))
+            && project_brief::shared_reference(tag))
         .then_some(kind);
     }
     if !delivery::is_digest(tag) {
@@ -167,6 +164,47 @@ pub(super) struct Dispatch<'a> {
 }
 
 impl Dispatch<'_> {
+    pub(super) fn save_note(
+        &self,
+        slot: String,
+        expiry: &str,
+        action: &Step,
+    ) -> Result<(Endpoint, Value), (u16, Value)> {
+        let Step::SetTeammateNote {
+            task,
+            local_task,
+            text,
+            ..
+        } = action
+        else {
+            return Err(changed());
+        };
+        if !text.is_empty() && !status_value(text) {
+            return Err((409, json!({"error":"peer_status_only"})));
+        }
+        if local_task.is_some() && task.is_none() {
+            return Err(changed());
+        }
+        let mut updated = self.endpoint.clone();
+        let binding = task_tag(&self.peer.link, task.as_deref())?
+            .zip(task.clone())
+            .map(|(tag, shared_key)| project_brief::Task {
+                tag,
+                shared_key,
+                local_task: local_task.clone(),
+            });
+        let result = project_brief::set_peer_note(
+            self.home,
+            &mut updated.peer_notes,
+            slot,
+            binding,
+            self.epoch,
+            expiry,
+            text,
+        )?;
+        Ok((updated, result))
+    }
+
     pub(super) fn ask(
         &self,
         request: &str,
