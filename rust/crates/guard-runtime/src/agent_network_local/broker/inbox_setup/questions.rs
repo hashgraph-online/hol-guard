@@ -1,6 +1,5 @@
-//! A scheduled recipient can only read explicit questions from the signed
-//! invitation route. Each question permits one encrypted return to that route.
-//! No local project, general message send, or execution permission is implied.
+//! Each signed invitation permits one encrypted reply per question on its route.
+//! It grants no project access, general messaging or execution permission.
 use super::*;
 use crate::agent_network_local::{
     context, context_workspace,
@@ -240,11 +239,12 @@ pub(super) fn check_inbox(
 ) -> Reply {
     let _lock = read();
     let state = load_pruned(home)?;
+    if let Some(key) = device {
+        match_inbox_field(&state.device_key_id, key)?;
+    }
     let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
     let endpoint = Endpoint::current(&state, &profiles::scope(owner), &grant)?;
-    if endpoint.network != network || device.is_some_and(|key| key != state.device_key_id) {
-        return Err((409, json!({"error":"inbox_mismatch"})));
-    }
+    match_inbox_field(&endpoint.network, network)?;
     owner.verify(home)?;
     Ok(json!({"state":"matched"}))
 }
