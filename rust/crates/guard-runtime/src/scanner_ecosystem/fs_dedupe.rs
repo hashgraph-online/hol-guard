@@ -81,3 +81,41 @@ pub fn run(d: &Value) -> Option<Value> {
         .map(|i| rows.get(i.as_u64()? as usize).cloned())
         .collect::<Option<Vec<_>>>()?))
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_cursor_marketplace_does_not_authorize_hidden_child() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let market = root.join(".cursor-plugin");
+        let hidden = root.join("childhost/.cursor-plugin/hidden/.cursor-plugin");
+        fs::create_dir_all(&hidden).unwrap();
+        fs::write(hidden.join("plugin.json"), r#"{"name":"hidden"}"#).unwrap();
+        fs::create_dir(&market).unwrap();
+        fs::write(market.join("marketplace.json"),r#"{"name":"market","plugins":[{"name":"hidden","source":"childhost/.cursor-plugin/hidden"}]}"#).unwrap();
+        let request = json!({"root":path_codec::encode(root.as_os_str()),"ecosystem":"cursor"});
+        let regular = run(&request).unwrap();
+        assert!(
+            regular
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["root"] == "childhost/.cursor-plugin/hidden"),
+            "{regular}"
+        );
+        fs::rename(&market, root.join("linked-market")).unwrap();
+        std::os::unix::fs::symlink(root.join("linked-market"), &market).unwrap();
+        let linked = run(&request).unwrap();
+        assert!(
+            !linked
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["root"] == "childhost/.cursor-plugin/hidden"),
+            "{linked}"
+        );
+    }
+}

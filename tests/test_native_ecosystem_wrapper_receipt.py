@@ -81,3 +81,22 @@ def test_opencode_module_name_with_literal_backslash(tmp_path: Path) -> None:
     module.write_text("// fixture", encoding="utf-8")
     package = parse_adapter(PackageCandidate(Ecosystem.OPENCODE, "plugin", tmp_path, manifest))
     assert ".opencode/plugin/literal\\.js" in package.components["plugin_modules"]
+
+
+@pytest.mark.parametrize(
+    ("ecosystem", "manifest_name", "command_name", "kind"),
+    [
+        (Ecosystem.GEMINI, "gemini-extension.json", "commands/nested/demo.toml", "extension"),
+        (Ecosystem.OPENCODE, "opencode.json", ".opencode/commands/nested/demo.md", "plugin"),
+    ],
+)
+def test_command_component_paths_use_platform_separators(
+    tmp_path: Path, ecosystem: Ecosystem, manifest_name: str, command_name: str, kind: str
+) -> None:
+    manifest = tmp_path / manifest_name
+    manifest.write_text('{"name":"demo"}', encoding="utf-8")
+    command = tmp_path / command_name
+    command.parent.mkdir(parents=True)
+    command.write_text("fixture", encoding="utf-8")
+    package = parse_adapter(PackageCandidate(ecosystem, kind, tmp_path, manifest))
+    assert str(Path(command_name)) in package.components["commands"]
