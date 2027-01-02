@@ -109,8 +109,12 @@ class ParserFacts:
         }
         # Each unique CPython parser node is visited once per fact family,
         # rather than recursing through language nesting or repeated headers.
-        # Two structural fact traversals plus the used-name walk. Cached
-        # nested function boundaries are visited at most twice by that walk.
+        # Each structural traversal charges each distinct AST node at most
+        # once. The used-name walk charges each occurrence within its nearest
+        # enclosing function once, plus one extra pop per nested function:
+        # postorder guarantees its complete descendant set is cached before
+        # the enclosing walk reaches that boundary. ast.walk counts shared
+        # CPython operator/context occurrences, so 4N covers all three walks.
         self.budget = 4 * sum(1 for _ in ast.walk(tree)) + 4
         self._nodes_cache = {}
         self._locals_cache = {}

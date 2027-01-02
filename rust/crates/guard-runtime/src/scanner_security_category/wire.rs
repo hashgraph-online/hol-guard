@@ -3,13 +3,13 @@ use super::{
     approval_context, credential_name,
     python_arguments::UsedNames,
     python_engine::{self, Function, Node},
-    python_locals::{LocalNode, local_names},
+    python_locals::{local_names, LocalNode},
     secret_scan, shell_reads,
     unicode_profile::{self, Profile},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},

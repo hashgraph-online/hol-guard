@@ -95,3 +95,38 @@ def test_used_names_cache_only_retains_function_boundaries():
     assert len(parser._used_cache) == 1
     assert len(next(iter(parser._used_cache.values()))) == 2000
     assert receipt(Path("synthetic.py"), source)["python_lines"] == [11]
+
+
+def test_nested_function_fact_budget_covers_all_boundary_pops():
+    import ast
+
+    # Include class bodies, annotations, lambda defaults and nested functions.
+    # Each enclosing function must retain the precise historical ast.walk
+    # membership without charging a second traversal of a cached subtree.
+    rows = ["import os"]
+    for depth in range(36):
+        indent = "    " * (depth * 2)
+        rows.extend(
+            [
+                f"{indent}def f{depth}(arg: annotation{depth} = lambda: default{depth}):",
+                f"{indent}    class C{depth}:",
+            ]
+        )
+    rows.extend(
+        [
+            "    " * 72 + "value = " + "lambda x=" * 80 + "leaf" + ":body" * 80,
+            'os.getenv("SYNTHETIC_TOKEN")',
+        ]
+    )
+    source = "\n".join(rows) + "\n"
+    tree = ast.parse(source)
+    count = sum(1 for _ in ast.walk(tree))
+    parser = python_facts.ParserFacts(tree)
+    parser.node(tree)
+    assert 0 <= 4 * count + 4 - parser.budget <= 4 * count
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            expected = {x.id for x in ast.walk(node) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load)}
+            assert parser._used_cache[id(node)] == expected
+    assert python_facts.collect(source)["state"] == "parsed"
+    assert receipt(Path("synthetic.py"), source)["python_lines"] == [len(rows)]

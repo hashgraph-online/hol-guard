@@ -1,6 +1,6 @@
 //! Bounded framing for isolated launches. The large payload route is scanner-only.
 use super::Request;
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use serde::Deserialize;
 use std::{io::Read, time::Instant};
 

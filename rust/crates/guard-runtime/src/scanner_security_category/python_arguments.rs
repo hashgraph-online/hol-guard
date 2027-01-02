@@ -1,5 +1,5 @@
 //! Static argument fact binding; does not call a Python function.
-use super::python_literals::{Expr, Literals, literal_keys};
+use super::python_literals::{literal_keys, Expr, Literals};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
