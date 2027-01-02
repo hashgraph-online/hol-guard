@@ -31,7 +31,9 @@ const TOOLS: &[Tool] = &[
             opinion. The other apps see only this text, not your files or conversation, so \
             include what they need to answer. Never include secrets or private data the user did \
             not ask you to share. Returns a question_id; then call read_cluster_answer. To ask a \
-            follow-up, pass the question_id of the finished question.",
+            local follow-up, pass the question_id of the finished question. For a linked cloud \
+            agent, use recipient only when the user names it. Send one standalone question. \
+            Never retry without the named recipient or send a private transcript.",
         hints: (false, false, false),
     },
     #[cfg(feature = "agent_network_mls")]
@@ -118,6 +120,7 @@ fn properties(name: &str) -> Value {
     match name {
         "ask_cluster" => json!({
             "text": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "recipient": {"type":"string","minLength":1,"description":"Exact name of the cloud inbox selected in Guard. Omit for local apps."},
             "question_id": snapshot,
         }),
         ANSWER_TOOL => json!({"question_id": snapshot}),

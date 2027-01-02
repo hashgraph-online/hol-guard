@@ -1,22 +1,6 @@
 //! Journal each outgoing question or reply before transport and reuse its packet on retry.
 use super::*;
 
-// Only a peer send and a stop share this fence. Never hold the journal or
-// state mutex across transport. Contention is reported before claiming a stop.
-pub(super) fn ordered<T>(
-    home: &Path,
-    operation: impl FnOnce() -> Result<T, (u16, Value)>,
-) -> Result<T, (u16, Value)> {
-    let lock =
-        crate::resident_state::private_lock_file(&home.join(".cluster-peer-send.lock"), home)
-            .map_err(|_| changed())?;
-    #[cfg(windows)]
-    let (lock, _directory_binding) = lock;
-    crate::resident_state::try_lock_exclusive_briefly(&lock)
-        .map_err(|_| (409, json!({"error":"peer_delivery_busy"})))?;
-    operation()
-}
-
 // Follow-ups use a pair-specific tag. An omitted key means project-wide progress.
 pub(super) fn task_tag(link: &str, task: Option<&str>) -> Result<Option<String>, (u16, Value)> {
     task.map(|key| {
@@ -41,13 +25,18 @@ pub(super) fn status_value(value: &str) -> bool {
     )
 }
 
-// Accept a closed vocabulary in both directions. The receiver resolves
-// the opaque tag against its own approved CIGAR records.
+// Only an explicitly approved writing invitation may carry a message.
 fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
+    if text == writing::READY && peer.written_replies {
+        return Some(writing::READY);
+    }
     if text == "status" {
         return Some("status");
     }
     let (kind, tag) = text.split_once(':')?;
+    if matches!(kind, "task_fact" | "collaborate") {
+        return (peer.written_replies && writing::valid_question(kind, tag)).then_some(kind);
+    }
     // An introduction carries only an opaque task reference. A recipient
     // must never infer or disclose an existing note from this request.
     if kind == "invite_help" {
@@ -129,12 +118,14 @@ pub(super) fn return_route(
     })
 }
 
-// Return only known values and a parsed timestamp, never the peer's raw text.
-pub(super) fn answer(exchange: &Exchange, coordination: bool, text: &str) -> Reply {
+pub(super) fn answer(exchange: &Exchange, peer: &Introduction, text: &str) -> Reply {
     let kind = exchange.kind.as_deref().ok_or_else(changed)?;
+    if matches!(kind, "task_fact" | "collaborate") {
+        return writing::answer(exchange, peer, kind, text);
+    }
     let (answer, saved) = if kind == "status" {
         progress_reply(text).ok_or_else(changed)?
-    } else if coordination && decision(kind, text) {
+    } else if peer.task_coordination && decision(kind, text) {
         (text, None)
     } else {
         return Err(changed());
@@ -209,16 +200,23 @@ impl Dispatch<'_> {
         &self,
         request: &str,
         text: &str,
+        message: Option<&str>,
         task: Option<&str>,
         expiry: &str,
         origin: Option<String>,
     ) -> Reply {
-        if text == "invite_help" {
+        if text == "collaborate" {
+            return self.write_question(request, message, task, expiry, origin);
+        }
+        if message.is_some() {
+            return Err(changed());
+        }
+        if matches!(text, "invite_help" | "task_fact") {
             let task = task.ok_or_else(changed)?;
             if task == request || task == self.handle || task == self.peer.link {
                 return Err(changed());
             }
-            let mut receipt = self.send(request, &format!("invite_help:{task}"), expiry, origin)?;
+            let mut receipt = self.send(request, &format!("{text}:{task}"), expiry, origin)?;
             receipt["task"] = json!(task);
             return Ok(receipt);
         }
@@ -264,14 +262,15 @@ impl Dispatch<'_> {
             return None;
         };
         let source = context_documents::workspace_source(&self.endpoint.network, &q.package_id);
-        if doc["id"] != context_documents::document_id(&source, &self.peer.link)
+        let text = doc["text"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
+        let name = self.document(text, false)?;
+        if doc["id"] != context_documents::document_id(&source, &name)
             || view["ciphertext_digest"] != sender.ciphertext_digest
         {
             return None;
         }
-        let text = doc["text"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty() && s.len() <= 8192 && !s.contains('\0'))?;
         question_kind(text, self.peer)?;
         Some((id, text.to_owned()))
     }
@@ -282,6 +281,17 @@ impl Dispatch<'_> {
         text: &str,
         expiry: &str,
         conversation: Option<String>,
+    ) -> Reply {
+        self.queue(request, text, expiry, conversation, None)
+    }
+
+    pub(super) fn queue(
+        &self,
+        request: &str,
+        text: &str,
+        expiry: &str,
+        conversation: Option<String>,
+        fact_task: Option<&str>,
     ) -> Reply {
         let reply = conversation.is_none();
         let Self {
@@ -297,8 +307,11 @@ impl Dispatch<'_> {
             return Err(changed());
         }
         let digest = hex::encode(Sha256::digest(text.as_bytes()));
-        let kind = if reply {
-            None
+        let review = conversation.as_deref() == Some(review::REVIEW);
+        let kind = if review {
+            Some(review::REVIEW.into())
+        } else if reply {
+            fact_task.map(str::to_owned)
         } else {
             Some(question_kind(text, peer).ok_or_else(changed)?.to_owned())
         };
@@ -327,16 +340,22 @@ impl Dispatch<'_> {
             }
             e.packet.clone()
         } else {
-            let (class, package, doc) = if reply {
-                ("peer-answer-v1", format!("answer-{request}"), "answer")
+            let (class, package, doc) = if review {
+                (review::REVIEW, request.into(), String::from("review"))
+            } else if reply {
+                (
+                    "peer-answer-v1",
+                    format!("answer-{request}"),
+                    String::from("answer"),
+                )
             } else {
                 (
                     "peer-question-v1",
                     delivery::message_uuid(&mut crate::encrypted_secret_store::random_bytes(16)),
-                    peer.link.as_str(),
+                    self.document(text, true).ok_or_else(changed)?,
                 )
             };
-            let (200, mut out) = mls_lifecycle::encrypt(
+            let (200, mut out) = mls_lifecycle::encrypt_peer(
                 home,
                 &json!({"network_id":endpoint.network,
             "context_documents":{"package_id":package,"recipient_key_id":peer.key_id,"disclosure_class":class,
@@ -401,90 +420,5 @@ impl Dispatch<'_> {
             }
         }
         self.submit(&packet)
-    }
-
-    pub(super) fn submit(&self, packet: &AgentNetworkCiphertextEnvelopeV1) -> Reply {
-        let Self {
-            home,
-            owner,
-            grant,
-            endpoint,
-            peer,
-            handle,
-            epoch,
-        } = *self;
-        let scope = profiles::scope(owner);
-        let effect = AgentNetworkHookEffectV1::Submit(AgentNetworkApprovalBindingV1 {
-            schema_version: guard_contracts::AGENT_NETWORK_HOOK_SCHEMA_V1.into(),
-            network_id: endpoint.network.clone(),
-            recipient_key_id: peer.key_id.clone(),
-            capability_digest: hex::encode(Sha256::digest(
-                json!([grant.grant_id, handle, peer.link]).to_string(),
-            )),
-            content_class: "encrypted_peer_message".into(),
-            policy_generation: owner_access::generation(home)?,
-            effect_digest: hex::encode(Sha256::digest(
-                json!(["cluster-peer-message-v1", scope, packet]).to_string(),
-            )),
-        });
-        if guard_hook_core::review_agent_network_effect(&effect).decision != "allow" {
-            return Err(changed());
-        }
-        owner.verify(home)?;
-        let status = match membership_outbox::retained_ciphertext_receipt(home, grant, packet)? {
-            Some(receipt) => receipt.state,
-            None => ordered(home, || {
-                owner.verify(home)?;
-                unattended(home)?;
-                {
-                    let _lock = read();
-                    let state = core::load(home);
-                    let active = Endpoint::current(&state, &profiles::scope(owner), grant)?;
-                    if active.network != endpoint.network
-                        || !active
-                            .teammate_access
-                            .iter()
-                            .any(|a| a.allowed && a.handle == handle)
-                        || packet.network_id != active.network
-                        || packet.sender_key_id != state.device_key_id
-                        || packet.epoch != epoch
-                        || packet.recipient_key_id != peer.key_id
-                        || mls_lifecycle::restore_group(&state, &active.network)?.current_epoch()
-                            != epoch
-                        || !active
-                            .exchanges
-                            .iter()
-                            .any(|e| !e.finished && e.handle == handle && e.packet == *packet)
-                        || !state.context_proposals.iter().any(|p| {
-                            p.package.package_id == handle
-                                && p.state == "quarantined"
-                                && not_expired(&p.package.expires_at)
-                        })
-                    {
-                        return Err(changed());
-                    }
-                }
-                membership_outbox::send_retained_ciphertext(home, grant, &peer.address, packet)?
-                    .ok_or_else(changed)
-            })?,
-        };
-        let _lock = read();
-        let mut state = core::load(home);
-        Endpoint::current(&state, &scope, grant)?;
-        let active = state.inbox_endpoint.as_mut().ok_or_else(changed)?;
-        let index = active
-            .exchanges
-            .iter()
-            .position(|e| e.packet == *packet && e.handle == handle)
-            .ok_or_else(changed)?;
-        let entry = &mut active.exchanges[index];
-        entry.submitted = true;
-        let response = json!({"state":status,"request_id":entry.request});
-        if entry.reply {
-            active.complete_exchange(index, &status);
-        }
-        audit_event(&mut state, "peer_message", &packet.message_id, &status);
-        core::save(home, &state).map_err(|_| changed())?;
-        Ok(response)
     }
 }

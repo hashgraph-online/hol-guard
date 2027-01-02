@@ -5,12 +5,13 @@ import type { AgentNetworkContextRecipient } from "./guard-api";
 import { destination, name, type Thread } from "./network-thread-transcript";
 import type { Recipient } from "./network-thread-recipients";
 import { PeerPermission } from "./network-peer-permission";
+import { AppInboxPermission } from "./network-app-inbox-permission";
 import { ambiguousLabels } from "./network-choice-labels";
 
 type Address = { key_id: string; uaid: string; local_label: string };
 const ProjectSetup = lazy(() => import("./network-project-setup"));
 
-type Setup = { settings: () => void; refresh: () => void; loaded: boolean };
+type Setup = { settings: () => void; refresh: () => void; loaded: boolean; reread: () => void };
 
 function ProjectChoice({ label, senders, selected, onChange }: {
   label: string; senders: ContextWorkspaceScope[]; selected?: ContextWorkspaceScope; onChange: (scope: string) => void;
@@ -107,8 +108,14 @@ export function useTeamInboxes(
   const selected = stale ? [] : routes;
   const ambiguous = ambiguousLabels(eligible.map(r => r.local_label ?? ""));
   const peers = options.filter(r => !ambiguous(r.local_label)).sort((a,b) => a.key_id.localeCompare(b.key_id));
-  const direct = setup && peers.length >= 2 && <DirectQuestions key={scope}
-    options={peers} {...{ network, epoch, setup, scope, senders }} />;
+  const direct = setup && peers.length > 0 && <div key={scope} className="space-y-2">
+    {peers.length >= 2 && <DirectQuestions options={peers} {...{ network, epoch, setup, scope, senders }} />}
+    <AppInboxPermission {...{ network, device, epoch, peers }} reread={setup.reread}
+      senders={setup.loaded ? senders : []} projectChoice={ProjectChoice}
+      setup={!setup.loaded ? <p>Checking project access…</p> : <Suspense fallback={<p>Opening setup…</p>}>
+        <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={false} ready={setup.refresh} />
+      </Suspense>} />
+  </div>;
   const names = [...selected.map(r => destination("inbox:" + r.local_label)), ...localAgents.map(p => destination(p.app))];
   const last = thread?.previous_inboxes;
   const again = last && last.epoch === epoch && last.routes.every(current) && thread?.follow_up_scopes?.[0] === sending?.scope_id

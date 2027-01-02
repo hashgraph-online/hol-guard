@@ -13,25 +13,38 @@ impl Service {
     fn saved_ask(
         &self,
         home: &std::path::Path,
+        store: &crate::policy_store::PolicySnapshotStore,
         request: &WorkspaceRequest,
     ) -> Result<Option<Value>, String> {
         use crate::context_assistance_engine::cluster_ask;
-        let (permitted, active) = {
+        let (permitted, worker) = {
             let state = lock(&self.state)?;
-            let active = (state.runtime.as_ref()).is_some_and(|actor| actor.status().active);
+            let active = state.runtime.as_ref().filter(|actor| actor.status().active);
             let agents = state.settings.effective.features.agent_context;
-            (state.permitted() && agents, state.permitted() && active)
+            (
+                state.permitted() && agents,
+                active.filter(|_| state.permitted()).cloned(),
+            )
         };
         match request {
             WorkspaceRequest::ClusterAsk {
                 network_id,
                 device_ref,
-            } => cluster_ask::status(home, network_id, device_ref).map(|mut value| {
+            } => cluster_ask::status(home, network_id, device_ref, |scope, approved| {
+                let Some(actor) = worker.as_ref() else {
+                    return Ok(false);
+                };
+                if store.context_delivery_generation(approved) != Ok(approved) {
+                    return Ok(false);
+                }
+                actor.call(move |_, engine| engine.live_inbox_sender(&scope))
+            })
+            .map(|mut value| {
                 value["paused"] = json!(!permitted);
                 Some(value)
             }),
             WorkspaceRequest::StopClusterAsk { network_id } => {
-                cluster_ask::withdraw(home, network_id).map(|off| (!active).then_some(off))
+                cluster_ask::withdraw(home, network_id).map(|off| worker.is_none().then_some(off))
             }
             _ => Ok(None),
         }
@@ -54,6 +67,7 @@ impl Service {
             | WorkspaceRequest::StartClusterThread { .. }
             | WorkspaceRequest::GrantClusterProjects { .. }
             | WorkspaceRequest::AllowClusterAsk { .. }
+            | WorkspaceRequest::ReleaseAppMessage { .. }
             | WorkspaceRequest::SaveClusterReply { .. }
             | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
@@ -104,7 +118,7 @@ impl Service {
             .map_err(|_| "native_context_assistance_context_stale".to_owned());
         }
         #[cfg(feature = "agent_network_mls")]
-        if let Some(result) = self.saved_ask(home, &request)? {
+        if let Some(result) = self.saved_ask(home, store, &request)? {
             return Ok(network_workspace_result(result));
         }
         #[cfg(feature = "agent_network_mls")]
@@ -221,6 +235,14 @@ impl Service {
             {
                 plan.generation = Some(store.network_dispatch_generation().map_err(str::to_owned)?);
             }
+            if let WorkspaceRequest::AllowClusterAsk {
+                inbox: Some(choice),
+                ..
+            } = &mut request
+            {
+                choice.generation =
+                    Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+            }
             request
         };
         let result = actor.call(move |runtime, engine| match request {
@@ -242,6 +264,7 @@ impl Service {
             WorkspaceRequest::ConnectClusterPeers {
                 task_coordination,
                 task_introductions,
+                written_replies,
                 request_id,
                 scope_id,
                 network_id,
@@ -252,6 +275,7 @@ impl Service {
                     runtime,
                     task_coordination,
                     task_introductions,
+                    written_replies,
                     &request_id,
                     &scope_id,
                     &network_id,

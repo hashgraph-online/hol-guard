@@ -10,6 +10,7 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { sameProject } from "./network-note-draft";
 import { recipientLabels } from "./network-choice-labels";
+import { PeerReview } from "./network-peer-review";
 import { NetworkContextComposer, type BeginReply } from "./network-context-composer";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 import type { NetworkWorkPreview } from "./guard-api";
@@ -343,6 +344,7 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
         : null;
       const destination = proposal.cigar_scope_id ? restoredScope : chosen;
       const isWork = proposal.package.disclosure_class === "work-request-v1";
+      const isReview = proposal.package.disclosure_class === "peer-review-v1";
       const promptsOnly = proposal.package.disclosure_class === "answer-v1" && destination?.app === "dashboard";
       const canAdmit = projectStatus === "ready" && !!destination && (!isWork || destination.app === "dashboard");
       const expired = Date.parse(proposal.package.expires_at) <= Date.now();
@@ -364,6 +366,10 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
       if (isWork) {
         previewLabel = "Review request";
         admissionLabel = "Add to Work for review";
+      }
+      if (isReview) {
+        kind = "Agent needs your help";
+        previewLabel = "Review message";
       }
       if (shown) previewLabel = "Hide preview";
       if (proposal.cigar_scope_id) admissionLabel = "Try adding again";
@@ -403,15 +409,15 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
             onClick={() => { if (shown) setPreview(null); else void showPreview(id); }}>
             {previewLabel}
           </ActionButton>}
-          {digest && sender && <ActionButton disabled={busy !== null || !canAdmit || !shown}
+          {!isReview && digest && sender && <ActionButton disabled={busy !== null || !canAdmit || !shown}
             onClick={() => {
               if (!destination || !reviewed(proposal)) return;
               if (gate?.enabled) setConfirm({ packageId: id, project: destination, digest, sender, epoch });
               else void admit(id, destination.scope_id, digest);
             }}>{admissionLabel}</ActionButton>}
-          <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>
+          {!isReview && <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "reject")}>
             {proposal.cigar_scope_id ? "Discard local review" : "Reject"}
-          </ActionButton>
+          </ActionButton>}
           <ActionButton variant="quiet" disabled={busy !== null} onClick={() => void dismiss(id, digest, "report")}>Report locally</ActionButton>
         </div> : null}
         {proposal.state === "quarantined" && proposal.cigar_scope_id && !restoredScope &&
@@ -428,7 +434,15 @@ export function NetworkContextPanel({ ask, unavailableStatus, answer, request, i
           <details><summary>Capability pack digest</summary><code className="break-all">{work.capability_pack_digest}</code></details>
           <p>Adding this request shares its details with the selected CIGAR project. No agent starts until you approve execution separately.</p>
         </div>}
-        {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
+        {shown && isReview && destinationDevice && <PeerReview
+          key={[id, digest, epoch, chosen?.scope_id, rekeyRequired, projectStatus, destinationDevice.uaid].join("/")}
+          raw={preview.documents.length === 1 ? preview.documents[0].text : ""}
+          agent={recipientName(destinationDevice.key_id, destinationDevice.uaid)}
+          ticket={id} expires={proposal.package.expires_at} recipient={destinationDevice}
+          network={networkId} epoch={epoch} gate={gate} refresh={onOutboxChange}
+          scope={projectStatus === "ready" && !rekeyRequired ? chosen?.scope_id : undefined} />}
+        {shown && isReview && !destinationDevice && <p>Reconnect the requesting agent to review this message.</p>}
+        {shown && !isWork && !isReview && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Shared note</p>
           {promptsOnly && !proposal.cigar_scope_id && <p role="status" className="mb-2 text-sm">To share this reply in a follow-up, choose an agent’s project above before saving. You can’t move it later.</p>}
           <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>

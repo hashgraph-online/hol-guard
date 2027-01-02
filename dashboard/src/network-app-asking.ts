@@ -7,6 +7,7 @@ export type AppAsk = {
   state: "on" | "off" | "another_cluster";
   /** The apps that answer. */
   apps?: string[];
+  inbox_until?: string | null;
   /** Asking is allowed, but Guard’s shared notes are off, so nothing can be asked. */
   paused?: boolean;
 };
@@ -62,6 +63,13 @@ export function useAppAsk(network: string | undefined, device: string | undefine
   // Another window or app can change this at any time.
   const [again] = useState(() => () => setReads(count => count + 1));
   useReturn(again);
+  useEffect(() => {
+    if (!asks?.inbox_until) return;
+    const remaining = Date.parse(asks.inbox_until) - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) return;
+    const timer = window.setTimeout(again, remaining + 1);
+    return () => window.clearTimeout(timer);
+  }, [asks?.inbox_until, again]);
   async function stop() {
     setFailed(false);
     try {

@@ -50,6 +50,7 @@ export function useTranscript(network: string, busy: boolean, watching = false) 
 }
 
 export type Thread = {
+  message_review?: { id: string; answer: boolean; text: string };
   previous_inboxes?: { epoch: number; routes: { key_id: string; uaid: string; local_label: string }[] };
   inbox_names?: string[];
   next_inbox_key?: string;
@@ -113,6 +114,7 @@ function Earlier({ message, replies }: NonNullable<Thread["earlier"]>[number]) {
 type FollowUp = (app: string, text: string) => Promise<"unsaved" | undefined>;
 
 function conversationStatus(thread: Thread, inbox?: string) {
+  if (thread.message_review && !thread.ended) return "Waiting for your review";
   if (!thread.next) {
     if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
     return "Everyone replied";
@@ -125,6 +127,56 @@ function conversationStatus(thread: Thread, inbox?: string) {
   if (inbox) return <span>{thread.relayed ? "Waiting for " : "Sending to "}<bdi>{inbox}</bdi></span>;
   if (thread.requested) return next + " is working on a reply";
   return "Waiting for " + next;
+}
+
+function AppMessageReview({ network, id, review, agent }: {
+  network: string; id: string; review: NonNullable<Thread["message_review"]>; agent: string;
+}) {
+  const [gate, setGate] = useState<GuardApprovalGatePublicConfig | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [released, setReleased] = useState(false);
+  const current = useRef(false);
+  useEffect(() => {
+    current.current = true;
+    return () => { current.current = false; };
+  }, []);
+  const label = review.answer ? "Share reply with requesting app" : "Send question to " + agent;
+  async function release(proof?: SettingsSaveProofCredentials) {
+    if (pending || released) return;
+    setPending(true);
+    setError(null);
+    try {
+      if (!proof) {
+        const config = (await fetchSettings()).settings.approval_gate;
+        if (!current.current) return;
+        if (config?.enabled) {
+          setGate(config);
+          return;
+        }
+      }
+      await requestContextWorkspace("workspace-grant", {
+        action: "release_app_message", network_id: network, thread_id: id, review_id: review.id,
+      }, proof);
+      setReleased(true);
+      setGate(null);
+    } catch {
+      setError("Guard couldn’t confirm this message. Check that the conversation is still open.");
+    } finally {
+      setPending(false);
+    }
+  }
+  if (released) return <p role="status">Approved. Waiting for delivery.</p>;
+  return <section className="space-y-3 rounded-lg bg-surface-1 p-4 text-sm">
+    {review.answer && <><strong>Reply from {agent}</strong>
+      <p dir="auto" className="whitespace-pre-wrap break-words">{review.text}</p></>}
+    <p>{review.answer ? "Your app" : agent} may act on instructions in this message using connected tools. Only share it if you trust the contents.</p>
+    <ActionButton disabled={pending} onClick={() => void release()}>{label}</ActionButton>
+    {!gate && error && <p role="alert">{error}</p>}
+    <SettingsSaveProofModal open={!!gate} mode="verify-save" gate={gate} title={label}
+      detail="This applies to this message only." confirmLabel="Allow once" pending={pending}
+      error={error} onCancel={() => { if (!pending) setGate(null); }} onConfirm={proof => void release(proof)} />
+  </section>;
 }
 
 export function Transcript({
@@ -203,7 +255,12 @@ export function Transcript({
         {waiting && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand-blue motion-safe:animate-pulse" />}
         {conversationStatus(thread, inbox)}
       </p>
-      {waiting && (
+      {waiting && thread.message_review && <>
+        <AppMessageReview key={thread.message_review.id}
+          network={network} id={thread.thread_id} review={thread.message_review} agent={inbox || waiting} />
+        <ActionButton variant="outline" disabled={busy} onClick={() => void stop()}>End conversation</ActionButton>
+      </>}
+      {waiting && !thread.message_review && (
         <div className="space-y-3 text-sm">
           {inbox && thread.inbox_until ? <>
             <p>Keep Guard open until {new Date(thread.inbox_until).toLocaleTimeString()}.</p>

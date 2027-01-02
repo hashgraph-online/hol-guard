@@ -71,7 +71,7 @@ export default function OverviewConversation({
   const [showChats, setShowChats] = useState(false);
   const delivery = useTeamInboxes(connection?.allProjects ?? [], inboxes ?? [], epoch, network, device,
     thread, choices, choices.length === fresh.length, canStart ? projects.filter(p => p.app === "codex") : [], choose,
-    settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled } : undefined);
+    settings && connection ? { settings, refresh: connection.refresh, loaded: loaded || disabled, reread: ask.reread } : undefined);
   const { targets, missing, disconnected, retrying, checking, snapshots, next } =
     useWaitingBots(network, device, selected, sessions);
   const memory = useProjectBrief(delivery.plan && !received(attachment) ? attachment : undefined, JSON.stringify([network, device, order, delivery.plan]));

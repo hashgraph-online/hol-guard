@@ -23,6 +23,7 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         task_coordination: bool,
         task_introductions: bool,
+        written_replies: bool,
         request_id: &str,
         scope_id: &str,
         network: &str,
@@ -43,11 +44,14 @@ impl Engine {
         if request_id.len() != 36
             || !request_id.is_ascii()
             || (task_introductions && !task_coordination)
+            || (written_replies && !task_introductions)
         {
             return Err(RuntimeError::RequestInvalid);
         }
         // Preserve retries for grants created before new tasks were supported.
-        let permission = if task_introductions {
+        let permission = if written_replies {
+            json!("written_replies")
+        } else if task_introductions {
             json!("introduce_tasks")
         } else {
             json!(task_coordination)
@@ -76,6 +80,7 @@ impl Engine {
             scope_id,
             task_coordination,
             task_introductions,
+            written_replies,
         )?;
         let expires_at = a.expires_at.clone();
         let first =

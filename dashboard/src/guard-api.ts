@@ -2916,7 +2916,7 @@ export type NetworkSenderSelection = { scope: string; profile_id: string; name: 
 
 export function prepareAgentNetworkContext(input: {
   sender?: NetworkSenderSelection;
-  disclosure?: "work-request-v1" | "question-v1" | "owner-question-v1";
+  disclosure?: "work-request-v1" | "question-v1" | "owner-question-v1" | "peer-release-v1";
   networkId: string;
   recipientKeyId: string;
   packageId: string;

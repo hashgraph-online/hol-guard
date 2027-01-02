@@ -214,6 +214,10 @@ pub(super) fn set_peer_note(
     Ok(json!({"state":"saved","expires_at":expiry}))
 }
 
+pub(super) fn forget_task(saved: &mut Vec<Saved>, slot: &str, task: &str) {
+    saved.retain(|b| b.slot != slot || !b.task.as_ref().is_some_and(|t| t.shared_key == task));
+}
+
 pub(super) fn forget_peer(saved: &mut Vec<Saved>, slot: &str) {
     saved.retain(|item| item.slot != slot);
 }

@@ -299,6 +299,12 @@ impl Engine {
                 )
             }
             #[cfg(feature = "agent_network_mls")]
+            Request::ReleaseAppMessage {
+                network_id,
+                thread_id,
+                review_id,
+            } => self.release_app_message(runtime, &network_id, &thread_id, &review_id),
+            #[cfg(feature = "agent_network_mls")]
             Request::AllowClusterAsk { .. } | Request::StopClusterAsk { .. } => {
                 self.cluster_ask_request(runtime, request)
             }

@@ -41,6 +41,13 @@ pub(crate) enum Request {
         device_ref: String,
         workspace: PathBuf,
         apps: Vec<String>,
+        inbox: Option<thread::ask::InboxChoice>,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ReleaseAppMessage {
+        network_id: String,
+        thread_id: String,
+        review_id: String,
     },
     #[cfg(feature = "agent_network_mls")]
     StopClusterAsk {
@@ -101,6 +108,8 @@ pub(crate) enum Request {
         task_coordination: bool,
         #[serde(default)]
         task_introductions: bool,
+        #[serde(default)]
+        written_replies: bool,
         request_id: String,
         scope_id: String,
         network_id: String,

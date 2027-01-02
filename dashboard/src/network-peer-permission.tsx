@@ -16,7 +16,7 @@ type Permission = {
 };
 
 // Keep a single attempt across view switches. Never retain the approval proof.
-type Attempt = { id: string; coordinate: boolean; introduce: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
+type Attempt = { id: string; coordinate: boolean; introduce: boolean; writing: boolean; permission?: Permission; until: number; busy?: boolean; started?: boolean };
 const attempts = new Map<string, Attempt>();
 const storage = "guard-peer-attempts-v1";
 
@@ -27,14 +27,15 @@ try {
     if (typeof row?.key === "string" && /^[a-f0-9]{64}$/.test(row.key) && typeof row.id === "string" &&
         /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(row.id) && typeof row.coordinate === "boolean" &&
         Number.isSafeInteger(row.until) && row.until > Date.now() && row.until <= Date.now() + 3600000) {
-      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, introduce: row.coordinate && row.introduce === true, until: row.until, started: true });
+      const introduce = row.coordinate && row.introduce === true;
+      attempts.set(row.key, { id: row.id, coordinate: row.coordinate, introduce, writing: introduce && row.writing === true, until: row.until, started: true });
     }
   }
 } catch { /* In-memory retries still work when browser storage is disabled. */ }
 
 function remember() {
   const rows = Array.from(attempts, ([key, a]) => a.started && a.until > Date.now()
-    ? { key, id: a.id, coordinate: a.coordinate, introduce: a.introduce, until: a.until } : null).filter(Boolean);
+    ? { key, id: a.id, coordinate: a.coordinate, introduce: a.introduce, writing: a.writing, until: a.until } : null).filter(Boolean);
   try { sessionStorage.setItem(storage, JSON.stringify(rows)); } catch { /* Keep the in-memory attempt. */ }
 }
 
@@ -59,7 +60,7 @@ export function PeerPermission(props: Props) {
     return () => { active = false; };
   }, [props.pairKey]);
   if (key === "failed") return <p role="alert">Couldn’t check previous invitations. Reopen Guard and try again.</p>;
-  return key ? <PermissionForm {...props} pairKey={key} /> : null;
+  return key ? <PermissionForm key={key} {...props} pairKey={key} /> : null;
 }
 
 function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
@@ -67,6 +68,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [pending, setPending] = useState<Permission | undefined>(() => currentAttempt(pairKey)?.permission);
   const [coordinate, setCoordinate] = useState(() => currentAttempt(pairKey)?.coordinate ?? false);
+  const [writing, setWriting] = useState(() => currentAttempt(pairKey)?.writing ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -76,10 +78,23 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
     return () => { active.current = false; };
   }, []);
   const retry = currentAttempt(pairKey);
-  const expired = useExpired(retry?.until ?? Date.parse(pending?.expires_at ?? "")) && !!pending;
+  const [until, setUntil] = useState(() => retry?.until);
+  const expired = useExpired(until ?? NaN) && until !== undefined;
+  useEffect(() => {
+    if (!expired || busy) return;
+    setCoordinate(false);
+    setWriting(false);
+    setGate(undefined);
+    setPending(undefined);
+    setStatus("");
+    setError("Permission ended. Choose what to allow for the next hour.");
+    setUntil(undefined);
+  }, [expired, busy]);
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
-  if (coordinate) {
+  if (writing) {
+    detail = names + " can check progress, request help and share approved facts for one hour. Guard sends an encrypted copy of each written question and reply to the receiving agent’s owner for review. Both providers can read what their agent receives. Other Cluster members hold the group keys and could read a copy. Use a separate Cluster for private work.";
+  } else if (coordinate) {
     const scope = retry?.introduce === false
       ? "Only tasks shared with both agents are included. "
       : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ";
@@ -88,18 +103,24 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   }
 
   async function connect(proof?: ContextProof) {
-    if (busy || !scope || epoch == null) return;
+    if (busy || !scope || epoch == null || (until !== undefined && until <= Date.now())) return;
     let attempt = currentAttempt(pairKey);
     if (attempt?.busy) { setError("Still checking. Try again in a moment."); return; }
     if (retry?.id !== attempt?.id || (attempt && attempt.until <= Date.now())) {
       setGate(undefined);
       setCoordinate(attempt?.coordinate ?? false);
+      setWriting(attempt?.writing ?? false);
       setError("The invitation changed or expired. Review the permissions and try again.");
       return;
     }
-    if (attempt && attempt.coordinate !== coordinate) { setCoordinate(attempt.coordinate); return; }
+    if (attempt && (attempt.coordinate !== coordinate || attempt.writing !== writing)) {
+      setGate(undefined);
+      setCoordinate(attempt.coordinate);
+      setWriting(attempt.writing);
+      return;
+    }
     if (!attempt) {
-      attempt = { coordinate, introduce: coordinate && retry?.introduce !== false, id: crypto.randomUUID(), until: Date.now() + 3600000 };
+      attempt = { coordinate, introduce: coordinate && retry?.introduce !== false, writing, id: crypto.randomUUID(), until: Date.now() + 3600000 };
       attempts.set(pairKey, attempt);
     }
     attempt.busy = true;
@@ -116,12 +137,14 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
           )).settings.approval_gate;
           if (config?.enabled) { setGate(config); return; }
         }
-        if (!active.current) return;
+        if (!active.current || attempt.until <= Date.now()) return;
         attempt.started = true;
+        setUntil(attempt.until);
         remember();
         const result = await requestContextWorkspace("workspace-grant", {
           action: "connect_cluster_peers", request_id: attempt.id, task_coordination: attempt.coordinate,
           ...(attempt.introduce ? { task_introductions: true } : {}),
+          ...(attempt.writing ? { written_replies: true } : {}),
           scope_id: scope, network_id: network, epoch, routes,
         }, proof);
         const approvals = result.approvals;
@@ -134,6 +157,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
         permission = { approvals, expires_at: result.expires_at };
         attempt.permission = permission;
         attempt.until = Date.parse(permission.expires_at);
+        setUntil(attempt.until);
         remember();
         setGate(undefined);
       }
@@ -151,6 +175,9 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
       }));
       if (results.some(r => r.status === "rejected" && r.reason instanceof AgentNetworkContextApprovalStaleError)) {
         attempts.delete(pairKey);
+        setUntil(undefined);
+        setCoordinate(false);
+        setWriting(false);
         setPending(undefined);
         setError("Permission changed. Check both inboxes before sending a new invitation.");
         return;
@@ -186,9 +213,14 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={coordinate}
           disabled={busy || !!gate || (!!pending && !expired) || !!retry}
-          onChange={e => setCoordinate(e.target.checked)} />
+          onChange={e => { setCoordinate(e.target.checked); setWriting(false); }} />
         Also let them ask for help and reviews{retry?.introduce === false ? " on shared tasks" : ", including help with new tasks"}.
       </label>
+      {coordinate && retry?.introduce !== false && <label className="flex items-start gap-2">
+        <input type="checkbox" checked={writing} disabled={busy || !!gate || (!!pending && !expired) || !!retry}
+          onChange={e => setWriting(e.target.checked)} />
+        Let them write back and forth about the task.
+      </label>}
       <p>They’ll see each other’s name. Your draft stays here.</p>
       {expired ? <p>Permission ended.</p> : pending && <p>Ends at {new Date(pending.expires_at).toLocaleTimeString()}.</p>}
       {status && !expired && <p role="status">{status}</p>}

@@ -24,9 +24,18 @@ enum Step {
         device_key_id: Option<String>,
     },
     ListTeammates {},
+    TeammateBrief {
+        handle: String,
+        project: String,
+        task: String,
+        // Absent reads the local brief. Empty removes it.
+        text: Option<String>,
+    },
     SetTeammateAccess {
         handle: String,
         allow: bool,
+        #[serde(default)]
+        written_replies: bool,
     },
     SetTeammateNote {
         handle: String,
@@ -46,6 +55,7 @@ enum Step {
         request_id: String,
         conversation: String,
         text: String,
+        message: Option<String>,
     },
     CheckTeammate {
         handle: String,
@@ -178,6 +188,7 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         }
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }
+        | Step::TeammateBrief { .. }
         | Step::SetTeammateNote { .. }
         | Step::ResolveTeammateTask { .. }
         | Step::AskTeammate { .. }

@@ -83,7 +83,7 @@ pub(crate) fn cancel(home: &Path, effect: &Value) -> Result<(), RuntimeError> {
     broker::context_dispatch::stop_delivery(home, digest, true).map_err(|_| RuntimeError::Busy)
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Route {
     pub(crate) key_id: String,
@@ -126,6 +126,7 @@ pub(crate) fn introductions(
     scope: &str,
     task_coordination: bool,
     task_introductions: bool,
+    written_replies: bool,
 ) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
     if routes[0].local_label == routes[1].local_label
         || routes[0].key_id == routes[1].key_id
@@ -138,7 +139,9 @@ pub(crate) fn introductions(
     let link = uuid();
     let expiry = (chrono::Utc::now() + chrono::Duration::hours(1))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let seal = |target: &Route, other: &Route| {
+    let ids = [uuid(), uuid()];
+    let seal = |index: usize| {
+        let (target, other) = (&routes[index], &routes[1 - index]);
         // One inbox can recognize its teammates on the same project even
         // across separate introductions. Other inboxes get unrelated tags.
         // Neither a path nor the owner's random scope ID leaves this device.
@@ -149,20 +152,27 @@ pub(crate) fn introductions(
             "link":link, "name":other.local_label, "project":project, "task_coordination":task_coordination,
             "key_id":other.key_id, "address":other.uaid, "can_ask":true, "can_receive":true
         });
-        // Older inboxes strictly decode the body. Bind the opt-in to the
-        // authenticated document name so they retain their original access.
-        let permission = if task_introductions {
+        // A second signed document pins the reciprocal invitation. Older
+        // inboxes skip this invitation instead of accepting partial access.
+        let permission = if written_replies {
+            "permission-with-writing"
+        } else if task_introductions {
             "permission-with-introductions"
         } else {
             "permission"
         };
-        let (200, mut packet) = mls_lifecycle::introduce(
+        let mut documents =
+            vec![json!({"id":permission,"text":description.to_string(),"start_line":1})];
+        if written_replies {
+            documents.push(json!({"id":"reciprocal","text":ids[1-index],"start_line":1}));
+        }
+        let (200, mut packet) = mls_lifecycle::encrypt_peer(
             home,
             &json!({
                 "network_id":network,
-                "context_documents":{"package_id":uuid(),"recipient_key_id":target.key_id,
+                "context_documents":{"package_id":ids[index],"recipient_key_id":target.key_id,
                     "disclosure_class":"cluster-peer-v1","expires_at":expiry,
-                    "documents":[{"id":permission,"text":description.to_string(),"start_line":1}]}
+                    "documents":documents}
             }),
         ) else {
             return Err(RuntimeError::ContextStale);
@@ -175,7 +185,7 @@ pub(crate) fn introductions(
         }
         Ok(envelope)
     };
-    Ok([seal(&routes[0], &routes[1])?, seal(&routes[1], &routes[0])?])
+    Ok([seal(0)?, seal(1)?])
 }
 
 pub(crate) fn question(

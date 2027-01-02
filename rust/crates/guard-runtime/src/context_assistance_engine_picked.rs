@@ -96,9 +96,9 @@ impl Engine {
         let retried = false;
         // Before the choice is erased: it says which project this one is.
         #[cfg(feature = "agent_network_mls")]
-        self.end_questions_from(runtime, id);
-        #[cfg(feature = "agent_network_mls")]
-        let forgotten = forgotten.and(self.forget_ask_for(id));
+        let forgotten = forgotten
+            .and(self.end_questions_from(runtime, id))
+            .and(self.forget_ask_for(id));
         if !retried {
             let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
             scope.clear_contexts();

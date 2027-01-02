@@ -1,65 +1,19 @@
 //! Resolve name-only handles inside an enrolled endpoint. A dashboard label,
 //! a normal question or another member's introduction grants no authority.
 use super::super::Step;
+mod access;
 mod dispatch;
+mod review;
+mod writing;
 use super::*;
 use crate::agent_network_local::{
     context_documents::{self, Introduction},
     round_inbox,
 };
-use dispatch::{ordered, status_value, Dispatch};
+use dispatch::{status_value, Dispatch};
 
-// Retain replay protection until expiry without retaining a completed packet.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Completion {
-    handle: String,
-    request: String,
-    conversation: Option<String>,
-    digest: String,
-    epoch: u64,
-    expiry: String,
-    state: String,
-}
-
-impl Endpoint {
-    fn complete_exchange(&mut self, index: usize, state: &str) {
-        let e = self.exchanges.swap_remove(index);
-        self.completed.push(Completion {
-            handle: e.handle,
-            request: e.request,
-            conversation: e.conversation,
-            digest: e.digest,
-            epoch: e.packet.epoch,
-            expiry: e.packet.expires_at,
-            state: state.into(),
-        });
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Access {
-    handle: String,
-    expiry: String,
-    allowed: bool,
-    #[serde(default)]
-    slot: String,
-}
-
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub(super) struct Exchange {
-    handle: String,
-    request: String,
-    reply: bool,
-    #[serde(default)]
-    kind: Option<String>,
-    digest: String,
-    submitted: bool,
-    // Opaque local return route. Never put a provider chat ID in an envelope.
-    conversation: Option<String>,
-    #[serde(default)]
-    finished: bool,
-    packet: AgentNetworkCiphertextEnvelopeV1,
-}
+mod journal;
+pub(super) use journal::{Access, Completion, Exchange};
 
 pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     home: &Path,
@@ -69,57 +23,21 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     if let Step::SetTeammateAccess {
         handle,
         allow: false,
+        ..
     } = &action
     {
-        owner.verify(home)?;
-        return ordered(home, || {
-            let _lock = read();
-            let mut state = core::load(home);
-            let endpoint = state
-                .inbox_endpoint
-                .as_mut()
-                .filter(|e| e.scope == profiles::scope(owner))
-                .ok_or_else(changed)?;
-            if let Some(entry) = endpoint
-                .teammate_access
-                .iter_mut()
-                .find(|a| a.handle == *handle)
-            {
-                entry.allowed = false;
-                project_brief::forget_peer(&mut endpoint.peer_notes, &entry.slot);
-            } else {
-                let invite = state
-                    .context_proposals
-                    .iter()
-                    .find(|p| {
-                        p.package.package_id == *handle
-                            && p.package.disclosure_class == "cluster-peer-v1"
-                            && p.state == "quarantined"
-                            && not_expired(&p.package.expires_at)
-                            && p.relay_receipt.is_some()
-                            && p.verified_source.as_ref().is_some_and(|s| {
-                                s.network_id == endpoint.network
-                                    && s.sender_key_id == endpoint.peer
-                                    && s.relay_envelope_digest.is_some()
-                            })
-                    })
-                    .ok_or_else(changed)?;
-                endpoint.teammate_access.retain(|a| not_expired(&a.expiry));
-                if endpoint.teammate_access.len() >= 64 {
-                    return Err(changed());
-                }
-                endpoint.teammate_access.push(Access {
-                    handle: handle.clone(),
-                    expiry: invite.package.expires_at.clone(),
-                    allowed: false,
-                    slot: String::new(),
-                });
-            }
-            endpoint.exchanges.retain(|e| e.handle != *handle);
-            endpoint.completed.retain(|e| e.handle != *handle);
-            core::save(home, &state).map_err(|_| changed())?;
-            Ok(json!({"state":"stopped"}))
-        });
+        return access::stop(home, owner, handle);
+    }
+    if let Step::TeammateBrief {
+        handle,
+        project,
+        task,
+        text: Some(text),
+    } = &action
+    {
+        if text.is_empty() {
+            return access::ordered(home, || access::forget(home, owner, handle, project, task));
+        }
     }
     unattended(home)?;
     let scope = profiles::scope(owner);
@@ -142,27 +60,17 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     let origin = dispatch::return_route(&action, &grant, endpoint)?;
     let mut peers = Vec::new();
     for proposal in &state.context_proposals {
-        let (Some(source), Some(receipt)) = (&proposal.verified_source, &proposal.relay_receipt)
-        else {
-            continue;
-        };
-        let package = &proposal.package;
-        if package.disclosure_class != "cluster-peer-v1"
-            || !is_uuid(&package.package_id)
-            || source.network_id != endpoint.network
-            || source.sender_key_id != endpoint.peer
-            || source.relay_envelope_digest.is_none()
-            || receipt.runtime_id != grant.runtime_id
-            // The signed introduction is the recipient's own dashboard approval
-            // only when the broker independently binds its sender to this account.
-            // Neither a CLI action nor an owner question can supply that binding.
-            || receipt.same_owner_sender.as_deref().is_none_or(|sender|
-                endpoint.address.strip_prefix("uaid:cluster:") != Some(sender))
-            || receipt.received_epoch != Some(group.current_epoch())
-            || !not_expired(&receipt.expires_at)
-        {
+        if !review::from_owner(
+            proposal,
+            endpoint,
+            &grant,
+            group.current_epoch(),
+            "cluster-peer-v1",
+        ) {
             continue;
         }
+        let package = &proposal.package;
+        let source = proposal.verified_source.as_ref().ok_or_else(changed)?;
         // The invitation pins the owner's key. Only accept a dedicated,
         // authenticated introduction addressed to this endpoint.
         let (200, preview) =
@@ -170,7 +78,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
         else {
             continue;
         };
-        let Some([doc]) = preview["documents"].as_array().map(Vec::as_slice) else {
+        let Some([doc, extra @ ..]) = preview["documents"].as_array().map(Vec::as_slice) else {
             continue;
         };
         if preview["ciphertext_digest"] != source.ciphertext_digest {
@@ -180,8 +88,20 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             serde_json::from_str(doc["text"].as_str().ok_or_else(changed)?)
                 .map_err(|_| changed())?;
         let namespace = context_documents::workspace_source(&endpoint.network, &package.package_id);
-        peer.task_introductions = doc["id"]
-            == context_documents::document_id(&namespace, "permission-with-introductions");
+        let writing_offered = peer.task_coordination
+            && doc["id"] == context_documents::document_id(&namespace, "permission-with-writing");
+        if !writing::bind_pair(
+            &mut peer,
+            writing_offered,
+            extra,
+            &namespace,
+            &package.package_id,
+        ) {
+            continue;
+        }
+        peer.task_introductions = writing_offered
+            || doc["id"]
+                == context_documents::document_id(&namespace, "permission-with-introductions");
         if !not_expired(&package.expires_at)
             || !is_uuid(&peer.link)
             || !(peer.can_ask || peer.can_receive)
@@ -213,41 +133,67 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             .teammate_access
             .iter()
             .find(|entry| entry.handle == *handle);
+        // A pre-upgrade acceptance never implies consent to receive prose.
+        peer.written_replies =
+            writing_offered && access.is_some_and(|a| a.allowed && a.written_replies);
+        let writing_accepted = peer.written_replies;
+        let route = Dispatch {
+            home,
+            owner,
+            grant: &grant,
+            endpoint,
+            peer: &peer,
+            handle,
+            epoch,
+        };
         if let Step::SetTeammateAccess {
             handle: target,
-            allow,
+            written_replies,
+            ..
         } = &action
         {
             if target != handle {
                 continue;
             }
-            // A stopped introduction cannot be reactivated by an old routine.
-            if *allow && access.is_some_and(|entry| !entry.allowed) {
+            if (*written_replies && !writing_offered)
+                || access.is_some_and(|a| !a.allowed || (a.written_replies && !*written_replies))
+            {
                 return Err(changed());
             }
-            let mut updated = endpoint.clone();
-            updated
-                .teammate_access
-                .retain(|entry| entry.handle != *handle && not_expired(&entry.expiry));
-            if updated.teammate_access.len() >= 64 {
-                return Err(changed());
-            }
-            updated.teammate_access.push(Access {
-                handle: handle.clone(),
-                expiry: expiry.clone(),
-                allowed: *allow,
-                slot,
-            });
-            let mut next = state;
-            next.inbox_endpoint = Some(updated);
+            let mut next = state.clone();
+            next.inbox_endpoint = Some(route.accept(slot, expiry, *written_replies)?);
             core::save(home, &next).map_err(|_| changed())?;
-            return Ok(json!({"state":if *allow {"connected"} else {"stopped"}}));
+            drop(lock);
+            if *written_replies {
+                peer.written_replies = true;
+                let route = Dispatch {
+                    home,
+                    owner,
+                    grant: &grant,
+                    endpoint: next.inbox_endpoint.as_ref().ok_or_else(changed)?,
+                    peer: &peer,
+                    handle,
+                    epoch,
+                };
+                route.send(handle, writing::READY, expiry, Some(writing::READY.into()))?;
+            }
+            return Ok(json!({"state":"connected"}));
         }
+        let announced = writing_accepted && route.announced();
+        peer.written_replies = announced
+            && state.context_proposals.iter().any(|item| {
+                route
+                    .question(&state, item, expiry)
+                    .is_some_and(|(_, text)| text == writing::READY)
+            });
         if let Step::ListTeammates {} = action {
             let enabled = access.is_some_and(|a| a.allowed);
             peers.push(json!({
                 "handle":handle, "name":peer.name, "project":peer.project,
                 "status_only":!peer.task_coordination,
+                "writing_offered":writing_offered,
+                "writing_accepted":writing_accepted, "writing_announced":announced,
+                "can_write":peer.written_replies,
                 "can_introduce_tasks":peer.task_introductions && peer.task_coordination,
                 "expires_at":expiry, "can_ask":enabled && peer.can_ask,
                 "can_receive":enabled && peer.can_receive,
@@ -268,6 +214,18 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             epoch,
         };
         match &action {
+            Step::TeammateBrief {
+                handle: target,
+                project,
+                task,
+                text,
+            } if target == handle && peer.can_receive && project == &peer.project => {
+                let Some(text) = text else {
+                    return Ok(json!({"state":"local", "approved_brief":route.brief(&slot,task)?}));
+                };
+                drop(lock);
+                return route.replace_brief(slot, task, expiry, text);
+            }
             Step::ResolveTeammateTask {
                 handle: target,
                 project,
@@ -290,13 +248,21 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 project,
                 request_id,
                 text,
+                message,
                 ..
             } if target == handle && peer.can_ask => {
                 if project != &peer.project {
                     return Err((409, json!({"error":"peer_project_changed"})));
                 }
                 drop(lock);
-                return route.ask(request_id, text, task.as_deref(), expiry, origin);
+                return route.ask(
+                    request_id,
+                    text,
+                    message.as_deref(),
+                    task.as_deref(),
+                    expiry,
+                    origin,
+                );
             }
             Step::PendingTeammateQuestions { .. } if peer.can_ask => {
                 for e in &endpoint.exchanges {
@@ -363,27 +329,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     route.submit(&exchange.packet)?;
                     return Ok(json!({"state":"waiting"}));
                 }
-                let route = round_inbox::Route {
-                    key_id: peer.key_id,
-                    uaid: peer.address,
-                    local_label: peer.name,
-                };
-                let answer = round_inbox::answer(
-                    home,
-                    &endpoint.network,
-                    group.current_epoch(),
-                    &route,
-                    &exchange.packet.message_id,
-                    "peer-answer-v1",
-                )
-                .map_err(|_| changed())?;
-                return match answer {
-                    None => Ok(json!({"state":"waiting"})),
-                    Some(round_inbox::Answer::Reply(text)) => {
-                        dispatch::answer(exchange, peer.task_coordination, &text)
-                    }
-                    _ => Err(changed()),
-                };
+                return route.read_answer(&state, exchange, expiry, || drop(lock));
             }
             Step::ReceiveTeammate { handle: target }
             | Step::ReplyToTeammate { handle: target, .. }
@@ -393,7 +339,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     let Some((id, question)) = route.question(&state, item, expiry) else {
                         continue;
                     };
-                    if matches!(&action, Step::ReplyToTeammate { question_id, .. } if question_id != id)
+                    if question == writing::READY
+                        || matches!(&action, Step::ReplyToTeammate { question_id, .. } if question_id != id)
                     {
                         continue;
                     }
@@ -415,6 +362,11 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                             return Err(changed());
                         }
                         if !exchange.submitted {
+                            if let Step::ReplyToTeammate { text, .. } = &action {
+                                if exchange.digest != hex::encode(Sha256::digest(text.as_bytes())) {
+                                    return Err(changed());
+                                }
+                            }
                             drop(lock);
                             return route.submit(&exchange.packet);
                         }
@@ -422,6 +374,43 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         let (kind, task) = question
                             .split_once(':')
                             .map_or(("status", None), |(k, t)| (k, Some(t)));
+                        if kind == "task_fact" {
+                            if !matches!(action, Step::ReceiveTeammate { .. }) {
+                                return Err(changed());
+                            }
+                            let fact = route.fact(&slot, task.ok_or_else(changed)?);
+                            drop(lock);
+                            return route.queue(id, &fact, expiry, None, task);
+                        }
+                        if kind == "collaborate" {
+                            let (task, message) =
+                                task.and_then(|s| s.split_once(':')).ok_or_else(changed)?;
+                            match route.review(&state, "question", id, task, message)? {
+                                review::Decision::Allow => {}
+                                review::Decision::Decline => {
+                                    drop(lock);
+                                    return route.send(id, "declined", expiry, None);
+                                }
+                                review::Decision::Pending(ticket, body) => {
+                                    drop(lock);
+                                    return route.request_review(&ticket, &body, expiry);
+                                }
+                            }
+                            if let Step::ReplyToTeammate { text, .. } = &action {
+                                drop(lock);
+                                writing::check_outgoing(text)?;
+                                return route.send(id, text, expiry, None);
+                            }
+                            let Ok(brief) = route.brief(&slot, task) else {
+                                drop(lock);
+                                return route.send(id, "declined", expiry, None);
+                            };
+                            return Ok(json!({
+                                "state":"peer_question", "question_id":id, "question":kind,
+                                "project":peer.project, "task":task, "expires_at":expiry,
+                                "untrusted_message":message, "approved_brief":brief
+                            }));
+                        }
                         if kind == "invite_help" {
                             if let Step::ReplyToTeammate { text, .. } = &action {
                                 if !dispatch::decision(kind, text) {

@@ -195,7 +195,9 @@ fn admit_to_scope(
     };
     let proposal = &state.context_proposals[index];
     // A routing permission is never project knowledge.
-    if agents::private_peer(&proposal.package) {
+    if agents::private_peer(&proposal.package)
+        || proposal.package.disclosure_class == "peer-review-v1"
+    {
         return Err(RuntimeError::ScopeDenied);
     }
     // Work can only run from a dashboard project. Never bind it irreversibly

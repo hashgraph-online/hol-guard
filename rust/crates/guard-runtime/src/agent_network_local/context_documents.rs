@@ -36,13 +36,17 @@ impl Drop for ContextDocumentDraft {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Introduction {
     #[serde(default)]
     pub(super) task_coordination: bool,
     #[serde(skip)]
     pub(super) task_introductions: bool,
+    #[serde(skip)]
+    pub(super) written_replies: bool,
+    #[serde(skip)]
+    pub(super) reciprocal: Option<String>,
     pub(super) link: String,
     pub(super) can_ask: bool,
     pub(super) can_receive: bool,
@@ -59,11 +63,43 @@ impl ContextDocumentDraft {
         network_id: &str,
         group: &LocalMlsGroup,
     ) -> bool {
+        if self.disclosure_class == "peer-release-v1" {
+            let Some(ticket) = self.package_id.strip_prefix("decision-") else {
+                return false;
+            };
+            return matches!(self.documents.as_slice(), [doc] if doc.id == "context-note"
+                && matches!(doc.text.as_str(), "allow" | "decline"))
+                && guard_command::agent_network_transport::is_uuid(ticket)
+                && state.context_proposals.iter().any(|p| {
+                    p.package.package_id == ticket
+                        && p.package.disclosure_class == "peer-review-v1"
+                        && p.package.expires_at == self.expires_at
+                        && p.state == "quarantined"
+                        && p.verified_source.as_ref().is_some_and(|source| {
+                            source.network_id == network_id
+                                && source.sender_key_id == self.recipient_key_id
+                                && source.relay_envelope_digest.is_some()
+                        })
+                        && p.relay_receipt.as_ref().is_some_and(|receipt| {
+                            receipt.received_epoch == Some(group.current_epoch())
+                                && receipt.same_owner_sender.is_some()
+                        })
+                });
+        }
         if self.disclosure_class != "cluster-peer-v1" {
             return true;
         }
-        let [doc] = self.documents.as_slice() else {
-            return false;
+        let doc = match self.documents.as_slice() {
+            [doc] if doc.id != "permission-with-writing" => doc,
+            [doc, other]
+                if doc.id == "permission-with-writing"
+                    && other.id == "reciprocal"
+                    && other.text != self.package_id
+                    && guard_command::agent_network_transport::is_uuid(&other.text) =>
+            {
+                doc
+            }
+            _ => return false,
         };
         let Ok(peer) = serde_json::from_str::<Introduction>(&doc.text) else {
             return false;

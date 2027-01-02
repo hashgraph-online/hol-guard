@@ -34,6 +34,8 @@ pub(crate) struct Endpoint {
     briefs: Vec<project_brief::Saved>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     peer_notes: Vec<project_brief::Saved>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    peer_briefs: Vec<project_brief::Saved>,
     answered: Vec<String>,
     pending: Option<(String, AgentNetworkCiphertextEnvelopeV1)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -77,6 +79,7 @@ impl Endpoint {
             deferred: None,
             briefs: vec![],
             peer_notes: vec![],
+            peer_briefs: vec![],
             answered: vec![],
             pending: None,
             exchanges: vec![],
@@ -252,7 +255,9 @@ pub(super) fn check_inbox(
 fn load_pruned(home: &Path) -> Result<State, (u16, Value)> {
     let mut state = core::load(home);
     if state.inbox_endpoint.as_mut().is_some_and(|e| {
-        project_brief::prune(&mut e.briefs, None) | project_brief::prune(&mut e.peer_notes, None)
+        project_brief::prune(&mut e.briefs, None)
+            | project_brief::prune(&mut e.peer_notes, None)
+            | project_brief::prune(&mut e.peer_briefs, None)
     }) {
         core::save(home, &state).map_err(|_| changed())?;
     }
