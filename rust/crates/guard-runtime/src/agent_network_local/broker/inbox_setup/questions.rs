@@ -232,6 +232,20 @@ fn refresh(home: &Path, owner: &Owner, grant: &PairedGrant) -> Result<(), (u16, 
     owner.verify(home)
 }
 
+// Validate the saved destination without collecting a question or returning
+// identifiers. Each subsequent operation still checks its own permissions.
+pub(super) fn check_inbox(home: &Path, owner: &Owner, network: &str) -> Reply {
+    let _lock = read();
+    let state = core::load(home);
+    let grant = preferred_addressed_grant(home, &state).ok_or_else(changed)?;
+    let endpoint = Endpoint::current(&state, &profiles::scope(owner), &grant)?;
+    if endpoint.network != network {
+        return Err((409, json!({"error":"inbox_mismatch"})));
+    }
+    owner.verify(home)?;
+    Ok(json!({"state":"matched"}))
+}
+
 pub(super) fn process(
     home: &Path,
     owner: &Owner,

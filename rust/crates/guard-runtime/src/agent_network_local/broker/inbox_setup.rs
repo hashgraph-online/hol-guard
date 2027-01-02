@@ -11,6 +11,10 @@ pub(crate) use questions::Endpoint;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckConnection {},
+    CheckInbox {
+        profile_id: String,
+        network_id: String,
+    },
     ListTeammates {},
     SetTeammateAccess {
         handle: String,
@@ -156,6 +160,15 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
         Step::CheckConnection {} => Err(invalid()),
+        Step::CheckInbox {
+            profile_id,
+            network_id,
+        } => {
+            if profile != profile_id {
+                return Err((409, json!({"error":"inbox_mismatch"})));
+            }
+            questions::check_inbox(home, &owner, &network_id)
+        }
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }
         | Step::SetTeammateNote { .. }
