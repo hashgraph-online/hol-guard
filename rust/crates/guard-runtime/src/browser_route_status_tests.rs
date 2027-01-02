@@ -108,7 +108,7 @@ fn pane(status: &Status) -> &Route {
 }
 
 #[test]
-fn a_route_is_ready_until_guard_answers_it_and_then_protected() {
+fn a_configured_route_with_an_unbound_answer_remains_ready() {
     let home = Home::new().claude_with_guard();
     let mut facts = installed(&[("claude-code", true)]);
     let ready = home.status(&facts, true);
@@ -118,14 +118,24 @@ fn a_route_is_ready_until_guard_answers_it_and_then_protected() {
 
     facts.answered = Some(vec![answer("claude-code", PANE)]);
     let on = home.status(&facts, true);
-    assert_eq!(pane(&on).state, State::Protected);
+    assert_eq!(pane(&on).state, State::Ready);
     let given = &facts.answered.as_ref().unwrap()[0];
     assert_eq!(
         pane(&on).last,
         Some((given.last_unix, given.version.clone())),
         "the date and the version come from the answer"
     );
-    assert_eq!(on.headline(), "Browser protection is on.");
+    assert_eq!(on.word(), "ready");
+    assert!(on.headline().contains("current route is not verified"));
+    assert_eq!(
+        pane(&on).reason.as_deref(),
+        Some("A past answer is history; the current route identity is not verified.")
+    );
+    let out = on.to_json();
+    assert_eq!(out["state"], "ready");
+    assert_eq!(out["routes"][0]["state"], "ready");
+    assert_eq!(out["routes"][0]["last_answered_unix"], given.last_unix);
+    assert_eq!(out["routes"][0]["version"], given.version);
     // The other built-in browser was never answered, and says so.
     assert!(on.any(State::Ready));
 }
@@ -155,20 +165,24 @@ fn an_answer_that_no_longer_speaks_for_the_route_is_only_history() {
         assert_eq!(pane(&status).last, Some((old.last_unix, old.version)));
         let text = super::render(&status);
         assert!(text.starts_with("Browser protection is set up. Guard last checked"));
-        assert!(text.contains("not checked since") && !text.contains("Protected"));
+        assert!(text.contains("current route not verified") && !text.contains("Protected"));
     }
 
-    // The same hooks, written long ago: only the age of the answer counts now.
+    // Old hook timestamps cannot bind even a recent answer to the current route.
     let settings = home.path().join(".claude/settings.json");
     let written = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 60 * 60);
     let file = fs::File::options().write(true).open(settings).unwrap();
     file.set_modified(written).unwrap();
-    for (age, state) in [(6 * day, State::Protected), (8 * day, State::Ready)] {
+    for age in [6 * day, 8 * day] {
         facts.answered = Some(vec![Answered {
             last_unix: now - age,
             ..current.clone()
         }]);
-        assert_eq!(pane(&home.status(&facts, true)).state, state, "{age}");
+        assert_eq!(
+            pane(&home.status(&facts, true)).state,
+            State::Ready,
+            "{age}"
+        );
     }
 }
 
@@ -178,13 +192,32 @@ fn a_changed_cursor_connection_makes_an_answer_history() {
     let home = Home::new();
     let folder = home.path().join(".cursor");
     fs::create_dir_all(&folder).unwrap();
-    let facts = installed(&[("cursor", true)]);
-    let version = crate::daemon_edge::package_version();
-    let now = chrono::Utc::now().timestamp();
-    let proves = || facts.proves(&home.environment(), "cursor", (now - 60, version), now);
-    assert!(proves());
+    home.write(
+        ".cursor/hooks.json",
+        &json!({"version": 1, "hooks": {"beforeMCPExecution": [{
+            "type": "command",
+            "command": "hol-guard __guard-bounded-hook --harness cursor",
+        }]}}),
+    );
+    let mut facts = installed(&[("cursor", true)]);
+    let mut given = answer("cursor", OTHER_DRIVER);
+    given.last_unix = chrono::Utc::now().timestamp() - 60;
+    facts.answered = Some(vec![given.clone()]);
+    let check = || {
+        let status = home.status(&facts, true);
+        let route = status
+            .routes
+            .iter()
+            .find(|route| route.harness == "cursor")
+            .unwrap();
+        assert_eq!(route.state, State::Ready);
+        assert_eq!(route.last, Some((given.last_unix, given.version.clone())));
+        assert_eq!(status.word(), "ready");
+    };
+    // The connection file is missing; that does not prove current identity.
+    check();
     fs::write(folder.join("mcp.json"), "{}").unwrap();
-    assert!(!proves());
+    check();
 }
 
 #[test]
@@ -254,7 +287,7 @@ fn watch_mode_is_off_by_choice_and_a_tool_with_its_own_posture_is_not() {
     facts.records = true;
     assert_eq!(pane(&home.status(&facts, true)).state, State::Off);
     facts.records_in.insert("claude-code".to_owned(), false);
-    assert_eq!(pane(&home.status(&facts, true)).state, State::Protected);
+    assert_eq!(pane(&home.status(&facts, true)).state, State::Ready);
 }
 
 #[test]
@@ -447,3 +480,6 @@ fn a_browser_claude_code_starts_past_guard_is_named() {
         "{shown}"
     );
 }
+
+#[path = "browser_route_status_identity_tests.rs"]
+mod identity_tests;

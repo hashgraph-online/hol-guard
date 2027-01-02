@@ -1,17 +1,16 @@
-//! Which browser routes Guard protects, in the four words every surface uses (SBP-T003).
+//! Which browser routes Guard can verify, in the words every surface uses (SBP-T003).
 //!
 //! | State           | Means                                                             |
 //! | --------------- | ----------------------------------------------------------------- |
-//! | `protected`     | set up, and an answer from this route shows that it works now     |
-//! | `ready`         | set up, and no such answer: none yet, or only an earlier one      |
+//! | `ready`         | configured, but no identity-bound current route proof             |
 //! | `not_protected` | something keeps the route's calls from Guard; names the one fix   |
 //! | `off`           | the person turned Guard off for this AI tool, so nothing warns    |
 //!
 //! `hol-guard status`, `hol-guard doctor`, `hol-guard browser doctor` and the dashboard all read
-//! this module, so they cannot disagree. A settings file alone never makes a route `protected`, nor
-//! does an answer from before the last change to Guard or to the AI tool's hooks (`Facts::proves`),
-//! and a store that cannot be read is a problem to name, not a route nobody used. Nothing here
-//! writes.
+//! this module, so they cannot disagree. The answer ledger records history, not the exact current
+//! runtime, install and driver identity. A setting or a recent answer alone cannot prove current
+//! protection. A store that cannot be read is a problem to name, not a route nobody used. Nothing
+//! here writes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -55,7 +54,6 @@ const ANY_BROWSER_TOOLS: [&str; 5] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum State {
-    Protected,
     Ready,
     NotProtected,
     Off,
@@ -64,7 +62,6 @@ pub(crate) enum State {
 impl State {
     pub(crate) fn word(self) -> &'static str {
         match self {
-            Self::Protected => "protected",
             Self::Ready => "ready",
             Self::NotProtected => "not_protected",
             Self::Off => "off",
@@ -88,7 +85,7 @@ pub(crate) struct Route {
     pub(crate) state: State,
     pub(crate) reason: Option<String>,
     pub(crate) fix: Option<Fix>,
-    /// When Guard last answered a call from this route, and the version that did.
+    /// The recorded answer time and version. Neither binds the current route.
     pub(crate) last: Option<(i64, String)>,
 }
 
@@ -164,7 +161,7 @@ impl Status {
         !self.direct.is_empty() && !self.direct_checked
     }
 
-    /// `on` only when Guard runs, a current answer shows that a route works and none is open.
+    /// History alone cannot make the current route protected. Keep other warnings and off states.
     pub(crate) fn word(&self) -> &'static str {
         if self.has_open_direct() {
             "attention"
@@ -176,12 +173,10 @@ impl Status {
             }
         } else if self.any(State::NotProtected) {
             "attention"
-        } else if !self.any(State::Protected) && !self.any(State::Ready) {
+        } else if !self.any(State::Ready) {
             "off"
         } else if !self.running {
             "stopped"
-        } else if self.any(State::Protected) {
-            "on"
         } else {
             "ready"
         }
@@ -218,7 +213,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for (driver, tools) in drivers(environment, harness, facts) {
             let gap = hooks::gap(environment, harness, &tools);
-            routes.push(route(environment, facts, harness, &driver, gap.as_ref()));
+            routes.push(route(facts, harness, &driver, gap.as_ref()));
             seen.insert(driver);
         }
     }
@@ -242,7 +237,7 @@ fn routes(environment: &Environment, facts: &Facts) -> Vec<Route> {
             drivers.insert(OTHER_DRIVER);
         }
         for driver in drivers {
-            routes.push(route(environment, facts, harness, driver, gap.as_ref()));
+            routes.push(route(facts, harness, driver, gap.as_ref()));
         }
     }
     routes
@@ -289,13 +284,7 @@ fn drivers(environment: &Environment, harness: &str, facts: &Facts) -> Vec<(Stri
 }
 
 /// The state of one route, from what stands between its calls and Guard and what Guard answered.
-fn route(
-    environment: &Environment,
-    facts: &Facts,
-    harness: &str,
-    driver: &str,
-    gap: Option<&Gap>,
-) -> Route {
+fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route {
     let tool = text::harness_name(harness);
     let last = facts
         .answered()
@@ -346,13 +335,13 @@ fn route(
     } else if facts.only_records(harness) {
         let reason = format!("Guard only records in {tool} (Watch mode).");
         (State::Off, Some(reason), None)
-    } else if last.as_ref().is_some_and(|(at, version)| {
-        let now = chrono::Utc::now().timestamp();
-        facts.proves(environment, harness, (*at, version), now)
-    }) {
-        (State::Protected, None, None)
     } else {
-        (State::Ready, None, None)
+        // Answer rows identify a driver profile and package version, not the
+        // current executable, install generation or connected driver instance.
+        let reason = last.as_ref().map(|_| {
+            "A past answer is history; the current route identity is not verified.".to_owned()
+        });
+        (State::Ready, reason, None)
     };
     Route {
         harness: harness.to_owned(),

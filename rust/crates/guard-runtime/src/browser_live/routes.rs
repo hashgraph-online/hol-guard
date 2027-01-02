@@ -4,8 +4,8 @@
 //! | ----------------------- | -------------------------------------------------------------- |
 //! | `browser_route_answers` | per agent, driver profile, lane and session: counts, last time |
 //!
-//! A route is *Protected* only when Guard has answered a call from it, so the row is written from
-//! the answer itself and never from a settings file. The row names a shipped driver profile or
+//! Answers are historical evidence, not current route identity proof. Rows are written from
+//! actual answers and never from a settings file. The row names a shipped driver profile or
 //! [`OTHER_DRIVER`](super::words::OTHER_DRIVER). It holds counts and a time: no site, no tool, no
 //! argument, no page text, and no name the user gave a server.
 //!
