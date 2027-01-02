@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.svg-verify",
+  "version": "1.0.0",
+  "name": "SVG Verify MCP",
+  "description": "Check SVG structure, compare renders and test whether labels and shapes are editable. Guard requests review for tools that can save reports or edited copies.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.alphadl",
+    "displayName": "alphadl",
+    "url": "https://github.com/alphadl"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniFolder",
+    "background": "#4338CA"
+  },
+  "homepage": "https://github.com/alphadl/svg-verify-mcp",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "uvx",
+    "package": "svg-verify-mcp@0.6.0"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-file-write",
+    "local-process-execution"
+  ],
+  "tools": [
+    { "name": "svg_check", "state": "inherit" },
+    { "name": "svg_targets", "state": "review" },
+    { "name": "svg_edit", "state": "review" },
+    { "name": "svg_test_editability", "state": "review" },
+    { "name": "svg_verify_edit", "state": "review" },
+    { "name": "svg_verify_export", "state": "review" },
+    { "name": "svg_compare", "state": "review" },
+    { "name": "svg_diagnose", "state": "review" },
+    { "name": "svg_repair", "state": "review" },
+    { "name": "svg_deliver", "state": "review" },
+    { "name": "svg_visibility", "state": "review" },
+    { "name": "svg_repair_links", "state": "review" },
+    { "name": "svg_verify_optimization", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://pypi.org/project/svg-verify-mcp/0.6.0/",
+    "https://github.com/alphadl/svg-verify-mcp/tree/v0.6.0",
+    "https://github.com/alphadl/svg-verify-mcp/blob/v0.6.0/svg_verify/server.py",
+    "https://github.com/alphadl/svg-verify-mcp/blob/v0.6.0/svg_verify/installer.py"
+  ],
+  "saferAlternatives": [
+    "Point --workspace at a dedicated folder containing only the SVGs and reference images you want to share.",
+    "Start with svg_check to inspect XML and references without rendering or saving a report.",
+    "Use a new output folder for each edit. Compare the result with the original before keeping it."
+  ]
+}
