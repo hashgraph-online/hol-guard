@@ -241,7 +241,7 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
             Ok(pair) => pair,
             Err(error) => {
                 let unknown = error.info().contains("unknown anchor");
-                return fail(if unknown {
+                return fail(if unknown && !skill {
                     Failure::Alias
                 } else {
                     Failure::Parse
@@ -390,7 +390,7 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
 }
 
 /// Skill profile: reject YAML merge keys without changing Hermes' existing profile.
-pub(crate) fn load_skill(content: &str) -> Built<PyVal> {
+pub(crate) fn load_skill(content: &str, selected: &[&str]) -> Built<PyVal> {
     if !printable(content) {
         return fail(Failure::Parse);
     }
@@ -399,5 +399,5 @@ pub(crate) fn load_skill(content: &str) -> Built<PyVal> {
         return Ok(Ok(PyVal::Null));
     };
     let value = step!(super::hermes_yaml_construct::construct_skill(&node));
-    super::hermes_yaml_construct::skill_pyval(value)
+    super::hermes_yaml_construct::skill_pyval(value, selected)
 }

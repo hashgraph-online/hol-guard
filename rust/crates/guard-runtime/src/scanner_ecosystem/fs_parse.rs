@@ -9,6 +9,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 pub(crate) fn root_relative(root: &Path, raw: &str) -> Option<PathBuf> {
+    if raw.contains('\0') {
+        return None;
+    }
     let os = super::path_codec::decode(raw)?;
     let path = Path::new(&os);
     if path.is_absolute() {
@@ -20,8 +23,10 @@ pub(crate) fn root_relative(root: &Path, raw: &str) -> Option<PathBuf> {
     let mut prefix = candidate.as_path();
     let mut tail = Vec::new();
     let mut resolved = loop {
-        if let Ok(p) = fs::canonicalize(prefix) {
-            break p;
+        match fs::canonicalize(prefix) {
+            Ok(p) => break p,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
         }
         tail.push(prefix.file_name()?.to_os_string());
         prefix = prefix.parent()?;
@@ -93,21 +98,6 @@ pub(crate) fn manifest_path(root: &Path, relative: &Value) -> Option<PathBuf> {
         return None;
     }
     Some(root.join(p))
-}
-pub(crate) fn texts<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
-    if let Some(s) = v.as_str() {
-        if !out.contains(&s) {
-            out.push(s)
-        }
-    } else if let Some(a) = v.as_array() {
-        for x in a {
-            texts(x, out)
-        }
-    } else if let Some(o) = v.as_object() {
-        for x in o.values() {
-            texts(x, out)
-        }
-    }
 }
 pub fn run(d: &Value) -> Option<Value> {
     let root = fs::canonicalize(super::path_codec::decode(d["root"].as_str()?)?).ok()?;
@@ -190,13 +180,56 @@ pub fn run(d: &Value) -> Option<Value> {
             super::other::deepseek(&fact)
         }
         "kimi" => {
-            let mut refs = vec!["./SKILL.md", "./agents/"];
-            texts(&m, &mut refs);
+            let mut refs = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+            for (field, pattern) in [
+                ("skills", "*"),
+                ("agents", "*.md"),
+                ("commands", "*.md"),
+                ("systemPromptPath", "*"),
+            ] {
+                let mut values = super::other::path_values(&m[field]);
+                if values.is_empty() && m[field].is_null() {
+                    if field == "skills" {
+                        values.push("./SKILL.md");
+                    }
+                    if field == "agents" {
+                        values.push("./agents/");
+                    }
+                }
+                refs.entry(pattern).or_default().extend(values);
+            }
+            for server in m["mcpServers"]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.values())
+            {
+                let values = refs.entry("*").or_default();
+                if let Some(command) = server["command"].as_str() {
+                    values.push(command);
+                }
+                if let Some(args) = server["args"].as_array() {
+                    values.extend(args.iter().filter_map(Value::as_str));
+                }
+            }
             let mut patterns = Map::new();
-            for pattern in ["*", "*.md"] {
+            for (pattern, values) in refs {
                 let mut observed = Map::new();
-                for r in &refs {
-                    observed.insert((*r).into(), json!(files_for(&root, r, pattern)?));
+                let mut cache = std::collections::BTreeMap::<PathBuf, Value>::new();
+                for r in values.into_iter().filter(|r| r.starts_with("./")) {
+                    if observed.contains_key(r) {
+                        continue;
+                    }
+                    let Some(path) = root_relative(&root, r) else {
+                        continue;
+                    };
+                    let paths = if let Some(paths) = cache.get(&path) {
+                        paths.clone()
+                    } else {
+                        let paths = json!(files_for(&root, r, pattern)?);
+                        cache.insert(path, paths.clone());
+                        paths
+                    };
+                    observed.insert(r.into(), paths);
                 }
                 patterns.insert(pattern.into(), Value::Object(observed));
             }

@@ -82,10 +82,23 @@ fn observe(
     Some(())
 }
 pub(crate) fn local(root: &Path, base: &Path, reference: &str, claude: bool) -> Option<PathBuf> {
+    local_with(root, base, reference, claude, |path| {
+        fs::symlink_metadata(path)
+    })
+}
+fn local_with(
+    root: &Path,
+    base: &Path,
+    reference: &str,
+    claude: bool,
+    metadata: impl Fn(&Path) -> std::io::Result<fs::Metadata>,
+) -> Option<PathBuf> {
     if reference.contains(['\\', '\0'])
         || reference.starts_with('/')
         || (!claude
-            && (reference.is_empty() || reference.chars().count() > 512 || reference.contains(':')))
+            && (reference.is_empty()
+                || super::pyjson::escaped_code_points(reference).count() > 512
+                || reference.contains(':')))
     {
         return None;
     }
@@ -124,7 +137,7 @@ pub(crate) fn local(root: &Path, base: &Path, reference: &str, claude: bool) -> 
             return None;
         }
         path.push(super::path_codec::decode(part)?);
-        if unsafe_or_uninspectable(fs::symlink_metadata(&path)) {
+        if unsafe_or_uninspectable(metadata(&path)) {
             return None;
         }
     }
@@ -442,5 +455,24 @@ mod tests {
             json!({"root":super::super::path_codec::encode(link.as_os_str()),"ecosystem":"skill"});
         assert_eq!(run(&request), Some(json!([])));
         assert_eq!(super::super::fs_dedupe::run(&request), Some(json!([])));
+    }
+    #[test]
+    fn cursor_permission_denial_is_unchecked_component_not_invalid_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        fs::write(root.join("mcp.json"), "{}").unwrap();
+        let target = local_with(&root, &root, "mcp.json", false, |p| {
+            if p == root.join("mcp.json") {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                fs::symlink_metadata(p)
+            }
+        });
+        assert!(target.is_none());
+        let result = super::super::cursor::parse(
+            &json!({"manifest":{"name":"forecast","mcpServers":"mcp.json"},"targets":{},"json_files":{},"walk_complete":true}),
+        );
+        assert_eq!(result["manifest_parse_error"], false);
+        assert_eq!(result["metadata"]["components_incomplete"], "true");
     }
 }

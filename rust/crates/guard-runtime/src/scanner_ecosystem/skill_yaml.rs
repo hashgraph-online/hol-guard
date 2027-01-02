@@ -49,7 +49,11 @@ pub fn parse_raw(s: &str) -> Result<PyVal, ()> {
     if text.chars().count() > 32768 {
         return Ok(PyVal::Dict(Vec::new()));
     }
-    match super::hermes_yaml::load_skill(&text) {
+    let selected = ["name", "description", "license"]
+        .into_iter()
+        .chain(super::other::CAPABILITIES.iter().copied())
+        .collect::<Vec<_>>();
+    match super::hermes_yaml::load_skill(&text, &selected) {
         Ok(Ok(v)) => Ok(if v.as_dict().is_some() {
             v
         } else {
@@ -62,5 +66,29 @@ pub fn parse_raw(s: &str) -> Result<PyVal, ()> {
         ))
         | Err(_) => Err(()),
         Ok(Err(_)) => Ok(PyVal::Dict(Vec::new())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unused_yaml_fields_and_markers_preserve_selected_values() {
+        let text="---\nname: a\u{f0800}b\ndescription: good\n1: unused\nupdated: 2026-01-01\ntools: [read]\n---\n";
+        let result = parse_raw(text).unwrap();
+        assert_eq!(
+            result.get("name").unwrap().as_str(),
+            Some("a\u{f0800}\u{f0800}b")
+        );
+        assert!(result.get("updated").is_none());
+        assert_eq!(
+            result.get("tools").unwrap().as_list().unwrap()[0].as_str(),
+            Some("read")
+        );
+    }
+    #[test]
+    fn undefined_alias_keeps_malformed_frontmatter_empty() {
+        let result = parse_raw("---\nname: *missing\n---\n").unwrap();
+        assert!(result.as_dict().unwrap().is_empty());
     }
 }

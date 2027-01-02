@@ -228,7 +228,7 @@ fn mcp(d: &Value) -> Value {
     let reg = file == Some("server.json") && registry(m);
     let name = reg.then(|| registry_name(m)).flatten();
     let version = reg
-        .then(|| text(&m["version"]).filter(|s| s.chars().count() <= 128))
+        .then(|| text(&m["version"]).filter(|s| pyjson::escaped_code_points(s).count() <= 128))
         .flatten();
     let servers = if m["mcpServers"].is_object() {
         &m["mcpServers"]

@@ -114,7 +114,7 @@ pub fn deepseek(d: &Value) -> Value {
     parse_fields(&mut out, &d["parse_error_reason"]);
     out
 }
-fn path_values(v: &Value) -> Vec<&str> {
+pub(super) fn path_values(v: &Value) -> Vec<&str> {
     if let Some(s) = text(v) {
         vec![s]
     } else {
@@ -184,4 +184,18 @@ pub fn kimi(d: &Value) -> Value {
     );
     parse_fields(&mut out, &d["parse_error_reason"]);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn manifest_paths_are_a_variadic_collection() {
+        assert!(path_values(&Value::Null).is_empty());
+        assert_eq!(path_values(&json!("one")), vec!["one"]);
+        assert_eq!(
+            path_values(&json!(["one", "two", 3, "three"])),
+            vec!["one", "two", "three"]
+        );
+    }
 }

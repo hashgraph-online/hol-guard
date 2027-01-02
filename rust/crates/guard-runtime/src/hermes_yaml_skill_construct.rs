@@ -39,17 +39,41 @@ pub(crate) fn construct_skill(node: &Node) -> Built<Value> {
         _ => construct(node),
     }
 }
-pub(crate) fn skill_pyval(v: Value) -> Built<PyVal> {
+fn escaped(text: String) -> String {
+    let marker = super::super::pyjson::SURROGATE_ESCAPE;
+    text.replace(marker, &format!("{marker}{marker}"))
+}
+pub(crate) fn skill_pyval(v: Value, selected: &[&str]) -> Built<PyVal> {
+    let Value::Dict(fields) = v else {
+        return Ok(Ok(PyVal::Null));
+    };
+    let mut projected = Vec::new();
+    for (key, val) in fields {
+        let Value::Str(key) = key else {
+            continue;
+        };
+        if selected.contains(&key.as_str()) {
+            if matches!(key.as_str(), "name" | "description" | "license")
+                && !matches!(val, Value::Str(_))
+            {
+                continue;
+            }
+            projected.push((escaped(key), step!(skill_value(val))));
+        }
+    }
+    Ok(Ok(PyVal::Dict(projected)))
+}
+fn skill_value(v: Value) -> Built<PyVal> {
     let p = match v {
         Value::Null => PyVal::Null,
         Value::Bool(b) => PyVal::Bool(b),
         Value::Int(s) => PyVal::Int(s),
         Value::Float(f) => PyVal::Float(f),
-        Value::Str(s) => PyVal::Str(s),
+        Value::Str(s) => PyVal::Str(escaped(s)),
         Value::List(a) => {
             let mut values = Vec::new();
             for v in a {
-                values.push(step!(skill_pyval(v)))
+                values.push(step!(skill_value(v)))
             }
             PyVal::List(values)
         }
@@ -59,7 +83,7 @@ pub(crate) fn skill_pyval(v: Value) -> Built<PyVal> {
                 let Value::Str(k) = k else {
                     return Err(ERR_UNREPRESENTABLE);
                 };
-                values.push((k, step!(skill_pyval(v))))
+                values.push((escaped(k), step!(skill_value(v))))
             }
             PyVal::Dict(values)
         }
