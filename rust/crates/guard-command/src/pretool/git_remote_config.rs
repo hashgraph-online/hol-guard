@@ -357,7 +357,10 @@ pub(super) fn rewritten_remote_url(config: &GitConfig, url: &str) -> Option<Stri
 /// checked out decides nothing. One project keeps many of them: checking out
 /// a contributor's pull request saves the web address of their fork there.
 ///
-/// `current` is the branch checked out now, or `None` when Git names none.
+/// `current` is the full ref checked out now, or `None` when Git names none.
+/// The short name will not do: beside a tag of that name Git prints
+/// `heads/<name>`. Branches whose names differ only in case count as one,
+/// since the keys are lowercased, and that can only keep a review.
 /// Another branch may hold `origin`, `.` (this repository) or a plain GitHub
 /// address. Anything else, such as another host or a local path, keeps the
 /// review, so a command that changes branch first still could not turn the
@@ -390,11 +393,14 @@ pub(super) fn only_origin_remote(
     if elsewhere.is_empty() {
         return true;
     }
-    let Some(tracked) = current().map(|branch| format!("branch.{branch}.remote")) else {
+    let Some(tracked) = current().and_then(|head| {
+        let branch = head.strip_prefix("refs/heads/")?.trim();
+        Some(branch.to_ascii_lowercase())
+    }) else {
         return false;
     };
     elsewhere.iter().all(|(key, values)| {
-        **key != tracked
+        branch_of(key) != Some(tracked.as_str())
             && values.iter().all(|value| {
                 let value = value.trim();
                 matches!(value, "origin" | ".")
@@ -402,6 +408,13 @@ pub(super) fn only_origin_remote(
                         .is_some_and(|url| safe_github_remote_url(&url))
             })
     })
+}
+
+/// The branch a lowercased `branch.<name>.remote` key belongs to, without the
+/// blanks around it that reading the current branch drops as well.
+fn branch_of(key: &str) -> Option<&str> {
+    let name = key.strip_prefix("branch.")?.strip_suffix(".remote")?;
+    Some(name.trim())
 }
 
 /// Remotes can also be files under `remotes/` or `branches/` in the common

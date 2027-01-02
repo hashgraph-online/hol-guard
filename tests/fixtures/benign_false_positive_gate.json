@@ -106049,6 +106049,36 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-git-fetch-on-a-fork-branch-with-capitals",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_on_cased_fork_branch",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-fetch-on-a-fork-branch-beside-its-tag",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_on_tagged_fork_branch",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-git-fetch-beside-another-host-branch",
       "fix_area": "git",
       "harnesses": [

@@ -324,7 +324,7 @@ fn another_remote_or_another_branch_remote_reaches_past_origin() {
         ],
     ] {
         assert!(
-            !only_origin_remote(&config(entries), || Some("main".into())),
+            !only_origin_remote(&config(entries), || Some("refs/heads/main".into())),
             "{entries:?}"
         );
     }
@@ -345,7 +345,7 @@ fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
             ("branch.fork/topic.remote", remote),
         ])
     };
-    let on = |branch: &'static str| move || Some(branch.to_owned());
+    let on = |branch: &'static str| move || Some(format!("refs/heads/{branch}"));
     for remote in [
         "https://github.com/contributor/app.git",
         "git@github.com:contributor/app.git",
@@ -383,5 +383,24 @@ fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
             !only_origin_remote(&repository(remote), on("main")),
             "{remote}"
         );
+    }
+}
+
+/// A branch is the one checked out however its name is written: with capital
+/// letters, which the keys do not keep, or ending in a blank Git allows.
+#[test]
+fn the_checked_out_branch_is_known_by_its_full_name() {
+    for name in ["Fork-Topic", "heads/topic", "topic\u{a0}"] {
+        let key = format!("branch.{name}.remote");
+        let repository = config(&[(key.as_str(), "https://github.com/contributor/app.git")]);
+        let on = |head: String| only_origin_remote(&repository, || Some(head));
+        assert!(
+            !on(format!("refs/heads/{name}").trim().to_owned()),
+            "{name}"
+        );
+        // Git's short name, or a ref that is no branch, answers nothing.
+        assert!(!on(name.to_owned()), "{name}");
+        assert!(!on(format!("refs/tags/{name}")), "{name}");
+        assert!(on("refs/heads/main".to_owned()), "{name}");
     }
 }
