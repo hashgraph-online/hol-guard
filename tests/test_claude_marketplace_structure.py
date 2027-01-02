@@ -15,6 +15,9 @@ from codex_plugin_scanner.scanner import scan_plugin
 from tests.claude_marketplace_fixtures import write_marketplace as _write_marketplace
 from tests.claude_marketplace_fixtures import write_target as _write_target
 
+from codex_plugin_scanner.ecosystems import native_projection
+from tests.native_ecosystem_projection_fixture import candidate_row, permission_receipt
+
 
 def _marketplace(raw_manifest: dict[str, object], tmp_path: Path) -> NormalizedPackage:
     return NormalizedPackage(
@@ -303,7 +306,9 @@ def test_claude_adapter_loads_nested_commands_from_declared_directory(tmp_path: 
     assert package.components["commands"] == ("custom-commands/reports/summary.md",)
 
 
-def test_claude_adapter_walks_each_declared_command_directory_once(tmp_path: Path) -> None:
+def test_claude_adapter_walks_each_declared_command_directory_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _write_target(
         tmp_path,
         ".claude-plugin/plugin.json",
@@ -313,9 +318,19 @@ def test_claude_adapter_walks_each_declared_command_directory_once(tmp_path: Pat
     _write_target(tmp_path, "charts/caption.md", "Write a caption.")
     adapter = ClaudeAdapter()
     candidate = adapter.detect(tmp_path)[0]
+    requests = []
+    project = native_projection.project
+
+    def record(body: dict[str, object]) -> object:
+        requests.append(body["op"])
+        return project(body)
+
+    monkeypatch.setattr(native_projection, "project", record)
     package = adapter.parse(candidate)
     assert package.components["commands"] == ("charts/caption.md", "reports/summary.md")
-    # The native claude_walks_each_declared_directory_once test records the actual traversals.
+    assert requests == ["parse"]
+    # Native claude_walks_each_declared_directory_once additionally asserts the
+    # exact reports/charts filesystem traversal count within that one request.
 
 
 def test_scan_local_entry_reports_invalid_version_at_marketplace_manifest(tmp_path: Path) -> None:
@@ -419,7 +434,7 @@ def test_scan_marks_unreadable_claude_components_unchecked(
 
 @pytest.mark.parametrize("unavailable_path", ["unavailable", "unavailable/.claude-plugin"])
 def test_marketplace_discovery_skips_a_path_it_cannot_inspect(
-    tmp_path: Path, unavailable_path: str
+    tmp_path: Path, unavailable_path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_marketplace(
         tmp_path,
@@ -436,7 +451,12 @@ def test_marketplace_discovery_skips_a_path_it_cannot_inspect(
         except PermissionError:
             pass
         else:
-            pytest.skip("Filesystem does not enforce chmod denial; native metadata injection covers this case.")
+            market = ".claude-plugin/marketplace.json"
+            child = candidate_row("claude", "single-plugin", "available", market)
+            child.update(
+                entry={"name": "available", "source": "./available"}, entry_index=1, marketplace_manifest=market
+            )
+            permission_receipt(monkeypatch, "discover", [candidate_row("claude", "marketplace", "", market), child])
         candidates = ClaudeAdapter().detect(tmp_path)
     finally:
         blocked.chmod(mode)

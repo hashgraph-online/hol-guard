@@ -16,6 +16,8 @@ from codex_plugin_scanner.ecosystems.types import Ecosystem, NormalizedPackage, 
 from codex_plugin_scanner.models import ScanOptions
 from codex_plugin_scanner.scanner import scan_plugin
 
+from tests.native_ecosystem_projection_fixture import candidate_row, permission_receipt
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -894,7 +896,9 @@ def test_detect_packages_skips_nested_symlinked_directories_outside_root(tmp_pat
     assert detect_packages(tmp_path) == []
 
 
-def test_detect_packages_ignores_unreadable_entries_without_crashing(tmp_path: Path) -> None:
+def test_detect_packages_ignores_unreadable_entries_without_crashing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     good_manifest = tmp_path / "good-plugin" / ".codex-plugin" / "plugin.json"
     good_manifest.parent.mkdir(parents=True, exist_ok=True)
     good_manifest.write_text("{}", encoding="utf-8")
@@ -910,7 +914,13 @@ def test_detect_packages_ignores_unreadable_entries_without_crashing(tmp_path: P
         except PermissionError:
             pass
         else:
-            pytest.skip("Filesystem does not enforce chmod denial; native walk injection covers this case.")
+            # The native unreadable-directory test injects this exact error.
+            # Exercise its public receipt even when the host ignores chmod.
+            permission_receipt(
+                monkeypatch,
+                "full_discover",
+                [candidate_row("codex", "single-plugin", "good-plugin", "good-plugin/.codex-plugin/plugin.json")],
+            )
         packages = detect_packages(tmp_path)
     finally:
         blocked_dir.chmod(mode)
@@ -1128,7 +1138,7 @@ def test_opencode_jsonc_keeps_block_comment_literals_inside_strings(tmp_path: Pa
     assert result.packages and result.packages[0].name is None
 
 
-def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path) -> None:
+def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_path = tmp_path / "opencode.json"
     config_path.write_text('{"name":"demo"}', encoding="utf-8")
     candidate = OpenCodeAdapter().detect(tmp_path)[0]
@@ -1140,7 +1150,28 @@ def test_opencode_permission_error_sets_specific_parse_reason(tmp_path: Path) ->
         except PermissionError:
             pass
         else:
-            pytest.skip("Filesystem does not enforce chmod denial; native permission injection covers this case.")
+            # The Rust permission fault test checks the error produced before
+            # this public model is hydrated. Do not skip the caller assertions.
+            permission_receipt(
+                monkeypatch,
+                "parse",
+                {
+                    "name": None,
+                    "version": None,
+                    "metadata": {},
+                    "components": {},
+                    "raw_manifest": {},
+                    "component_manifests": [],
+                    "manifest_parse_error": True,
+                    "manifest_parse_error_reason": "permission-denied",
+                    "manifest_path": "opencode.json",
+                    "config_errors": [["opencode.json", "permission-denied"]],
+                    "plugin_sources": {},
+                    "mcp_source": None,
+                    "config_path": "opencode.json",
+                    "package_manifest_error": None,
+                },
+            )
         package = OpenCodeAdapter().parse(candidate)
     finally:
         config_path.chmod(mode)

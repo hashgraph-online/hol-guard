@@ -80,18 +80,3 @@ pub fn decode(value: &str) -> Option<OsString> {
     }
     Some(OsString::from_wide(&units))
 }
-#[cfg(not(any(unix, windows)))]
-pub fn encode(value: &OsStr) -> String {
-    let mut out = String::new();
-    for c in value.to_string_lossy().chars() {
-        push(&mut out, c as u32)
-    }
-    out
-}
-#[cfg(not(any(unix, windows)))]
-pub fn decode(value: &str) -> Option<OsString> {
-    escaped_code_points(value)
-        .map(char::from_u32)
-        .collect::<Option<String>>()
-        .map(OsString::from)
-}

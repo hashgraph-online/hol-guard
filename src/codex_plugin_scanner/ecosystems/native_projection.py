@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, TypedDict, cast
 
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
@@ -16,6 +16,18 @@ _FEATURE = "native-scanner-ecosystem-v1"
 _COMMAND = "scanner-ecosystem"
 _MARK = "\U000f0800"
 _RE = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class _CandidateFields(TypedDict):
+    ecosystem: Ecosystem
+    package_kind: str
+    root_path: Path
+    manifest_path: Path | None
+    detection_reason: str
+    manifest_entry: dict[str, object] | None
+    manifest_entry_index: int | None
+    marketplace_manifest_path: Path | None
+    source_entry: Path | None
 
 
 class NativeEcosystemUnavailableError(RuntimeError):
@@ -195,17 +207,26 @@ def _detect(root: Path, ecosystem: Ecosystem | None, *, dedupe: bool) -> list[Pa
         package_root = _path(root, row["root"])
         if package_root is None:
             raise _fail()
-        common = dict(
-            ecosystem=row_ecosystem,
-            package_kind=row["kind"],
-            root_path=package_root,
-            manifest_path=_path(root, row["manifest"]),
-            detection_reason=row["reason"],
-            manifest_entry=json.loads(row["entry_json"]) if isinstance(row.get("entry_json"), str) else row["entry"],
-            manifest_entry_index=row["entry_index"],
-            marketplace_manifest_path=_path(root, row["marketplace_manifest"]),
-            source_entry=_path(root, row["source_entry"]),
-        )
+        entry = json.loads(row["entry_json"]) if isinstance(row.get("entry_json"), str) else row["entry"]
+        if (
+            not isinstance(row["kind"], str)
+            or not isinstance(row["reason"], str)
+            or (entry is not None and not isinstance(entry, dict))
+            or (row["entry_index"] is not None and type(row["entry_index"]) is not int)
+            or not isinstance(row["config_layers"], list)
+        ):
+            raise _fail()
+        common: _CandidateFields = {
+            "ecosystem": row_ecosystem,
+            "package_kind": row["kind"],
+            "root_path": package_root,
+            "manifest_path": _path(root, row["manifest"]),
+            "detection_reason": row["reason"],
+            "manifest_entry": entry,
+            "manifest_entry_index": row["entry_index"],
+            "marketplace_manifest_path": _path(root, row["marketplace_manifest"]),
+            "source_entry": _path(root, row["source_entry"]),
+        }
         layers = row["config_layers"]
         if row_ecosystem is Ecosystem.OPENCODE and layers:
             config = tuple(_path(root, p) for p in layers)

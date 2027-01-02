@@ -49,8 +49,6 @@ fn key(value: &OsStr) -> Vec<u32> {
             })
             .collect()
     }
-    #[cfg(not(any(unix, windows)))]
-    value.to_string_lossy().chars().map(u32::from).collect()
 }
 fn matches(name: &OsStr, pattern: &str) -> bool {
     if pattern == "*" {
