@@ -27,7 +27,7 @@ fn a_package_managers_own_test_script_is_a_package_run() {
 #[test]
 fn a_package_test_runs_as_the_runner_its_script_spells() {
     let (_directory, workspace) = project(r#"{"scripts":{"test":"node --test"}}"#);
-    let (argv, kind) = package_test(
+    let (argv, kind, _) = package_test(
         &words(&["npm", "test", "--", "a.test.js"]),
         &workspace,
         &workspace,
@@ -36,7 +36,7 @@ fn a_package_test_runs_as_the_runner_its_script_spells() {
     assert_eq!(argv, words(&["node", "--test", "a.test.js"]));
     assert_eq!(kind, Kind::NodeTest);
     let (_directory, workspace) = project(r#"{"scripts":{"test":"vitest run"}}"#);
-    let (argv, kind) = package_test(&words(&["npm", "test"]), &workspace, &workspace).unwrap();
+    let (argv, kind, _) = package_test(&words(&["npm", "test"]), &workspace, &workspace).unwrap();
     assert_eq!(argv, words(&["vitest", "run"]));
     assert_eq!(kind, Kind::Vitest);
 }
@@ -53,9 +53,12 @@ fn a_package_test_below_the_workspace_reads_its_own_manifest() {
         std::fs::write(own.join("package.json"), manifest).unwrap();
     };
     script("node --test");
-    let (argv, kind) = package_test(&npm, &workspace, &own).unwrap();
+    let (argv, kind, from) = package_test(&npm, &workspace, &own).unwrap();
+    assert_eq!(from, own);
     assert_eq!((argv, kind), (words(&["node", "--test"]), Kind::NodeTest));
-    let (argv, _) = package_test(&npm, &workspace, &bare).unwrap();
+    // With no manifest of its own, the script runs where the manifest is.
+    let (argv, _, from) = package_test(&npm, &workspace, &bare).unwrap();
+    assert_eq!(from, workspace);
     assert_eq!(argv, words(&["vitest", "run"]));
     // A harmful script below is refused, whatever the workspace's own says.
     script("node --test && rm -rf ../src");

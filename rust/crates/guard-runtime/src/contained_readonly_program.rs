@@ -6,6 +6,7 @@
 //! spells. This replays that reading for the plain shape.
 
 use super::*;
+use std::path::PathBuf;
 
 pub(crate) use guard_command::contained_program_kind::Kind;
 
@@ -176,24 +177,33 @@ pub(super) fn kind(core: &[String]) -> Option<Kind> {
 
 /// The runner words a package manager's own test script spells, read from
 /// the nearest manifest from `directory` up to `workspace`, and their kind: only a Node test
-/// or Vitest run, the runners such a script may name.
+/// or Vitest run, the runners such a script may name. The folder holding that
+/// manifest comes back too: a package manager starts the script there, not in
+/// the folder below it that the call named.
 pub(super) fn package_test(
     argv: &[String],
     workspace: &Path,
     directory: &Path,
-) -> Outcome<(Vec<String>, Kind)> {
+) -> Outcome<(Vec<String>, Kind, PathBuf)> {
     let workspace = path_text(workspace)?;
-    let directory = path_text(directory)?;
+    let project = native(
+        "nearest_project_root",
+        json!({ "cwd": path_text(directory)?, "workspace": workspace, "value": "package.json" }),
+    )?;
+    let project = project
+        .as_str()
+        .map(PathBuf::from)
+        .ok_or_else(|| unavailable("invalid_reply"))?;
     let words = native(
         "package_test_command",
-        json!({ "command": argv, "workspace": workspace, "cwd": directory }),
+        json!({ "command": argv, "workspace": workspace, "cwd": path_text(&project)? }),
     )?;
     let words = strings(words).ok_or_else(|| unavailable("invalid_reply"))?;
     match kind(&words) {
         // A script named for tests may hold a read-only tool run rather than a
         // runner, and the resolved words are that tool call, so it takes the
         // tool route its own words spell.
-        Some(kind @ (Kind::NodeTest | Kind::Vitest | Kind::NodeTool)) => Ok((words, kind)),
+        Some(kind @ (Kind::NodeTest | Kind::Vitest | Kind::NodeTool)) => Ok((words, kind, project)),
         _ => Err(Failure::unauthorized_at("readonly_package_script")),
     }
 }

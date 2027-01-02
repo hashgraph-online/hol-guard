@@ -61306,6 +61306,23 @@
       "requires_sandbox": true
     },
     {
+      "id": "subfolder-from-project-path-npm-test-below-its-manifest",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard/tests && npm test 2>&1 | tail -20"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-subfolder-from-project-path-vitest-then-delete-outside",
       "fix_area": "shell",
       "harnesses": [

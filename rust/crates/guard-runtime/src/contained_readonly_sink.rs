@@ -211,8 +211,12 @@ pub(super) fn run(
     // A package test runs as the runner its script spells, under that
     // runner's route once the call as issued names the package route again.
     let package = kind == Kind::Package;
+    let project;
+    let (mut nested, mut directory) = (nested, directory);
     if package {
-        (argv, kind) = super::program::package_test(&argv, workspace, directory)?;
+        (argv, kind, project) = super::program::package_test(&argv, workspace, directory)?;
+        directory = project.as_path();
+        nested = nested.map(|run| nested::Nested { directory, ..run });
     }
     let timeout = super::program::run_deadline(seconds).min(signals.run_seconds);
     let home = &authority.arguments.home;
@@ -222,8 +226,7 @@ pub(super) fn run(
         Kind::NodeTest => ("prepare_node", Some(NODE_TEST_PROFILE)),
         Kind::Git => ("prepare_git", Some(GIT_PROFILE)),
         Kind::Pytest => ("prepare", Some(PYTEST_PROFILE)),
-        // A package test resolves its own kind, so a tool body needs the tool
-        // profile rather than the package route's.
+        // A tool body of a package test needs the tool profile, not the route's.
         Kind::NodeTool => (
             "prepare_node_tool",
             Some(if package { NODE_TOOL_PROFILE } else { route.1 }),
@@ -239,8 +242,13 @@ pub(super) fn run(
     plan.settings = settings;
     let underlying;
     let (payload, route) = if package {
-        authorize_route(authority, payload, route, Stage::Decision)?;
-        underlying = with_command(payload, &argv, None);
+        // A call from below its manifest is asked where the script will run.
+        let mut asked = payload.clone();
+        if let Some(run) = &nested {
+            asked.insert("cwd".to_owned(), json!(path_text(run.directory)?));
+        }
+        authorize_route(authority, &asked, route, Stage::Decision)?;
+        underlying = with_command(&asked, &argv, None);
         let route = match kind {
             Kind::Vitest => VITEST_ROUTE,
             // A test script holding a read-only tool run resolves to that

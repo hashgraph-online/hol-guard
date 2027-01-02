@@ -256,6 +256,13 @@ def resident_direct_answers(
     return None if counters is None else _resident_answers(counters.get("resident"), harness)
 
 
+def resident_receipt_answers(worker: Any, harness: str) -> int | None:
+    """A contained sink's receipt-only questions a live resident answered itself for ``harness``."""
+
+    counters = resident_counter_snapshot(worker)
+    return None if counters is None else _resident_answers(counters.get("receipt_only"), harness)
+
+
 def _resident_answers(table: object, harness: str = OMP_HARNESS) -> int:
     """The answers one of the resident's counter tables holds for ``harness``."""
 
