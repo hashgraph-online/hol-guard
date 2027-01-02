@@ -338,6 +338,6 @@
     "Work in a copy of a file that matters. Figma also keeps a version history, and Undo takes back what the plugin did.",
     "get_outline and get_node_info read a screen without changing it.",
     "The plugin works only in the files where a person starts it.",
-    "DO_NOT_TRACK=1 in the environment turns the anonymous usage events off."
+    "DO_NOT_TRACK=1 in the environment turns the anonymous usage events of the server off. The plugin counts its openings, with a switch in its About tab."
   ]
 }
