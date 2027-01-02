@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
+from ..models import RequiredScanEvidenceUnavailableError
 from .types import Ecosystem, NormalizedPackage, PackageCandidate
 
 _SCHEMA = "guard.scanner-ecosystem.v1"
@@ -30,7 +31,7 @@ class _CandidateFields(TypedDict):
     source_entry: Path | None
 
 
-class NativeEcosystemUnavailableError(RuntimeError):
+class NativeEcosystemUnavailableError(RequiredScanEvidenceUnavailableError):
     """The native scanner did not return a complete projection."""
 
 
@@ -39,10 +40,15 @@ def _fail() -> NativeEcosystemUnavailableError:
 
 
 def _encode(s: str) -> str:
-    return "".join(
-        _MARK + chr(0xF0000 + ord(c) - 0xD800) if 0xD800 <= ord(c) <= 0xDFFF else _MARK * 2 if c == _MARK else c
-        for c in s
-    )
+    out: list[str] = []
+    for char in s:
+        if 0xD800 <= ord(char) <= 0xDFFF:
+            out.extend((_MARK, chr(0xF0000 + ord(char) - 0xD800)))
+        elif char == _MARK:
+            out.append(_MARK * 2)
+        else:
+            out.append(char)
+    return "".join(out)
 
 
 def _decode(s: str) -> str:
@@ -246,6 +252,11 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     if market is None and candidate.manifest_entry is not None:
         market = candidate.manifest_path
     manifest = candidate.manifest_path
+    if manifest is None:
+        if candidate.ecosystem is Ecosystem.AGENT_PLUGINS:
+            manifest = root / "plugin.json"
+        elif candidate.ecosystem is Ecosystem.CURSOR:
+            manifest = root / ".cursor-plugin" / "plugin.json"
 
     def relative(p: Path | None) -> str | None:
         if p is None:
@@ -280,6 +291,8 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     if "component_manifests_json" in answer:
         answer["component_manifests"] = json.loads(answer.pop("component_manifests_json"))
     answer["components"] = {k: tuple(v) for k, v in answer["components"].items()}
+    if candidate.ecosystem in (Ecosystem.GEMINI, Ecosystem.OPENCODE) and "commands" in answer["components"]:
+        answer["components"]["commands"] = tuple(str(Path(p)) for p in answer["components"]["commands"])
     for k in (
         "component_manifests",
         "marketplace_conflicting_components",
@@ -288,6 +301,11 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     ):
         if k in answer:
             answer[k] = tuple(answer[k])
+    if candidate.ecosystem is Ecosystem.GEMINI:
+        answer["component_manifests"] = tuple(
+            {**value, "hooks": tuple(value["hooks"])} if isinstance(value.get("hooks"), list) else value
+            for value in answer["component_manifests"]
+        )
     answer.update(ecosystem=candidate.ecosystem, package_kind=candidate.package_kind, root_path=root)
     if candidate.ecosystem is Ecosystem.OPENCODE:
         answer["manifest_path"] = _path(root, answer["manifest_path"])

@@ -124,13 +124,12 @@ pub fn parse(d: &Value) -> Value {
     {
         manifest_path = package_path.clone()
     }
-    let (primary, secondary) = if text(&manifest_path)
-        .is_some_and(|p| p.rsplit(['/', '\\']).next() == Some("package.json"))
-    {
-        (&package, &merged)
-    } else {
-        (&merged, &package)
-    };
+    let (primary, secondary) =
+        if text(&manifest_path).is_some_and(|p| p.rsplit('/').next() == Some("package.json")) {
+            (&package, &merged)
+        } else {
+            (&merged, &package)
+        };
     let meta = Map::from_iter(
         ["description", "repository", "license", "homepage"]
             .into_iter()
@@ -150,7 +149,7 @@ pub fn parse(d: &Value) -> Value {
         .flatten()
         .filter_map(text)
         .filter(|p| {
-            p.rsplit(['/', '\\'])
+            p.rsplit('/')
                 .next()
                 .and_then(|name| name.rsplit_once('.'))
                 .is_some_and(|(stem, extension)| {

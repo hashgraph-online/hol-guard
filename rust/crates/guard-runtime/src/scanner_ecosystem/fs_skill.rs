@@ -1,11 +1,14 @@
 use super::{
     fs_discovery::{config_with_raw, path_exists, py_value, rel},
-    fs_parse::{manifest_path, root_relative, texts},
+    fs_parse::{manifest_path, root_relative},
     pyjson::PyVal,
-    raw_value, secure_io, skill_yaml, walk,
+    raw_value, secure_io, skill_yaml,
 };
 use serde_json::{json, Map, Value};
-use std::path::Path;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 fn meta(root: &Path, path: &Path) -> Option<PyVal> {
     // Ordinary malformed/missing UTF-8 skill frontmatter has no metadata;
     // unrepresentable alias/budget errors are not mistaken for no declarations.
@@ -25,7 +28,7 @@ pub fn standalone(root: &Path, d: &Value) -> Option<Value> {
         PyVal::Dict(Vec::new())
     };
     let mut result = super::other::skill(
-        &json!({"manifest":py_value(&m),"manifest_name":path.as_ref().and_then(|p|p.file_name()).map(super::path_codec::encode),"root_name":super::path_codec::encode(root.file_name()?)}),
+        &json!({"manifest":py_value(&m),"manifest_name":path.as_ref().and_then(|p|p.file_name()).map(super::path_codec::encode),"root_name":root.file_name().map(super::path_codec::encode).unwrap_or_default()}),
     );
     let mut fields = Vec::new();
     for k in ["name", "description", "license"] {
@@ -60,10 +63,32 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
     } else {
         &overlay_manifest
     };
-    let mut refs = vec!["./hooks/hooks.json"];
-    for field in ["hooks", "apps", "onboardingSkill"] {
-        texts(&settings[field], &mut refs);
+    let mut config_refs = Vec::new();
+    let mut onboarding_refs = Vec::new();
+    let default = json!("./hooks/hooks.json");
+    let hook = settings.get("hooks").unwrap_or(&default);
+    let single = [hook.clone()];
+    let hooks = hook.as_array().map(Vec::as_slice).unwrap_or(&single);
+    let capped = &hooks[..hooks.len().min(64)];
+    let overlay_unchecked = !m["extensions"]["com.openai"].is_object()
+        && overlay_present
+        && !overlay_manifest.is_object();
+    if !overlay_unchecked
+        && !(capped.iter().any(Value::is_string) && capped.iter().any(Value::is_object))
+    {
+        config_refs.extend(capped.iter().filter_map(Value::as_str));
     }
+    if let Some(path) = settings["apps"].as_str() {
+        config_refs.push(path);
+    }
+    if let Some(path) = settings["onboardingSkill"].as_str() {
+        onboarding_refs.push(path);
+    }
+    let refs = config_refs
+        .iter()
+        .chain(onboarding_refs.iter())
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
     let mut paths = Map::new();
     let mut json_files = Map::new();
     let mut raw_files = std::collections::BTreeMap::new();
@@ -77,9 +102,10 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
         };
         let key = rel(root, &p)?;
         paths.insert(r.into(), json!(key));
-        if p.file_name().is_some_and(|n| n == "SKILL.md") {
-            skill_metadata.insert(key, py_value(&meta(root, &p)?));
-        } else if p.is_file() {
+        if onboarding_refs.contains(&r) && p.file_name().is_some_and(|n| n == "SKILL.md") {
+            skill_metadata.insert(key.clone(), py_value(&meta(root, &p)?));
+        }
+        if config_refs.contains(&r) && p.is_file() {
             let (v, _, raw) = config_with_raw(root, &p, 1024 * 1024);
             json_files.insert(key.clone(), v);
             if let Some(v) = raw {
@@ -92,11 +118,7 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
     let skill_dir = skills.is_dir() && root_relative(root, "skills").is_some();
     let mut portable = Vec::new();
     if skill_dir && !skills.is_symlink() {
-        for path in walk::walk(root, &skills, "SKILL.md", false)
-            .into_iter()
-            .filter(|p| p.parent().and_then(Path::parent) == Some(skills.as_path()))
-            .take(1000)
-        {
+        for path in portable_skill_observation(root).0.into_iter().take(1000) {
             portable.push(meta(root, &path)?);
         }
     }
@@ -130,4 +152,96 @@ pub fn agent(root: &Path, m: &Value, raw: &str) -> Option<Value> {
     );
     result["component_manifests_json"] = json!(components);
     Some(result)
+}
+
+/// Portable skill ownership excludes links and unsafe subtrees without dropping other candidates.
+pub(super) fn portable_skill_observation(root: &Path) -> (Vec<PathBuf>, bool) {
+    let skills = root.join("skills");
+    if !fs::symlink_metadata(&skills).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        || !fs::canonicalize(&skills).is_ok_and(|p| p.starts_with(root))
+    {
+        return (vec![], true);
+    }
+    let mut pending = vec![skills.clone()];
+    let mut paths = Vec::new();
+    let mut unsafe_entries = false;
+    let mut visited = 0usize;
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            unsafe_entries = true;
+            continue;
+        };
+        for entry in entries {
+            visited += 1;
+            if visited > 100_000 {
+                unsafe_entries = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                unsafe_entries = true;
+                continue;
+            };
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                unsafe_entries = true;
+                continue;
+            };
+            if kind.is_symlink() {
+                if path.is_dir()
+                    || !path.exists()
+                    || entry.file_name() == "SKILL.md"
+                        && !fs::canonicalize(&path).is_ok_and(|p| p.starts_with(root))
+                {
+                    unsafe_entries = true;
+                }
+            } else if kind.is_dir() {
+                if fs::canonicalize(&path).is_ok_and(|p| p.starts_with(root)) {
+                    pending.push(path)
+                } else {
+                    unsafe_entries = true
+                }
+            } else if kind.is_file()
+                && entry.file_name() == "SKILL.md"
+                && path.parent().and_then(Path::parent) == Some(skills.as_path())
+            {
+                if fs::canonicalize(&path).is_ok_and(|p| p.starts_with(root)) {
+                    paths.push(path)
+                } else {
+                    unsafe_entries = true
+                }
+            }
+        }
+        if visited > 100_000 {
+            break;
+        }
+    }
+    paths.sort_by_cached_key(|p| {
+        super::pyjson::escaped_code_points(&super::path_codec::encode(p.as_os_str()))
+            .collect::<Vec<_>>()
+    });
+    (paths, unsafe_entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portable_skills_include_dist_and_preserve_neighbors() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        for name in ["dist", "safe"] {
+            let p = root.join("skills").join(name);
+            fs::create_dir_all(&p).unwrap();
+            fs::write(p.join("SKILL.md"), "# fixture").unwrap();
+        }
+        let (paths, unsafe_entries) = portable_skill_observation(&root);
+        assert!(!unsafe_entries);
+        assert_eq!(
+            paths,
+            [
+                root.join("skills/dist/SKILL.md"),
+                root.join("skills/safe/SKILL.md")
+            ]
+        );
+    }
 }

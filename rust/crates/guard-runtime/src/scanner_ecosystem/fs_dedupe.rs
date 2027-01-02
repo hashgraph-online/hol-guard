@@ -33,39 +33,24 @@ pub(crate) fn wrapper_kind(root: &Path, m: &Value) -> Value {
         "default_safe_existing":accepted&&dir.exists(),"default_dir":dir.is_dir(),"default_symlink":dir.is_symlink()})
     ))
 }
-fn portable_skills(root: &Path) -> Option<Vec<String>> {
-    let path = root.join("skills");
-    if path.is_symlink() || !path.is_dir() {
-        return Some(vec![]);
+fn portable_skills(root: &Path) -> Vec<String> {
+    let (paths, unsafe_entries) = super::fs_skill::portable_skill_observation(root);
+    if unsafe_entries {
+        return vec![];
     }
-    // A linked directory or broken leaf invalidates the portable suppression
-    // proof. No traversal of links is necessary.
-    let mut pending = vec![path.clone()];
-    while let Some(p) = pending.pop() {
-        for e in fs::read_dir(p).ok()? {
-            let e = e.ok()?;
-            let ty = e.file_type().ok()?;
-            let p = e.path();
-            if ty.is_symlink() {
-                if p.is_dir() || !p.exists() {
-                    return Some(vec![]);
-                }
-            } else if ty.is_dir() {
-                pending.push(p)
-            }
-        }
-    }
-    super::walk::walk(root, &path, "SKILL.md", false)
-        .iter()
-        .filter(|p| p.parent().and_then(Path::parent) == Some(path.as_path()))
+    paths
+        .into_iter()
         .take(1000)
-        .map(|p| canonical(p))
+        .filter_map(|path| canonical(&path))
         .collect()
 }
 pub fn run(d: &Value) -> Option<Value> {
-    let root = fs::canonicalize(path_codec::decode(d["root"].as_str()?)?).ok()?;
     let candidates = super::fs_discovery::run(d)?;
     let rows = candidates.as_array()?;
+    if rows.is_empty() {
+        return Some(candidates);
+    }
+    let root = fs::canonicalize(path_codec::decode(d["root"].as_str()?)?).ok()?;
     let mut facts = Vec::new();
     let mut portable = Map::new();
     for c in rows {
@@ -76,7 +61,7 @@ pub fn run(d: &Value) -> Option<Value> {
         let key = market.as_ref().or(manifest.as_ref());
         let eco = c["ecosystem"].as_str()?;
         if eco == "agent-plugins" {
-            portable.insert(r.clone(), json!(portable_skills(&package)?));
+            portable.insert(r.clone(), json!(portable_skills(&package)));
         }
         let registry = eco == "mcp"
             && manifest.as_ref().is_some_and(|p| {

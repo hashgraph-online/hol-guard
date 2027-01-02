@@ -56,7 +56,26 @@ pub fn answer(bytes: &[u8]) -> Value {
         }
         _ => None,
     };
-    let Some(result) = result else { return fail() };
+    let Some(mut result) = result else {
+        return fail();
+    };
+    if let Some(package) = result.as_object_mut() {
+        if package.contains_key("raw_manifest_json") {
+            package.remove("raw_manifest");
+        }
+        if package.contains_key("component_manifests_json") {
+            package.remove("component_manifests");
+        }
+    }
+    if let Some(candidates) = result.as_array_mut() {
+        for candidate in candidates {
+            if let Some(row) = candidate.as_object_mut() {
+                if row.contains_key("entry_json") {
+                    row.remove("entry");
+                }
+            }
+        }
+    }
     let Ok(result) = serde_json::to_vec(&result) else {
         return fail();
     };

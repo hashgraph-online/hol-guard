@@ -17,8 +17,8 @@ fn related(a: &str, b: &str) -> bool {
     a == b || a.is_empty() || b.is_empty() || descendants(a, b) || descendants(b, a)
 }
 fn glob_seg(s: &str, p: &str) -> bool {
-    let s: Vec<char> = s.chars().collect();
-    let p: Vec<char> = p.chars().collect();
+    let s: Vec<u32> = super::pyjson::escaped_code_points(s).collect();
+    let p: Vec<u32> = super::pyjson::escaped_code_points(p).collect();
     let mut states = BTreeSet::from([0usize]);
     let mut i = 0;
     while i < p.len() {
@@ -27,25 +27,25 @@ fn glob_seg(s: &str, p: &str) -> bool {
         }
         let ch = p[i];
         i += 1;
-        if ch == '*' {
+        if ch == '*' as u32 {
             states = (*states.first().unwrap()..=s.len()).collect();
             continue;
         }
-        if ch == '?' {
+        if ch == '?' as u32 {
             states = states
                 .into_iter()
                 .filter_map(|n| (n < s.len()).then_some(n + 1))
                 .collect();
             continue;
         }
-        if ch == '[' {
+        if ch == '[' as u32 {
             let start = i;
-            let neg = p.get(i) == Some(&'!');
+            let neg = p.get(i) == Some(&('!' as u32));
             let mut end = i + usize::from(neg);
-            if p.get(end) == Some(&']') {
+            if p.get(end) == Some(&(']' as u32)) {
                 end += 1;
             }
-            while end < p.len() && p[end] != ']' {
+            while end < p.len() && p[end] != ']' as u32 {
                 end += 1;
             }
             if end < p.len() {
@@ -58,7 +58,7 @@ fn glob_seg(s: &str, p: &str) -> bool {
                         let mut found = false;
                         let mut j = 0;
                         while j < chars.len() {
-                            if j + 2 < chars.len() && chars[j + 1] == '-' {
+                            if j + 2 < chars.len() && chars[j + 1] == '-' as u32 {
                                 found |= chars[j] <= c && c <= chars[j + 2];
                                 j += 3;
                             } else {
@@ -144,9 +144,30 @@ fn remote(source: &Value) -> bool {
         return false;
     }
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // Source URL structural validation is captured separately when it has
-    // bracketed hosts requiring the native IPv6/URL grammar.
-    !host.is_empty() && !host.contains(['[', ']'])
+    if host.is_empty() {
+        return false;
+    }
+    if !host.contains(['[', ']']) {
+        return true;
+    }
+    let host = host.rsplit('@').next().unwrap_or("");
+    let Some((address, remaining)) = host.strip_prefix('[').and_then(|s| s.split_once(']')) else {
+        return false;
+    };
+    if remaining.contains(['[', ']']) || address.contains(['[', ']']) {
+        return false;
+    }
+    if let Some(future) = address.strip_prefix('v') {
+        return future.split_once('.').is_some_and(|(version, suffix)| {
+            !version.is_empty()
+                && version.bytes().all(|b| b.is_ascii_hexdigit())
+                && !suffix.is_empty()
+        });
+    }
+    address.parse::<std::net::Ipv6Addr>().is_ok()
+        || address.split_once('%').is_some_and(|(ip, scope)| {
+            !scope.is_empty() && !scope.contains('%') && ip.parse::<std::net::Ipv6Addr>().is_ok()
+        })
 }
 fn instructions(d: &Value, m: &Value) -> (Map<String, Value>, bool) {
     let kinds = ["skills", "rules", "agents", "commands"];
@@ -333,4 +354,20 @@ pub fn raw_components(
         }
     }
     super::raw_value::serialize(&PyVal::List(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn glob_matches_one_surrogate_and_literal_escape() {
+        assert!(glob_seg("\u{f0800}\u{f04ff}.md", "?.md"));
+        assert!(glob_seg("\u{f0800}\u{f0800}.md", "?.md"));
+    }
+    #[test]
+    fn remote_ipv6_marketplaces_require_separate_evidence() {
+        assert!(remote(&json!("https://[2001:db8::1]/plugins")));
+        assert!(remote(&json!("https://user@[fe80::1%eth0]:443/plugins")));
+        assert!(!remote(&json!("https://[malformed]/plugins")));
+    }
 }

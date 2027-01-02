@@ -49,7 +49,12 @@ fn files_for(root: &Path, reference: &str, pattern: &str) -> Option<Vec<String>>
         return Some(vec![]);
     }
     if path.is_file() {
-        if pattern == "*" || pattern == "*.md" && path.file_name()?.to_str()?.ends_with(".md") {
+        if pattern == "*"
+            || pattern == "*.md"
+                && path
+                    .file_name()
+                    .is_some_and(|name| super::path_codec::encode(name).ends_with(".md"))
+        {
             return Some(vec![rel(root, &path)?]);
         }
         return Some(vec![]);
@@ -116,15 +121,36 @@ pub fn run(d: &Value) -> Option<Value> {
     let kind = d["kind"].as_str()?;
     let path = manifest_path(&root, &d["manifest"]);
     let mcp = eco == "mcp";
+    let main_limit = match eco {
+        "mcp" => 2 * 1024 * 1024,
+        "cursor" | "agent-plugins" => 1024 * 1024,
+        _ => 32 * 1024 * 1024,
+    };
     let result = path
         .as_ref()
-        .map(|p| raw_manifest(&root, p, if mcp { 2 * 1024 * 1024 } else { 1024 * 1024 }))
+        .map(|p| {
+            if eco == "cursor"
+                && super::fs_discovery::local(
+                    &root,
+                    &root,
+                    &rel(&root, p).unwrap_or_default(),
+                    false,
+                )
+                .is_none()
+            {
+                return Err("unsafe-manifest-path");
+            }
+            if fs::symlink_metadata(p).is_ok_and(|meta| meta.len() > main_limit as u64) {
+                return Err("manifest-too-large");
+            }
+            raw_manifest(&root, p, main_limit)
+        })
         .unwrap_or(Err("file-not-found"));
     let (m, raw, error) = match result {
         Ok((m, r)) => (m, r, Value::Null),
         Err(e) => (json!({}), "{}".into(), json!(e)),
     };
-    let mut fact = json!({"manifest":m,"single":kind=="single-plugin","parse_error_reason":error,"root_name":super::path_codec::encode(root.file_name()?),"manifest_name":path.as_ref().and_then(|p|p.file_name()).map(super::path_codec::encode)});
+    let mut fact = json!({"manifest":m,"single":kind=="single-plugin","parse_error_reason":error,"root_name":root.file_name().map(super::path_codec::encode).unwrap_or_default(),"manifest_name":path.as_ref().and_then(|p|p.file_name()).map(super::path_codec::encode)});
     let result = match eco {
         "codex" => {
             fact["default_skills_exists"] = json!(path_exists(&root.join("skills")));
@@ -196,6 +222,10 @@ pub fn run(d: &Value) -> Option<Value> {
     if eco != "claude" {
         result["raw_manifest_json"] = json!(raw);
     }
+    if error == "manifest-too-large" {
+        result["manifest_parse_error"] = json!(true);
+        result["manifest_parse_error_reason"] = error;
+    }
     Some(result)
 }
 
@@ -214,5 +244,16 @@ mod tests {
             result["manifest_parse_error_reason"],
             "package.json must contain a JSON object"
         );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn linked_cursor_manifest_is_unchecked() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        fs::create_dir(root.join("linked")).unwrap();
+        fs::write(root.join("linked/plugin.json"), r#"{"name":"sample"}"#).unwrap();
+        std::os::unix::fs::symlink(root.join("linked"), root.join(".cursor-plugin")).unwrap();
+        let result=run(&json!({"root":super::super::path_codec::encode(root.as_os_str()),"manifest":".cursor-plugin/plugin.json","ecosystem":"cursor","kind":"single-plugin"})).unwrap();
+        assert_eq!(result["manifest_parse_error"], true);
     }
 }

@@ -39,7 +39,7 @@ fn truth(v: &Value) -> bool {
         Value::Object(m) => !m.is_empty(),
     }
 }
-fn values<'a>(field: &str, value: &'a Value) -> Vec<&'a Value> {
+pub(super) fn values<'a>(field: &str, value: &'a Value) -> Vec<&'a Value> {
     if field == "commands" {
         if let Some(m) = value.as_object() {
             return m

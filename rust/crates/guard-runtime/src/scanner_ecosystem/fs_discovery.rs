@@ -144,10 +144,17 @@ pub(crate) fn local(root: &Path, base: &Path, reference: &str, claude: bool) -> 
     Some(path)
 }
 pub fn run(d: &Value) -> Option<Value> {
-    let root = fs::canonicalize(super::path_codec::decode(d["root"].as_str()?)?).ok()?;
-    if !root.is_dir() {
-        return None;
+    let supplied = PathBuf::from(super::path_codec::decode(d["root"].as_str()?)?);
+    if !fs::symlink_metadata(&supplied)
+        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+    {
+        return Some(json!([]));
     }
+    let Ok(root) = fs::canonicalize(&supplied) else {
+        return Some(json!([]));
+    };
+    let selection = d["ecosystem"].as_str();
+    let enabled = |name: &str| selection.is_none() || selection == Some(name);
     let files = walk::walk(&root, &root, "*", false);
     let names: Vec<_> = files.iter().map(|p| rel(&root, p)).collect::<Option<_>>()?;
     let mut manifests = Map::new();
@@ -165,24 +172,33 @@ pub fn run(d: &Value) -> Option<Value> {
     for p in &files {
         let n = p.file_name().map(super::path_codec::encode)?;
         let n = n.as_str();
-        if matches!(
-            n,
-            "plugin.json"
-                | "marketplace.json"
-                | "package.json"
-                | "mcp.json"
-                | ".mcp.json"
-                | "server.json"
-        ) {
+        let relevant = match n {
+            "plugin.json" => enabled("agent-plugins"),
+            "marketplace.json" => enabled("claude"),
+            "package.json" => enabled("deepseek-harness") || enabled("opencode"),
+            "mcp.json" | ".mcp.json" | "server.json" => enabled("mcp"),
+            _ => false,
+        };
+        if relevant {
             let (m, ok, raw) = config_with_raw(
                 &root,
                 p,
                 if matches!(n, "mcp.json" | ".mcp.json" | "server.json") {
                     LIMIT
                 } else {
-                    1024 * 1024
+                    if n == "package.json" && enabled("deepseek-harness") {
+                        32 * 1024 * 1024
+                    } else {
+                        1024 * 1024
+                    }
                 },
             );
+            if n == "package.json"
+                && enabled("deepseek-harness")
+                && fs::symlink_metadata(p).is_ok_and(|meta| meta.len() > 32 * 1024 * 1024)
+            {
+                return None;
+            }
             let name = rel(&root, p)?;
             manifests.insert(name.clone(), m);
             if n == "marketplace.json" {
@@ -201,18 +217,25 @@ pub fn run(d: &Value) -> Option<Value> {
             }
         }
     }
-    let all_dirs = |pattern| walk::walk(&root, &root, pattern, true);
+    let all_dirs = |eco: &str, pattern| {
+        if enabled(eco) {
+            walk::walk(&root, &root, pattern, true)
+        } else {
+            vec![]
+        }
+    };
     let claude_market: Vec<_> = files
         .iter()
         .filter(|p| {
-            p.file_name().is_some_and(|n| n == "marketplace.json")
+            enabled("claude")
+                && p.file_name().is_some_and(|n| n == "marketplace.json")
                 && p.parent()
                     .and_then(Path::file_name)
                     .is_some_and(|n| n == ".claude-plugin")
         })
         .cloned()
         .collect();
-    let cursor_dirs = all_dirs(".cursor-plugin");
+    let cursor_dirs = all_dirs("cursor", ".cursor-plugin");
     let mut claude_paths = Map::new();
     let mut cursor_children = Map::new();
     for p in claude_market {
@@ -274,7 +297,11 @@ pub fn run(d: &Value) -> Option<Value> {
             .as_object_mut()?
             .extend(refs);
     }
-    for dir in std::iter::once(root.join(".cursor-plugin")).chain(cursor_dirs.iter().cloned()) {
+    for dir in enabled("cursor")
+        .then(|| root.join(".cursor-plugin"))
+        .into_iter()
+        .chain(cursor_dirs.iter().cloned())
+    {
         let base = dir.parent()?;
         let r = rel(&root, base)?;
         let market = dir.join("marketplace.json");
@@ -282,7 +309,11 @@ pub fn run(d: &Value) -> Option<Value> {
         entries.insert(rel(&root, &market)?, json!(path_exists(&market)));
         entries.insert(rel(&root, &p)?, json!(path_exists(&p)));
         let mut children = Map::new();
-        let (m, _) = config(&root, &market, 1024 * 1024);
+        let m = if local(&root, base, ".cursor-plugin/marketplace.json", false).is_some() {
+            config(&root, &market, 1024 * 1024).0
+        } else {
+            Value::Null
+        };
         manifests.insert(rel(&root, &market)?, m.clone());
         for e in m["plugins"].as_array().into_iter().flatten().take(128) {
             let Some(s) = e["source"].as_str() else {
@@ -304,8 +335,13 @@ pub fn run(d: &Value) -> Option<Value> {
         cursor_children.insert(r, Value::Object(children));
     }
     for base in roots {
-        let code = base.join(".codex-plugin/plugin.json");
-        exists.insert(rel(&root, &code)?, json!(code.exists()));
+        if enabled("codex") {
+            let code = base.join(".codex-plugin/plugin.json");
+            exists.insert(rel(&root, &code)?, json!(code.exists()));
+        }
+        if !enabled("opencode") {
+            continue;
+        }
         for p in [
             base.join("package.json"),
             base.join(".opencode/package.json"),
@@ -329,7 +365,7 @@ pub fn run(d: &Value) -> Option<Value> {
             }
         }
     }
-    let kimi_dirs = all_dirs(".kimi-plugin");
+    let kimi_dirs = all_dirs("kimi", ".kimi-plugin");
     for p in &kimi_dirs {
         let m = p.join("plugin.json");
         known.insert(rel(&root, &m)?, json!(safe_file(&root, &m)));
@@ -337,7 +373,7 @@ pub fn run(d: &Value) -> Option<Value> {
     let observation = json!({"op":"discovery","ecosystem":d["ecosystem"],"files":names,"manifests":manifests,"exists":exists,"safe_regular":known,"symlink":symlink,"directory":dirs,"gui":gui,"entry_exists":entries,"claude_paths":claude_paths,"cursor_children":cursor_children,
         "mcp_readable":mcp,"fastmcp":d["fastmcp"],"kimi_dirs":kimi_dirs.iter().map(|p|rel(&root,p)).collect::<Option<Vec<_>>>()?,
         "cursor_dirs":cursor_dirs.iter().map(|p|rel(&root,p)).collect::<Option<Vec<_>>>()?,
-        "opencode_dirs":all_dirs(".opencode").iter().map(|p|rel(&root,p)).collect::<Option<Vec<_>>>()?});
+        "opencode_dirs":all_dirs("opencode", ".opencode").iter().map(|p|rel(&root,p)).collect::<Option<Vec<_>>>()?});
     let mut result = super::discovery::detect(&observation);
     for row in result.as_array_mut()? {
         if let (Some(market), Some(i)) = (
@@ -380,5 +416,31 @@ mod tests {
         assert_eq!(candidates.as_array().unwrap().len(), 2);
         assert_eq!(candidates[0]["kind"], "marketplace");
         assert_eq!(candidates[1]["root"], "available");
+    }
+    #[test]
+    fn missing_and_non_directory_roots_return_no_candidates() {
+        let temp = tempfile::tempdir().unwrap();
+        let missing = temp.path().join("missing");
+        let fixture = temp.path().join("file");
+        fs::write(&fixture, "fixture").unwrap();
+        for root in [missing, fixture] {
+            let request = json!({"root":super::super::path_codec::encode(root.as_os_str()),"ecosystem":"skill"});
+            assert_eq!(run(&request), Some(json!([])));
+            assert_eq!(super::super::fs_dedupe::run(&request), Some(json!([])));
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn linked_discovery_root_cannot_expose_candidates() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("SKILL.md"), "# skill").unwrap();
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let request =
+            json!({"root":super::super::path_codec::encode(link.as_os_str()),"ecosystem":"skill"});
+        assert_eq!(run(&request), Some(json!([])));
+        assert_eq!(super::super::fs_dedupe::run(&request), Some(json!([])));
     }
 }

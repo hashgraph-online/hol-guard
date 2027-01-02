@@ -1,33 +1,46 @@
 use super::{
     fs_discovery::{config_with_raw, local, path_exists, rel},
-    fs_parse::texts,
     walk,
 };
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeSet, fs, path::Path};
-pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str) -> Option<Value> {
-    let mut refs = vec![
-        "skills",
-        "rules",
-        "agents",
-        "commands",
-        "hooks/hooks.json",
-        "mcp.json",
-    ];
-    for field in [
-        "skills",
-        "rules",
-        "agents",
-        "commands",
-        "hooks",
-        "mcpServers",
-        "plugins",
-    ] {
-        texts(&m[field], &mut refs);
+fn direct_refs<'a>(v: &'a Value, out: &mut Vec<&'a str>, cap: usize) {
+    if let Some(values) = v.as_array() {
+        out.extend(values.iter().take(cap).filter_map(Value::as_str));
+    } else if let Some(value) = v.as_str() {
+        out.push(value);
     }
-    let mut config_refs = vec!["hooks/hooks.json", "mcp.json"];
-    texts(&m["hooks"], &mut config_refs);
-    texts(&m["mcpServers"], &mut config_refs);
+}
+pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str) -> Option<Value> {
+    let marketplace = d["kind"] == "marketplace";
+    let mut refs = Vec::new();
+    let mut config_refs = Vec::new();
+    if marketplace {
+        refs.extend(
+            m["plugins"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(128)
+                .filter_map(|entry| entry["source"].as_str()),
+        );
+    } else if !manifest_error {
+        for field in ["skills", "rules", "agents", "commands"] {
+            if let Some(value) = m.get(field) {
+                direct_refs(value, &mut refs, 128);
+            } else if root.join(field).is_dir() {
+                refs.push(field);
+            }
+        }
+        for (field, default) in [("hooks", "hooks/hooks.json"), ("mcpServers", "mcp.json")] {
+            if let Some(value) = m.get(field) {
+                direct_refs(value, &mut config_refs, 128);
+            } else if path_exists(&root.join(default)) {
+                config_refs.push(default);
+            }
+        }
+        refs.extend(config_refs.iter().copied());
+    }
     let mut targets = Map::new();
     let mut json_files = Map::new();
     let mut raw_files = std::collections::BTreeMap::new();
@@ -56,7 +69,16 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
     }
     let mut files = Vec::new();
     let mut skipped = Vec::new();
-    let mut pending = vec![root.to_owned()];
+    let inspect_instructions = !marketplace
+        && !manifest_error
+        && ["skills", "rules", "agents", "commands"]
+            .iter()
+            .any(|name| m.get(*name).is_some() || root.join(name).is_dir());
+    let mut pending = if inspect_instructions {
+        vec![root.to_owned()]
+    } else {
+        vec![]
+    };
     let mut count = 0;
     let mut complete = true;
     let ignored = [
@@ -109,6 +131,10 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
             break;
         }
     }
+    if !complete {
+        files.clear();
+        skipped.clear();
+    }
     files.sort();
     let mut dirs = Map::new();
     for k in ["skills", "rules", "agents", "commands"] {
@@ -140,34 +166,86 @@ fn claude_with_walk(
         .and_then(|s| super::pyjson::parse_escaping_lone_surrogates(s).ok());
     let cooked = raw_entry.as_ref().map(super::fs_discovery::py_value);
     let entry = cooked.as_ref().unwrap_or(&d["entry"]);
-    let mut refs = vec![
-        "commands",
-        "agents",
-        "output-styles",
-        "themes",
-        "skills",
-        "SKILL.md",
-        "hooks/hooks.json",
-        ".mcp.json",
-        ".lsp.json",
-    ];
-    for field in [
-        "commands",
-        "agents",
-        "outputStyles",
-        "themes",
-        "skills",
-        "hooks",
-        "mcpServers",
-        "lspServers",
-        "experimental",
-    ] {
-        texts(&m[field], &mut refs);
-        texts(&entry[field], &mut refs);
+    let mut refs = Vec::new();
+    let mut walk_refs = Vec::new();
+    let mut skill_refs = Vec::new();
+    let mut config_refs = Vec::new();
+    if d["kind"] != "marketplace" {
+        let has_entry = entry.as_object().is_some_and(|o| !o.is_empty());
+        let overlay_exists = has_entry && d["overlay"] == true;
+        let effective = if has_entry && !overlay_exists {
+            entry
+        } else {
+            m
+        };
+        let overlay = if overlay_exists && entry.get("strict").is_none_or(|v| v == true) {
+            entry
+        } else {
+            &Value::Null
+        };
+        for (field, dir) in [
+            ("commands", "commands"),
+            ("agents", "agents"),
+            ("outputStyles", "output-styles"),
+            ("themes", "themes"),
+        ] {
+            let declared = if field == "themes" {
+                effective["experimental"]
+                    .get("themes")
+                    .or_else(|| effective.get(field))
+            } else {
+                effective.get(field)
+            };
+            if declared.is_none() && overlay.get(field).is_none() {
+                refs.push(dir);
+                walk_refs.push(dir);
+            } else {
+                for source in [declared.unwrap_or(&Value::Null), &overlay[field]] {
+                    for value in super::claude::values(field, source) {
+                        if let Some(path) = value.as_str().filter(|p| p.starts_with("./")) {
+                            refs.push(path);
+                            if field != "agents" {
+                                walk_refs.push(path)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let replace = d["same_marketplace_root"] == true
+            && (overlay.get("skills").is_some()
+                || (!overlay_exists && entry.get("skills").is_some()));
+        if !replace {
+            refs.push("skills");
+            walk_refs.push("skills");
+        }
+        refs.push("SKILL.md");
+        for source in [&effective["skills"], &overlay["skills"]] {
+            for value in super::claude::values("skills", source) {
+                if let Some(path) = value.as_str().filter(|p| p.starts_with("./") || *p == ".") {
+                    refs.push(path);
+                    skill_refs.push(path);
+                }
+            }
+        }
+        config_refs.push("hooks/hooks.json");
+        if !has_entry || overlay_exists {
+            for value in super::claude::values("hooks", &effective["hooks"]) {
+                if let Some(path) = value.as_str().filter(|p| p.starts_with("./")) {
+                    config_refs.push(path);
+                }
+            }
+        }
+        refs.extend(config_refs.iter().copied());
+        for (field, default) in [("mcpServers", ".mcp.json"), ("lspServers", ".lsp.json")] {
+            refs.push(default);
+            for value in super::claude::values(field, &effective[field]) {
+                if let Some(path) = value.as_str().filter(|p| p.starts_with("./")) {
+                    refs.push(path);
+                }
+            }
+        }
     }
-    let mut config_refs = vec!["hooks/hooks.json"];
-    texts(&m["hooks"], &mut config_refs);
-    texts(&entry["hooks"], &mut config_refs);
     let mut files = BTreeSet::new();
     let mut dirs = BTreeSet::new();
     let mut walks = Map::new();
@@ -180,7 +258,16 @@ fn claude_with_walk(
         let relative = rel(root, &p)?;
         if p.is_dir() {
             dirs.insert(relative.clone());
-            if !walks.contains_key(&relative) {
+            let skill = p.join("SKILL.md");
+            let direct_skill = skill_refs.contains(&r)
+                && local(root, root, &rel(root, &skill)?, true).is_some()
+                && skill.is_file();
+            if direct_skill {
+                files.insert(rel(root, &skill)?);
+            }
+            if (walk_refs.contains(&r) || skill_refs.contains(&r) && !direct_skill)
+                && !walks.contains_key(&relative)
+            {
                 let children = walk_dir(root, &p);
                 walks.insert(
                     relative.clone(),
@@ -189,10 +276,6 @@ fn claude_with_walk(
                         .map(|p| rel(root, p))
                         .collect::<Option<Vec<_>>>()?),
                 );
-            }
-            let skill = p.join("SKILL.md");
-            if local(root, root, &rel(root, &skill)?, true).is_some() && skill.is_file() {
-                files.insert(rel(root, &skill)?);
             }
         } else if p.is_file() {
             files.insert(relative.clone());
