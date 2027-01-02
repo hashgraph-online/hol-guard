@@ -9,6 +9,8 @@ use std::{
 };
 
 const STREAM_LIMIT: usize = 256 * 1024 * 1024;
+// Match the ordinary native JSON parser’s maximum container depth.
+const MAX_DEPTH: usize = 900;
 
 struct Shape(bool);
 // serde_json's arbitrary-precision numeric adapter emits a borrowed private
@@ -112,6 +114,7 @@ struct MarkerReader<R> {
     inner: R,
     quoted: bool,
     escaped: bool,
+    depth: usize,
     pending: std::collections::VecDeque<u8>,
 }
 impl<R: BufRead> MarkerReader<R> {
@@ -120,6 +123,7 @@ impl<R: BufRead> MarkerReader<R> {
             inner,
             quoted: false,
             escaped: false,
+            depth: 0,
             pending: Default::default(),
         }
     }
@@ -165,6 +169,17 @@ impl<R: BufRead> MarkerReader<R> {
         if byte == b'"' {
             self.quoted = true;
             return Ok(Some(byte));
+        }
+        match byte {
+            b'[' | b'{' => {
+                if self.depth >= MAX_DEPTH {
+                    // A bound is not evidence of a missing package marker.
+                    return Err(io::Error::other("manifest nesting limit exceeded"));
+                }
+                self.depth += 1;
+            }
+            b']' | b'}' => self.depth = self.depth.saturating_sub(1),
+            _ => {}
         }
         let suffix: &[u8] = match byte {
             b'N' => b"aN",
@@ -221,7 +236,7 @@ pub(super) fn deepseek_marker(root: &Path, path: &Path) -> Option<bool> {
     }
     match result {
         Ok(value) => Some(value),
-        Err(e) if e.is_io() => None,
+        Err(e) if e.is_io() || e.to_string().starts_with("recursion limit exceeded") => None,
         Err(_) => Some(false),
     }
 }
@@ -321,6 +336,54 @@ mod tests {
             file.write_all(b"}").unwrap();
             drop(file);
             assert_eq!(deepseek_marker(&root, &path), Some(wanted));
+        }
+    }
+    #[test]
+    fn nesting_limit_preserves_unverified_candidate_and_neighbors() {
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        for (name, depth, expected) in [
+            ("deep", 256, Some(true)),
+            ("exhausted", MAX_DEPTH + 1, None),
+        ] {
+            let dir = root.join(name);
+            std::fs::create_dir(&dir).unwrap();
+            let path = dir.join("package.json");
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(br#"{"dsh":{"bundle":{}},"extra":"#).unwrap();
+            file.write_all(&vec![b'['; depth]).unwrap();
+            file.write_all(b"null").unwrap();
+            file.write_all(&vec![b']'; depth]).unwrap();
+            let chunk = vec![b' '; 1024 * 1024];
+            for _ in 0..33 {
+                file.write_all(&chunk).unwrap();
+            }
+            file.write_all(b"}").unwrap();
+            drop(file);
+            assert_eq!(deepseek_marker(&root, &path), expected);
+        }
+        let neighbor = root.join("neighbor");
+        std::fs::create_dir(&neighbor).unwrap();
+        std::fs::write(neighbor.join("package.json"), r#"{"dsh":{"bundle":{}}}"#).unwrap();
+        let request = serde_json::json!({"root":super::super::path_codec::encode(root.as_os_str()),"ecosystem":"deepseek-harness"});
+        let result = super::super::fs_discovery::run(&request).unwrap();
+        let packages = result.as_array().unwrap();
+        let mut roots = packages
+            .iter()
+            .filter_map(|row| row["root"].as_str())
+            .collect::<Vec<_>>();
+        roots.sort_unstable();
+        assert_eq!(roots, ["deep", "exhausted", "neighbor"]);
+        for row in packages {
+            if row["root"] == "exhausted" {
+                assert_eq!(
+                    row["required_evidence_unavailable"],
+                    "deepseek-manifest-unavailable"
+                );
+            } else {
+                assert!(row["required_evidence_unavailable"].is_null(), "{row}");
+            }
         }
     }
     #[test]
