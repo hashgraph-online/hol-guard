@@ -6,8 +6,8 @@ import sys
 from unittest.mock import patch
 
 import pytest
+
 from codex_plugin_scanner import mcp_stdio_verification as verification
-from codex_plugin_scanner.mcp_stdio_capabilities import valid_task
 from codex_plugin_scanner.mcp_stdio_verification import probe_mcp_stdio_server
 
 SERVER = """
@@ -78,6 +78,7 @@ for line in sys.stdin:
 """
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment unavailable")
 @pytest.mark.parametrize(
     ("version", "advertised", "mode", "complete"),
@@ -142,35 +143,3 @@ def test_task_discovery(tmp_path, version, advertised, mode, complete):
     if listing:
         expected += ["tasks/list", "tasks/list"]
     assert methods == expected
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"status": []},
-        {"taskId": " "},
-        {"pollInterval": True},
-        {"ttl": -1},
-        {"statusMessage": []},
-        {"createdAt": "yesterday"},
-        {"createdAt": "2026-01-01T12:15:16+01:99"},
-        {"createdAt": "2026-01-01T12:15:16+00:00:01"},
-        {"ttl": float("inf")},
-        {"ttl": 0.5},
-        {"pollInterval": 1.25},
-        {"pollInterval": float("inf")},
-        {"lastUpdatedAt": None},
-        {"pollInterval": -1},
-    ],
-)
-def test_malformed_task(change):
-    task = dict(
-        taskId="sample",
-        status="working",
-        createdAt="2026-01-01T00:00:00Z",
-        lastUpdatedAt="2026-01-01T00:00:00Z",
-        ttl=None,
-    )
-    assert valid_task(task)
-    assert valid_task({**task, "ttl": 0, "pollInterval": 1000.0})
-    assert not valid_task({**task, **change})

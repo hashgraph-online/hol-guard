@@ -4,14 +4,15 @@ import json
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
-
 from codex_plugin_scanner.capabilities import observed_capability_drift
 from codex_plugin_scanner.capability_snapshot import json_hash
-from codex_plugin_scanner.release_diff_legacy import build_release_diff as legacy_diff
+from codex_plugin_scanner.release_diff import build_release_diff
 from codex_plugin_scanner.release_diff_native_reply import valid_reply
-from codex_plugin_scanner.task_coverage import TASK_LABEL, _bounded_public_record, task_absence_measured
+from codex_plugin_scanner.task_coverage import TASK_LABEL, task_absence_measured
+from jsonschema import Draft202012Validator
 from tests.release_diff_fixture import release_payload, snapshot
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 
 def task_side(version, *, tasks=False, extra=(), revision="same", score=80, findings=()):
@@ -59,7 +60,7 @@ def _rehash(behavior):
 
 
 def _compare(current, previous):
-    return legacy_diff(current, previous, capability_filter=lambda groups, _snapshot: [list(group) for group in groups])
+    return build_release_diff(current, previous)
 
 
 def _measured(payload):
@@ -106,10 +107,22 @@ def test_all_stdio_sessions_must_measure_absence(second_version):
 @pytest.mark.parametrize(
     "change",
     [
-        "missing_evidence", "remote_mixed", "remote_only", "failed", "incomplete",
-        "invalid_receipt_hash", "stale_entry_hash", "foreign_revision", "foreign_surface",
-        "redaction", "timeout", "missing_exit", "mismatched_observed", "task_in_receipt",
-        "unknown_receipt", "oversized_record",
+        "missing_evidence",
+        "remote_mixed",
+        "remote_only",
+        "failed",
+        "incomplete",
+        "invalid_receipt_hash",
+        "stale_entry_hash",
+        "foreign_revision",
+        "foreign_surface",
+        "redaction",
+        "timeout",
+        "missing_exit",
+        "mismatched_observed",
+        "task_in_receipt",
+        "unknown_receipt",
+        "oversized_record",
     ],
 )
 def test_unproven_task_absence_never_reports_removal(change):
@@ -180,7 +193,9 @@ def test_task_declaration_only_changes_remain_comparable(reverse):
 def test_unknown_tasks_keep_known_capabilities_score_findings_and_inventory():
     before = task_side("2025-11-25", tasks=True)
     after = task_side(
-        "2025-03-26", extra=("resources",), score=81,
+        "2025-03-26",
+        extra=("resources",),
+        score=81,
         findings=({"ruleId": "SYNTHETIC_RULE", "severity": "low"},),
     )
     result = _compare(after, before)
@@ -204,7 +219,8 @@ def test_history_uses_current_measurement_but_never_invents_prior_absence(measur
     drift = observed_capability_drift(snapshot_now, previous, current_task_absence=lambda: _measured(current))
     assert drift["status"] == ("changed" if measured else "unknown")
     assert drift["changedCapabilities"] == [
-        "added:capability:resources", *(["removed:capability:tasks"] if measured else [])
+        "added:capability:resources",
+        *(["removed:capability:tasks"] if measured else []),
     ]
 
     def unexpected():
@@ -226,8 +242,16 @@ def test_public_task_evidence_accounts_for_ascii_json_escape_and_numeric_size():
     numbers = {"padding": "\u0100" * 85_000, "numbers": [(1 << 64) - 1] * 1_000}
     for record in (astral, numbers):
         assert len(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()) > 512 * 1024
-        assert not _bounded_public_record(record)
-    assert _bounded_public_record({"coverage": "\U0001f642" * 1_000, "number": (1 << 64) - 1})
+        current = task_side("2025-11-25")
+        behavior = _behavior(current)
+        behavior["coverage"] = record
+        _rehash(behavior)
+        assert not _measured(current)
+    current = task_side("2025-11-25")
+    behavior = _behavior(current)
+    behavior["coverage"] = {"coverage": "\U0001f642" * 1_000, "number": (1 << 64) - 1}
+    _rehash(behavior)
+    assert _measured(current)
 
 
 def test_oversized_astral_receipt_does_not_prove_task_removal():

@@ -196,6 +196,8 @@ pub fn server_capabilities(caps: &Value, modern: bool) -> bool {
     true
 }
 mod contracts;
+mod disposable;
+pub(crate) use disposable::answer as disposable_answer;
 mod final_wire;
 mod http;
 mod http_wire;
@@ -205,7 +207,9 @@ mod projection;
 mod session_wire;
 pub use final_wire::final_answer;
 pub use session_wire::{session_answer, MAX_REQUEST};
+mod container_parse;
 mod frames;
+pub(crate) use frames::diagnostic as frame_diagnostic;
 mod pages;
 mod skill;
 mod skill_session;
@@ -278,3 +282,8 @@ mod tests {
         assert_eq!(count, 225);
     }
 }
+
+#[cfg(test)]
+mod retired_deep_tests;
+#[cfg(test)]
+mod retired_direct_tests;

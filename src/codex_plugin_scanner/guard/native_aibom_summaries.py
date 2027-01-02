@@ -74,7 +74,7 @@ def project_report(
     guard_home: Path,
     markdown_rows: list[dict[str, object]] | None = None,
 ) -> ReportProjection:
-    """Render the read-only report; use old formatting only after a bound v1 reply."""
+    """Render the read-only report through native presentation only."""
     facts: dict[str, object] = {
         "redaction": [_redaction_row(snapshot) for snapshot in snapshots],
         # The first call carries summaries and redaction facts only. Display rows travel on separate bounded pages.
@@ -91,16 +91,25 @@ def project_report(
             markdown = "".join((frame["header"], *pages, frame["footer"]))
         return ReportProjection(layer, trust, drift, answer.presentation["redaction_report"], markdown)
 
-    # The selected, compatible runtime took the established v1 request and
-    # returned a bound result. New-capability failures never reach this branch.
-    from .aibom_report_compat import aggregate_redaction_report, render_markdown
-
-    markdown = (
-        None
-        if markdown_rows is None
-        else render_markdown({"layer_summary": layer, "trust_summary": trust, "artifacts": markdown_rows})
+    # The selected resident may already have supplied the v1 summaries.
+    # Render those exact passive facts with the verified native display owner,
+    # without restarting the resident or replaying report semantics in Python.
+    from .native_aibom_presentation import (
+        NativeAibomPresentationError,
+        aggregate_redaction_report,
+        markdown_frame,
+        markdown_page,
     )
-    return ReportProjection(layer, trust, drift, aggregate_redaction_report(snapshots), markdown)
+
+    try:
+        report = aggregate_redaction_report(snapshots)
+        markdown = None
+        if markdown_rows is not None:
+            header, footer = markdown_frame(layer, trust)
+            markdown = "".join((header, *(markdown_page(page) for page in _markdown_pages(markdown_rows)), footer))
+        return ReportProjection(layer, trust, drift, report, markdown)
+    except NativeAibomPresentationError as error:
+        raise NativeAibomSummariesError("native_aibom_report_presentation_unavailable") from error
 
 
 class _MarkdownRow(TypedDict):

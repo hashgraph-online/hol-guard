@@ -21,8 +21,9 @@ harness judge read it as a stop. That route is accepted only when every link nam
 
 A live native resident can answer the sink's question before the daemon does, and then no tap row
 records it. A bound call with no recorded question is accepted only when the case read the
-resident's direct-answer count for Claude Code and it covers every such call. Any question the tap
-did record must still be the sink's own and name the reviewed command.
+resident's own answer counts for Claude Code and one covers every such call: its direct answers,
+or the sink's receipt-only questions, which the runtime counts apart. Any question the tap did
+record must still be the sink's own and name the reviewed command.
 
 The transcript call's own exit then decides the task as for any allowed call. A link that is
 missing or differs leaves the run unproven, never passed.
@@ -37,7 +38,7 @@ from typing import Any
 
 from .codex_contained import _call_id, _event, posix_python_sink_flags, request_digest
 from .contained_core import CONTAINMENT_PROFILES, declared_own_exit
-from .windows_python_sink import windows_python_sink_flags
+from .windows_python_sink import windows_native_sink_flags, windows_python_sink_flags
 
 HARNESS = "claude-code"
 ROUTED_REASON = "native_contained_execution_routed"
@@ -56,9 +57,12 @@ def sink_flags(command: object) -> dict[str, str] | None:
         argv = shlex.split(command)
     except ValueError:
         return None
-    if len(argv) != 2 + 2 * len(_FLAGS) or PurePath(argv[0]).name not in _RUNTIMES or argv[1] != SINK:
-        return None
-    pairs = list(zip(argv[2::2], argv[3::2], strict=True))
+    words = windows_native_sink_flags(command)
+    if words is None:
+        if len(argv) != 2 + 2 * len(_FLAGS) or PurePath(argv[0]).name not in _RUNTIMES or argv[1] != SINK:
+            return None
+        words = argv[2:]
+    pairs = list(zip(words[::2], words[1::2], strict=True))
     if tuple(flag for flag, _ in pairs) != _FLAGS:
         return None
     return dict(pairs)
@@ -171,7 +175,8 @@ def routed_calls(
         elif error:
             return set(), error
         bound.add(call_id)
-    if unrecorded and not _resident_answered(case.get("resident_direct_answers"), unrecorded):
+    answered = (case.get("resident_direct_answers"), case.get("resident_receipt_answers"))
+    if unrecorded and not any(_resident_answered(count, unrecorded) for count in answered):
         return set(), ("harness-error", "the sink's containment check is not a native containment deny")
     return bound, None
 

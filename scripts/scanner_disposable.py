@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from pathlib import Path, PurePosixPath
 from mcp.types import CallToolResult, InitializeResult
 
 from codex_plugin_scanner.guard.schemas.release_scan import _files, _source
-from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
+from codex_plugin_scanner.native_mcp_discovery_transport import PinnedDiscoveryTransport
 from codex_plugin_scanner.release_binding import compare_release_write
 from codex_plugin_scanner.release_measurement import ReleaseSource
 
@@ -118,17 +119,6 @@ async def _docker(*args: str) -> bytes:
         await _stop(process)
 
 
-def _reply(line: bytes, expected: str) -> dict[str, object]:
-    (message,) = _parse_mcp_messages(line)
-    if (
-        not line.endswith(b"\n")
-        or set(message) != {"jsonrpc", "id", "result"}
-        or (message["jsonrpc"] != "2.0" or message["id"] != expected or not isinstance(message["result"], dict))
-    ):
-        raise ValueError("unexpected response")
-    return message["result"]
-
-
 def _frame(method: str, params: dict[str, object], request: str | None = None) -> bytes:
     message = {"jsonrpc": "2.0", "method": method, "params": params}
     if request:
@@ -164,23 +154,30 @@ _observer = _load_sibling("scanner_observer")
 
 
 class _Session:
-    def __init__(self, process, root: Path):
+    def __init__(self, process, root: Path, transport: PinnedDiscoveryTransport):
         self.process = process
         self.root = root
+        self.transport = transport
+        self.deadline = time.monotonic() + 5
         self.called = False
         self.tools: set[str] = set()
         self.inventory = ""
         self.stdout_bytes = 0
         self.diagnostics = asyncio.create_task(_count_diagnostics(process))
 
-    async def _receive(self, request: str):
+    async def _capture(self, request: str):
         line = await self.process.stdout.readline()
         self.stdout_bytes += len(line)
         if self.stdout_bytes > 65536:
             raise RuntimeError("protocol output limit")
-        return _reply(line, request)
+        return _discovery.capture(line, request)
+
+    async def _receive(self, request: str):
+        raw = await self._capture(request)
+        return await asyncio.to_thread(_discovery.reply, self.transport, self.deadline, raw)
 
     async def initialize(self, script: bytes):
+        self.deadline = time.monotonic() + 5
         request = secrets.token_hex(16)
         self.process.stdin.write(base64.b64encode(script) + b"\n")
         await self.process.stdin.drain()
@@ -204,14 +201,17 @@ class _Session:
         self.process.stdin.write(_frame("notifications/initialized", {}))
         await self.process.stdin.drain()
 
-    async def _list_page(self, params: dict[str, object]) -> dict[str, object]:
+    async def _list_page(self, params: dict[str, object]) -> tuple[dict, dict[str, str]]:
         request = secrets.token_hex(16)
         self.process.stdin.write(_frame("tools/list", params, request))
         await self.process.stdin.drain()
-        return await self._receive(request)
+        raw = await self._capture(request)
+        result = await asyncio.to_thread(_discovery.reply, self.transport, self.deadline, raw, list_page=True)
+        return result, raw
 
     async def discover(self) -> str:
-        self.tools, digest = await _discovery.discover(self._list_page)
+        self.deadline = time.monotonic() + 5
+        self.tools, digest = await _discovery.discover(self._list_page, self.transport, self.deadline)
         return digest
 
     async def call_tool(self, name: str, arguments: dict[str, object]) -> CallToolResult:
@@ -227,6 +227,7 @@ class _Session:
         ):
             raise ValueError("expected a disposable challenge")
         self.called = True
+        self.deadline = time.monotonic() + 5
         request = secrets.token_hex(16)
         self.process.stdin.write(
             _frame(
@@ -276,7 +277,12 @@ class ProbeDiagnostics:
 
 @asynccontextmanager
 async def isolated_write_session(
-    source: ReleaseSource, manifest: str, root: Path, *, image: str, diagnostics: ProbeDiagnostics | None = None
+    source: ReleaseSource,
+    manifest: str,
+    root: Path,
+    *,
+    image: str,
+    diagnostics: ProbeDiagnostics | None = None,
 ):
     """Use only as the trusted host callback to compare_release_write. No dry-run support."""
     status = diagnostics if diagnostics is not None else ProbeDiagnostics()
@@ -319,7 +325,13 @@ async def isolated_write_session(
 async def _run_container(script: bytes, root: Path, image: str, status: ProbeDiagnostics):
     status.stage = "image"
     # Docker can omit the Volumes key entirely on images without mounts.
-    metadata = await _docker("image", "inspect", "--format", '{{.Os}} {{json (index .Config "Volumes")}}', image)
+    metadata = await _docker(
+        "image",
+        "inspect",
+        "--format",
+        '{{.Os}} {{json (index .Config "Volumes")}}',
+        image,
+    )
     if metadata.strip() != b"linux null":
         raise ValueError("require a Linux image without volumes")
     # Creation can time out after the daemon reserves the name but before we get an ID.
@@ -327,7 +339,14 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
     try:
         status.stage = "create"
         result = await _docker(
-            "create", "--name", container, "--rm", *_LIMITS, image, "-ISc", "import time;time.sleep(30)"
+            "create",
+            "--name",
+            container,
+            "--rm",
+            *_LIMITS,
+            image,
+            "-ISc",
+            "import time;time.sleep(30)",
         )
         identifier = result.decode().strip()
         if not re.fullmatch("[0-9a-f]{64}", identifier):
@@ -350,17 +369,30 @@ async def _run_container(script: bytes, root: Path, image: str, status: ProbeDia
         status.stage = "start"
         await _docker("start", container)
         status.stage = "preflight"
-        await _docker("exec", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _observer.CHECK)
+        await _docker(
+            "exec",
+            "--user=65534:65534",
+            container,
+            "/usr/local/bin/python3",
+            "-ISc",
+            _observer.CHECK,
+        )
         status.stage = "validator"
-        _discovery.check_validator()
+        transport = await asyncio.to_thread(_discovery.check_validator)
         status.stage = "observer"
         async with _observer.observe(container, _start, _stop, _control_reply) as finish:
             status.stage = "initialize"
             process = await _start(
-                "exec", "-i", "--user=65534:65534", container, "/usr/local/bin/python3", "-ISc", _BOOT
+                "exec",
+                "-i",
+                "--user=65534:65534",
+                container,
+                "/usr/local/bin/python3",
+                "-ISc",
+                _BOOT,
             )
             try:
-                session = _Session(process, root)
+                session = _Session(process, root, transport)
                 try:
                     await asyncio.wait_for(session.initialize(script), 5)
                     status.stage = "discovery"

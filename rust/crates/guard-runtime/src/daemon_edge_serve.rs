@@ -27,6 +27,9 @@ use super::reads::{dashboard_build_id, NativeReads, HANDSHAKE_SCHEMA};
 use super::{serve, MAX_ACTIVE_CONNECTIONS, STALLED_WRITE_TIMEOUT};
 use crate::daemon_policy_authority::{canonical_discovery_payload, hmac_sha256_raw};
 
+#[path = "daemon_edge_dashboard_copy.rs"]
+mod dashboard_copy;
+pub(crate) use dashboard_copy::keep_dashboard;
 #[path = "daemon_edge_exit_records.rs"]
 mod exit_records;
 #[path = "daemon_edge_resident_prewarm.rs"]

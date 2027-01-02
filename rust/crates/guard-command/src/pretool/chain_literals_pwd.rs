@@ -38,6 +38,7 @@ mod left;
 
 use super::lex::{items, names_variable, tokenize_ordered};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
+pub(super) use bodies::{exports_plainly, may_steer};
 
 const MAX_DIRECTORY_CHARS: usize = 1024;
 /// A `.git` file or configuration larger than this is not read.
@@ -275,6 +276,9 @@ fn project_found(
             // stage that reads the directory, so only a plain step counts.
             let holds_last_use = stage.last().is_some_and(|&(_, end)| last_use <= end);
             if word == "cd" && leading == 0 && stages.len() == 1 && holds_last_use && !looped {
+                continue;
+            }
+            if exports_plainly(stage, &projected_chars, name) {
                 continue;
             }
             if bodies::steers(&word, stage, leading, &projected_chars, &changes) {

@@ -132,3 +132,62 @@ pub(super) fn some_step_may_set(list: &[(Vec<Stage>, Token)], chars: &[char], na
         names_variable(&text, |named| named == name) && !prints_only(stage, chars)
     })
 }
+
+/// Whether the step whose keywords end at `skip` could set a variable or run
+/// text as code.
+pub(in super::super) fn may_steer(stage: &[(usize, usize)], skip: usize, chars: &[char]) -> bool {
+    let stage = &stage[skip..];
+    let leading = stage
+        .iter()
+        .take_while(|&&(from, to)| assignment(&chars[from..to]).is_some())
+        .count();
+    match command_word(stage, leading, chars) {
+        None => true,
+        Some(None) => false,
+        Some(Some(word)) => steers(&word, stage, leading, chars, &|_| false),
+    }
+}
+
+/// Whether a step is `export NAME=VALUE...` that sets only the names it
+/// spells, none of them `kept`: each name is ordinary or `KUBECONFIG`, and no
+/// value holds text the shell still expands, which an older `sh` would split
+/// into more settings. A cluster file may be named from `$HOME`: the home pass
+/// writes that only for a home that is one plain word, and the file is trusted
+/// only once it is written.
+pub(in super::super) fn exports_plainly(
+    stage: &[(usize, usize)],
+    chars: &[char],
+    kept: &str,
+) -> bool {
+    let mut words = stage
+        .iter()
+        .map(|&(from, to)| chars[from..to].iter().collect::<String>());
+    words.next().as_deref() == Some("export")
+        && stage.len() > 1
+        && words.all(|word| {
+            word.split_once('=').is_some_and(|(name, value)| {
+                name != kept
+                    && super::super::identifier(name)
+                    && (name == "KUBECONFIG" || super::super::ordinary_name(name))
+                    && !(if name == "KUBECONFIG" {
+                        below_home(value)
+                    } else {
+                        value
+                    })
+                    .contains(['$', '`', '*', '?', '[', '{', '<', '>', '\\'])
+            })
+        })
+}
+
+/// The rest of a value that starts with `$HOME/` or `${HOME}/`, in double
+/// quotes or bare; any other value unchanged.
+fn below_home(value: &str) -> &str {
+    let inner = value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(value);
+    ["$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|home| inner.strip_prefix(home))
+        .unwrap_or(value)
+}

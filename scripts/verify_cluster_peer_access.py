@@ -14,6 +14,7 @@ def verify(runtime: Path) -> None:
     chat = {"conversation": str(uuid4()), "project": uuid4().hex + uuid4().hex, "task": str(uuid4())}
     request = {**peer, **chat, "request_id": str(uuid4())}
     actions = {
+        "check_inbox": {"profile_id": str(uuid4()), "network_id": "network-" + uuid4().hex},
         "list_teammates": {},
         "set_teammate_access": {**peer, "allow": True},
         "set_teammate_note": {**peer, "task": chat["task"], "local_task": "work-1", "text": "working"},

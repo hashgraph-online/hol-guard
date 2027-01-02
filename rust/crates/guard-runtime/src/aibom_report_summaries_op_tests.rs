@@ -346,3 +346,47 @@ fn presentation_is_additive_and_confines_untrusted_cells() {
         "native_aibom_report_summaries_invalid"
     );
 }
+
+#[test]
+fn standalone_presentation_reuses_native_redaction_and_markdown() {
+    let run = |operation| {
+        let wire =
+            serde_json::to_vec(&json!({"schema":DISPLAY_SCHEMA,"operation":operation})).unwrap();
+        let reply = project_display(&wire).unwrap();
+        assert_eq!(reply["schema"], DISPLAY_SCHEMA);
+        reply["result"].clone()
+    };
+    let first = run(json!({"kind":"redaction","state":null,"observations":[
+        {"snapshot":{"raw_values_included":false,"field_names":["env","headers"]},
+         "items":[[true,false],[false,true],[false,false]]}
+    ]}));
+    assert_eq!(
+        first,
+        json!({"rawValuesIncluded":false,"redactedFields":["env","headers"],
+                             "symlinkItems":2,"snapshots":1})
+    );
+    let second = run(json!({"kind":"redaction","state":first,"observations":[
+        {"snapshot":null,"items":[[true,true]]},
+        {"snapshot":{"raw_values_included":true,"field_names":["env","paths"]},"items":[]}
+    ]}));
+    assert_eq!(
+        second,
+        json!({"rawValuesIncluded":true,"redactedFields":["env","headers","paths"],
+                              "symlinkItems":3,"snapshots":2})
+    );
+    let frame = run(
+        json!({"kind":"frame","layer":{},"trust":{"eligible":0,"covered":0,"coverage_percent":100}}),
+    );
+    assert!(frame["header"]
+        .as_str()
+        .unwrap()
+        .contains("# HOL Guard AIBOM"));
+    assert!(frame["footer"].as_str().unwrap().contains("Coverage: 100%"));
+    let rows = run(
+        json!({"kind":"rows","rows":[{"cells":["<img>|","codex","skill","global","allow"],"present":true}]}),
+    );
+    assert_eq!(
+        rows["body"],
+        "| &lt;img&gt;\\| | codex | skill | global | allow | yes |\n"
+    );
+}

@@ -176,6 +176,7 @@ struct Graph {
     indices: BTreeMap<String, usize>,
     edges: Vec<Value>,
     truncated: bool,
+    prior_edges: usize,
 }
 
 impl Graph {
@@ -185,6 +186,7 @@ impl Graph {
             indices: BTreeMap::from([("root".to_owned(), 0)]),
             edges: Vec::new(),
             truncated: false,
+            prior_edges: 0,
         }
     }
 
@@ -196,8 +198,8 @@ impl Graph {
         scope: Option<&str>,
         node: Value,
     ) -> bool {
-        if self.edges.len() >= EDGE_LIMIT
-            || (!self.indices.contains_key(id) && self.nodes.len() >= NODE_LIMIT)
+        if self.prior_edges + self.edges.len() >= EDGE_LIMIT
+            || (!self.indices.contains_key(id) && self.indices.len() >= NODE_LIMIT)
         {
             self.truncated = true;
             return false;
@@ -254,6 +256,46 @@ fn package_node(package_id: &str, package: &Package) -> Value {
     node
 }
 
+fn add_surfaces(graph: &mut Graph, key: &str, package: &Package) -> Result<(), &'static str> {
+    for component in package.components.iter().collect::<BTreeSet<_>>() {
+        let surface = id("surface", json!([key, component]))?;
+        if !graph.append(
+            key,
+            "exposes",
+            &surface,
+            None,
+            json!({"id": surface, "kind": "surface", "surfaceType": component}),
+        ) {
+            break;
+        }
+    }
+    for capability in public_capabilities(&package.declared_capabilities, false) {
+        let capability_id = id("capability", json!(capability))?;
+        if !graph.append(
+            key,
+            "declares",
+            &capability_id,
+            None,
+            json!({"id": capability_id, "kind": "capability", "value": capability}),
+        ) {
+            break;
+        }
+    }
+    Ok(())
+}
+fn add_dependencies(graph: &mut Graph, key: &str, package: &Package) -> Result<(), &'static str> {
+    for (index, dependency) in package.dependencies.iter().enumerate() {
+        let dependency_id = id("dependency", json!([key, index]))?;
+        for scope in &dependency.scopes {
+            if !graph.append(key, "declaresDependency", &dependency_id, Some(scope),
+                    json!({"id": dependency_id, "kind": "dependency", "dependencyEcosystem": dependency.ecosystem})) {
+                    break;
+                }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn project(input: Input) -> Result<Value, &'static str> {
     let mut graph = Graph::with_root(&input.artifact_kind);
     let mut packages = BTreeMap::new();
@@ -274,50 +316,22 @@ pub(crate) fn project(input: Input) -> Result<Value, &'static str> {
         if !graph.indices.contains_key(key) {
             break;
         }
-        for component in package.components.iter().collect::<BTreeSet<_>>() {
-            let surface = id("surface", json!([key, component]))?;
-            if !graph.append(
-                key,
-                "exposes",
-                &surface,
-                None,
-                json!({"id": surface, "kind": "surface", "surfaceType": component}),
-            ) {
-                break;
-            }
-        }
-        for capability in public_capabilities(&package.declared_capabilities, false) {
-            let capability_id = id("capability", json!(capability))?;
-            if !graph.append(
-                key,
-                "declares",
-                &capability_id,
-                None,
-                json!({"id": capability_id, "kind": "capability", "value": capability}),
-            ) {
-                break;
-            }
-        }
+        add_surfaces(&mut graph, key, package)?;
     }
     for (key, package) in &packages {
         if !graph.indices.contains_key(key) {
             break;
         }
-        for (index, dependency) in package.dependencies.iter().enumerate() {
-            let dependency_id = id("dependency", json!([key, index]))?;
-            for scope in &dependency.scopes {
-                if !graph.append(key, "declaresDependency", &dependency_id, Some(scope),
-                    json!({"id": dependency_id, "kind": "dependency", "dependencyEcosystem": dependency.ecosystem})) {
-                    break;
-                }
-            }
-        }
+        add_dependencies(&mut graph, key, package)?;
     }
     Ok(graph.finish())
 }
 
 pub(crate) const COMMAND: &str = "scanner-artifact-graph";
 pub(crate) const FEATURE: &str = "native-scanner-artifact-graph-v1";
+#[path = "scanner_artifact_graph_batch.rs"]
+mod batch;
+pub(crate) use batch::FEATURE as BATCH_FEATURE;
 const SCHEMA: &str = "guard.scanner-artifact-graph.v1";
 const WIRE_LIMIT: usize = 1024 * 1024;
 
@@ -328,6 +342,17 @@ enum Request {
         schema: String,
         input: Input,
         snapshot_labels: Vec<String>,
+    },
+    Select {
+        schema: String,
+        state: Option<batch::Selection>,
+        packages: Vec<batch::IndexedPackage>,
+    },
+    Phase {
+        schema: String,
+        phase: batch::Phase,
+        state: batch::State,
+        packages: Vec<batch::SelectedPackage>,
     },
     Filter {
         schema: String,
@@ -365,12 +390,27 @@ pub(crate) fn run(bytes: &[u8]) -> Result<Value, String> {
                 .collect();
             json!({"schema": SCHEMA, "result": "filter", "groups": labels})
         }
+        Request::Select {
+            schema,
+            state,
+            packages,
+        } if schema == SCHEMA => batch::select(state, packages, bytes)?,
+        Request::Phase {
+            schema,
+            phase,
+            state,
+            packages,
+        } if schema == SCHEMA => batch::phase(phase, state, packages, bytes)?,
         _ => return Err("artifact_graph_request_invalid".to_owned()),
     };
     if serde_json::to_vec(&result)
         .map_err(|_| "artifact_graph_response_invalid".to_owned())?
         .len()
-        > WIRE_LIMIT
+        > if matches!(result["result"].as_str(), Some("select" | "phase")) {
+            2 * WIRE_LIMIT
+        } else {
+            WIRE_LIMIT
+        }
     {
         return Ok(json!({"schema": SCHEMA, "result": "output_limit"}));
     }

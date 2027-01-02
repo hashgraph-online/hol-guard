@@ -357,6 +357,8 @@
     "src/codex_plugin_scanner/guard/native_verified_read_decision.py",
     "src/codex_plugin_scanner/guard/native_aibom_attribution.py",
     "src/codex_plugin_scanner/guard/native_aibom_summaries.py",
+    "src/codex_plugin_scanner/guard/native_aibom_presentation.py",
+    "src/codex_plugin_scanner/guard/native_policy_display.py",
     "src/codex_plugin_scanner/guard/native_aibom_stored_export.py",
     "src/codex_plugin_scanner/guard/native_runner_authority.py",
     "src/codex_plugin_scanner/guard/native_owned.py",

@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from codex_plugin_scanner.guard import aibom_cli
 from codex_plugin_scanner.guard.aibom_models import AibomExportFormat
 from codex_plugin_scanner.guard.harness_context import HarnessContext
@@ -109,7 +108,7 @@ def test_existing_store_can_export_a_cell_larger_than_one_native_response(
     native_hook_force: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from codex_plugin_scanner.cli import main
-    from codex_plugin_scanner.guard import aibom_report_compat, native_aibom_summaries
+    from codex_plugin_scanner.guard import native_aibom_summaries
     from codex_plugin_scanner.guard.models import GuardArtifact
     from codex_plugin_scanner.guard.store import GuardStore
 
@@ -138,21 +137,12 @@ def test_existing_store_can_export_a_cell_larger_than_one_native_response(
     [stored] = store.list_inventory()
     assert stored["artifact_name"] == name
     monkeypatch.setattr(aibom_cli, "collect_aibom_snapshots", lambda *_args, **_kwargs: ())
-    standalone = project_report((), generated_at="2026-10-22T00:00:00Z", guard_home=guard_home)
-    cells: dict[str, object] = {**stored, "trust_verdict": "allow"}
-    oracle = aibom_report_compat.render_markdown(
-        {"layer_summary": standalone.layer, "trust_summary": standalone.trust, "artifacts": [cells]}
-    )
-    assert len(oracle.encode()) > 2 * 1024 * 1024
-    capabilities = native_aibom_summaries.native_runtime_status().capabilities
-    assert capabilities is not None
-    if "aibom-report-presentation-v1" in capabilities.features:
-
-        def unexpected_legacy(*_args: object, **_kwargs: object) -> None:
-            pytest.fail("new native feature unexpectedly used the compatibility renderer")
-
-        monkeypatch.setattr(aibom_report_compat, "render_markdown", unexpected_legacy)
-
+    # Frozen hash from the actual historical renderer for this synthetic row.
+    oracle = json.loads(Path(__file__).with_name("aibom-display-historical.json").read_text(encoding="utf-8"))
+    assert stored["harness"] == "codex"
+    assert stored["artifact_type"] == "skill_file"
+    assert stored["source_scope"] == "global"
+    assert bool(stored["present"])
     assert (
         main(
             [
@@ -173,10 +163,10 @@ def test_existing_store_can_export_a_cell_larger_than_one_native_response(
     )
     got = capsys.readouterr().out
     # Asset content is intentionally large. Avoid dumping it on CI if parity breaks.
-    assert len(got) == len(oracle) + 1
+    assert len(got) == oracle["oversized_markdown_length"]
     import hashlib
 
-    assert hashlib.sha256(got.encode()).digest() == hashlib.sha256((oracle + "\n").encode()).digest()
+    assert hashlib.sha256(got.encode()).hexdigest() == oracle["oversized_markdown_sha256"]
 
 
 @pytest.mark.parametrize("page_fault", ["unavailable", "header", "footer"])

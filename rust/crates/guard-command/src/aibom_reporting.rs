@@ -40,8 +40,8 @@ pub use store_rows::{
 
 #[path = "aibom_reporting/redaction.rs"]
 mod redaction;
-pub use redaction::_aggregate_redaction_report;
 use redaction::value_display;
+pub use redaction::{RedactionReport, _aggregate_redaction_report};
 #[path = "aibom_reporting/rendering.rs"]
 mod rendering;
 use rendering::py_round_f64;

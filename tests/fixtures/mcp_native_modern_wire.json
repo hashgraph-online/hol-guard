@@ -1,0 +1,18 @@
+{
+  "protocol": "2026-07-28",
+  "initial": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+  "metadata": {
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+        "name": "hol-plugin-scanner",
+        "version": "3.63.0"
+      },
+      "io.modelcontextprotocol/clientCapabilities": {
+        "extensions": {
+          "io.modelcontextprotocol/skills": {}
+        }
+      }
+    }
+  }
+}

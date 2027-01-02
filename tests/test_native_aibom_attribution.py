@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from codex_plugin_scanner.guard import native_aibom_attribution as bridge
 
 
@@ -316,29 +315,35 @@ def test_stored_export_does_not_cache_a_partial_selected_failure(
 
 
 @pytest.mark.parametrize(
-    ("command", "builder", "kind"),
+    ("command", "builder", "kind", "error_kind"),
     [
-        ("inventory", "build_inventory_json_payload", "inventory"),
-        ("status", "build_aibom_status_payload", "aibom.status"),
-        ("sync", "sync_aibom_snapshots", "aibom.sync"),
-        ("export", "build_aibom_export_payload", "aibom"),
+        ("inventory", "build_inventory_json_payload", "inventory", "attribution"),
+        ("inventory", "build_inventory_json_payload", "inventory", "summary"),
+        ("status", "build_aibom_status_payload", "aibom.status", "attribution"),
+        ("sync", "sync_aibom_snapshots", "aibom.sync", "attribution"),
+        ("export", "build_aibom_export_payload", "aibom", "attribution"),
     ],
 )
 def test_cli_selected_attribution_failure_has_structured_error(
-    monkeypatch: pytest.MonkeyPatch, command: str, builder: str, kind: str
+    monkeypatch: pytest.MonkeyPatch, command: str, builder: str, kind: str, error_kind: str
 ) -> None:
     import argparse
     from unittest.mock import Mock
 
     from codex_plugin_scanner.guard.cli import commands_dispatch_records as dispatch
+    from codex_plugin_scanner.guard.native_aibom_summaries import NativeAibomSummariesError
 
-    error = bridge.NativeAibomAttributionError("native_aibom_attribution_unavailable")
+    error = (
+        bridge.NativeAibomAttributionError("native_aibom_attribution_unavailable")
+        if error_kind == "attribution"
+        else NativeAibomSummariesError("native_aibom_report_presentation_unavailable")
+    )
     monkeypatch.setattr(dispatch, builder, Mock(side_effect=error))
     monkeypatch.setattr(dispatch, "_require_guard_store", Mock())
     monkeypatch.setattr(dispatch, "_require_guard_context", Mock())
     emit = Mock()
     monkeypatch.setattr(dispatch, "_emit", emit)
-    args = argparse.Namespace(json=True, aibom_command=command, sync=False)
+    args = argparse.Namespace(json=True, aibom_command=command, sync=error_kind == "summary")
     if command == "inventory":
         result = dispatch._run_guard_inventory_command(args)
     else:

@@ -7,12 +7,38 @@ schema. Validation is from the existing offline bundled validators.
 
 import base64
 import json
+import math
+from decimal import Decimal, InvalidOperation
 
 from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
-from codex_plugin_scanner.mcp_discovery_frames import _finite_number
 from codex_plugin_scanner.mcp_skill_integrity import _same_metadata
 from codex_plugin_scanner.mcp_tool_schema import SchemaAnalyzerUnavailableError, valid_tool_schemas
 from codex_plugin_scanner.skill_frontmatter import parse_skill_metadata
+
+
+class _RoundedFraction(float):
+    """Preserve a JSON number that would change on a float round trip."""
+
+    def __new__(cls, exact: Decimal) -> "_RoundedFraction":
+        return super().__new__(cls, float(exact))
+
+    def __init__(self, exact: Decimal) -> None:
+        self.exact: Decimal = exact
+
+
+def _finite_number(literal: str) -> float:
+    value = float(literal)
+    if not math.isfinite(value):
+        raise ValueError("MCP stdio output contains a non-finite number")
+    # Preserve values which would change on a JSON round trip, including
+    # fractional durations that round to whole numbers.
+    try:
+        exact = Decimal(literal)
+    except InvalidOperation as exc:
+        raise ValueError("MCP stdio number exceeds decimal limits") from exc
+    if exact != Decimal(repr(value)):
+        return _RoundedFraction(exact)
+    return value
 
 
 def decode(text):

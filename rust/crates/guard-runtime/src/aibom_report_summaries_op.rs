@@ -193,6 +193,109 @@ fn render_cell_fragment(cell: &AibomReportCellFragmentV1) -> Result<String, Stri
     Ok(output)
 }
 
+pub(crate) const DISPLAY_FEATURE: &str = "native-aibom-report-display-v1";
+pub(crate) const DISPLAY_COMMAND: &str = "aibom-report-display";
+const DISPLAY_SCHEMA: &str = "guard.aibom-report-display.v1";
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Display {
+    schema: String,
+    operation: DisplayOperation,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum DisplayOperation {
+    Redaction {
+        state: Option<guard_command::aibom_reporting::RedactionReport>,
+        observations: Vec<RedactionObservation>,
+    },
+    Frame {
+        layer: Map<String, Value>,
+        trust: Map<String, Value>,
+    },
+    Rows {
+        rows: Vec<guard_contracts::AibomReportMarkdownRowV1>,
+    },
+    Fragment {
+        cell: AibomReportCellFragmentV1,
+    },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RedactionObservation {
+    snapshot: Option<guard_contracts::AibomReportRedactionV1>,
+    items: Vec<[bool; 2]>,
+}
+
+pub(crate) fn project_display(bytes: &[u8]) -> Result<Value, String> {
+    use sha2::{Digest, Sha256};
+    if bytes.len() > 512 * 1024 {
+        return Err(invalid());
+    }
+    let input: Display = serde_json::from_slice(bytes).map_err(|_| invalid())?;
+    if input.schema != DISPLAY_SCHEMA {
+        return Err(invalid());
+    }
+    let result = match input.operation {
+        DisplayOperation::Redaction {
+            state,
+            observations,
+        } => {
+            let mut state = state.unwrap_or_default();
+            if !state.valid_state() {
+                return Err(invalid());
+            }
+            for observation in observations {
+                if let Some(snapshot) = observation.snapshot {
+                    state.observe_snapshot(snapshot.raw_values_included, snapshot.field_names);
+                }
+                for [truth, links] in observation.items {
+                    state.observe_item(truth, links);
+                }
+            }
+            if !state.valid_state() {
+                return Err(invalid());
+            }
+            Value::Object(state.into_map())
+        }
+        DisplayOperation::Frame { layer, trust } => {
+            let payload = Map::from_iter([
+                ("layer_summary".into(), Value::Object(layer)),
+                ("trust_summary".into(), Value::Object(trust)),
+                ("artifacts".into(), Value::Array(Vec::new())),
+            ]);
+            let (header, _, footer) = markdown_parts(&payload);
+            json!({"header":header, "footer":footer})
+        }
+        DisplayOperation::Rows { rows } => {
+            let artifacts = rows
+                .into_iter()
+                .map(|row| {
+                    let [name, harness, kind, scope, verdict] = row.cells;
+                    json!({"artifact_name":name, "harness":harness, "artifact_type":kind,
+                       "source_scope":scope, "trust_verdict":verdict, "present":row.present})
+                })
+                .collect();
+            let (_, body, _) = markdown_parts(&Map::from_iter([(
+                "artifacts".into(),
+                Value::Array(artifacts),
+            )]));
+            json!({"body":body})
+        }
+        DisplayOperation::Fragment { cell } => json!({"body":render_cell_fragment(&cell)?}),
+    };
+    let reply = json!({"schema":DISPLAY_SCHEMA,
+        "request_sha256":format!("{:x}",Sha256::digest(bytes)), "result":result});
+    if serde_json::to_vec(&reply).map_err(|_| invalid())?.len() >= crate::MAX_NATIVE_RESPONSE_BYTES
+    {
+        return Err(invalid());
+    }
+    Ok(reply)
+}
+
 #[cfg(test)]
 #[path = "aibom_report_summaries_op_tests.rs"]
 mod tests;

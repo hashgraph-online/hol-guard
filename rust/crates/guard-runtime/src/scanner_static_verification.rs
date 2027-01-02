@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub(crate) const FEATURE: &str = "native-scanner-static-verification-v1";
+pub(crate) const CHUNK_FEATURE: &str = "native-scanner-static-verification-chunks-v1";
 pub(crate) const COMMAND: &str = "scanner-static-verification";
 const SCHEMA: &str = "guard.scanner-static-verification.v1";
 const INVALID: &str = "invalid scanner static verification request";
@@ -99,6 +100,8 @@ struct Request {
     schema: String,
     manifest: Option<Manifest>,
     marketplace: Marketplace,
+    #[serde(default)]
+    marketplace_offset: usize,
 }
 
 #[derive(Serialize)]
@@ -261,7 +264,7 @@ fn manifest_cases(manifest: Manifest) -> Vec<Case> {
     rows
 }
 
-fn marketplace_cases(marketplace: Marketplace) -> Result<Vec<Case>, &'static str> {
+fn marketplace_cases(marketplace: Marketplace, offset: usize) -> Result<Vec<Case>, &'static str> {
     let c = |name, passed, message, classification| {
         case("marketplace", name, passed, message, classification)
     };
@@ -296,7 +299,7 @@ fn marketplace_cases(marketplace: Marketplace) -> Result<Vec<Case>, &'static str
             plugins,
         } => (legacy, name, plugins),
     };
-    if plugins.len() > MAX_ROWS {
+    if plugins.len() > MAX_ROWS || offset.checked_add(plugins.len()).is_none() {
         return Err(INVALID);
     }
     let pass = if legacy { "compatibility" } else { "pass" };
@@ -332,7 +335,8 @@ fn marketplace_cases(marketplace: Marketplace) -> Result<Vec<Case>, &'static str
     rows.push(c("plugins listed", true, "plugins found", "pass"));
     let mut discovery_issues = Vec::new();
     let mut policy_issues = Vec::new();
-    for (index, plugin) in plugins.into_iter().enumerate() {
+    for (local_index, plugin) in plugins.into_iter().enumerate() {
+        let index = offset + local_index;
         let (discovery, policy, category) = match plugin {
             Plugin::NotObject {} => {
                 discovery_issues.push(format!("plugin[{index}] must be an object"));
@@ -401,7 +405,10 @@ pub(crate) fn project(bytes: &[u8]) -> Result<Value, String> {
         return Err(INVALID.into());
     }
     let mut rows = request.manifest.map(manifest_cases).unwrap_or_default();
-    rows.extend(marketplace_cases(request.marketplace)?);
+    rows.extend(marketplace_cases(
+        request.marketplace,
+        request.marketplace_offset,
+    )?);
     Ok(
         json!({"schema": SCHEMA, "request_sha256": hex::encode(Sha256::digest(bytes)), "cases": rows}),
     )

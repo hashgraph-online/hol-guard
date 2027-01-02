@@ -13,7 +13,7 @@
 //! `/requests/<id>` hands that request to Desktop, so a relayed approval link
 //! still reaches the app even when it lost its signed code on the way.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -62,12 +62,21 @@ const DESKTOP_REQUESTS_META: &str = "<meta name=\"guard-desktop-requests\" conte
 const NO_STORE: &str =
     "Cache-Control: no-store, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n";
 
+/// The page's own script; without it the page cannot start.
+const PAGE_SCRIPT: &str = "assets/guard-dashboard.js";
+
 struct Bundle {
     /// `index.html` and `assets/`, which the build fingerprint covers.
     files: HashMap<String, Vec<u8>>,
     /// The root icons and `brand/`, read only from inside the directory.
     public: HashMap<String, Vec<u8>>,
     build: Option<String>,
+}
+
+impl Bundle {
+    fn has_page(&self) -> bool {
+        self.files.contains_key("index.html") && self.files.contains_key(PAGE_SCRIPT)
+    }
 }
 
 static PINNED: LazyLock<Mutex<HashMap<PathBuf, Arc<Bundle>>>> =
@@ -123,6 +132,15 @@ pub(super) fn respond(
 /// The pinned bundle's fingerprint, or `None` when no dashboard is bundled.
 pub(super) fn build_id(static_dir: &Path) -> Option<String> {
     pinned(static_dir).build.clone()
+}
+
+/// Every file served from `static_dir` by its relative path, or `None` when
+/// the page itself is missing. Nothing is pinned.
+pub(super) fn served_files(static_dir: &Path) -> Option<BTreeMap<String, Vec<u8>>> {
+    let bundle = read_bundle(static_dir);
+    bundle
+        .has_page()
+        .then(|| bundle.files.into_iter().chain(bundle.public).collect())
 }
 
 fn pinned(static_dir: &Path) -> Arc<Bundle> {
@@ -248,10 +266,7 @@ fn static_file(static_dir: &Path, relative: &str, dashboard_build: Option<&str>)
 /// `_write_dashboard_shell`.
 fn shell(static_dir: &Path, dashboard_build: Option<&str>, desktop: bool) -> Vec<u8> {
     let bundle = pinned(static_dir);
-    let (Some(index), true) = (
-        bundle.files.get("index.html"),
-        bundle.files.contains_key("assets/guard-dashboard.js"),
-    ) else {
+    let (Some(index), true) = (bundle.files.get("index.html"), bundle.has_page()) else {
         return super::json_response(
             503,
             &serde_json::json!({"error": "dashboard_bundle_missing"}),

@@ -395,6 +395,7 @@ pub(super) fn schedule(
     let Some(key) = claim(caller) else {
         return json!({"scheduled": false});
     };
+    super::keep_dashboard_for_worker(caller, &mut worker_request);
     worker_request.insert("op".to_owned(), json!("recover"));
     worker_request.insert("reservation".to_owned(), json!(key));
     for field in [

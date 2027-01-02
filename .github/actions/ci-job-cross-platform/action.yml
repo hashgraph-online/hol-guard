@@ -38,15 +38,36 @@ runs:
       save-cache: false
   - run: uv sync --frozen --no-dev --group ci-test --python ${{ inputs.python-version }}
     shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
-  - name: Run cross-platform Guard regressions
-    run: uv run --no-sync pytest tests/test_cli.py tests/test_verification.py tests/test_action_runner.py --tb=short
-    shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
-  - name: Download the CI-built Windows native runtime for skill tests
+  - name: Download this run's Windows native runtime
     if: runner.os == 'Windows'
     uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
     with:
       name: windows-native-runtime
       path: ${{ runner.temp }}/hol-guard-native-runtime
+  - name: Download this run's macOS native runtime
+    if: runner.os == 'macOS'
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: macos-native-runtime
+      path: ${{ runner.temp }}/hol-guard-native-runtime
+  - name: Link and expose this run's macOS runtime
+    if: runner.os == 'macOS'
+    shell: bash
+    run: |
+      runtime="$RUNNER_TEMP/hol-guard-native-runtime"
+      if [ ! -f "$runtime/hol-guard-runtime" ]; then
+        zstd -d -q --rm "$runtime/hol-guard-runtime.bundle.zst"
+        python scripts/ci/darwin_cross.py link --bundle "$runtime/hol-guard-runtime.bundle" --output "$runtime/hol-guard-runtime"
+        rm "$runtime/hol-guard-runtime.bundle"
+      fi
+      chmod 0755 "$runtime/hol-guard-runtime"
+  - name: Run cross-platform Guard regressions
+    env:
+      HOL_GUARD_NATIVE_BINARY: ${{ runner.temp }}/hol-guard-native-runtime/hol-guard-runtime${{ runner.os == 'Windows' && '.exe' || '' }}
+      HOL_GUARD_NATIVE: force
+      HOL_GUARD_NATIVE_REGRESSION: "1"
+    run: uv run --no-sync pytest tests/test_cli.py tests/test_verification.py tests/test_action_runner.py --tb=short
+    shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
   - name: Run cross-platform skill-directory identity regressions
     # Both platforms replay the real native skill operation; macOS uses its
     # dedicated native-runtime job and Windows reuses the existing artifact.

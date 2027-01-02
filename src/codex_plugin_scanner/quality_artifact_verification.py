@@ -23,8 +23,10 @@ _DEADLINE_SECONDS = 5.0
 class QualityArtifactProjectionError(RuntimeError):
     """A selected native projector failed to produce a safe artifact."""
 
-    def __init__(self) -> None:
-        super().__init__("Submission artifact not written: native verification summary unavailable.")
+    def __init__(
+        self, message: str = "Submission artifact not written: native verification summary unavailable."
+    ) -> None:
+        super().__init__(message)
 
 
 class VerificationSummaryContractError(RuntimeError):

@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.integrations.scanner_subprocess import ScannerProcessResult
-from codex_plugin_scanner.mcp_stdio_protocol import _parse_mcp_messages
 from codex_plugin_scanner.mcp_stdio_verification import (
     _resolve_mcp_stdio_command,
     probe_mcp_stdio_server,
@@ -16,6 +15,7 @@ from codex_plugin_scanner.mcp_stdio_verification import (
 from codex_plugin_scanner.verification import verify_plugin
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name != "posix", reason="Requires POSIX child limits")
 @pytest.mark.parametrize("limit", ["RLIMIT_CPU", "RLIMIT_NOFILE", "RLIMIT_FSIZE", "RLIMIT_AS"])
 def test_stdio_refuses_unavailable_child_limits(tmp_path, monkeypatch, limit):
@@ -47,6 +47,7 @@ def test_stdio_missing_command_omits_input(tmp_path, monkeypatch):
     assert "fixture-private-value" not in str(failure)
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("failure_attempt", [1, 2])
 def test_stdio_redacts_launch_errors_on_both_attempts(tmp_path, monkeypatch, failure_attempt):
     calls = []
@@ -64,35 +65,6 @@ def test_stdio_redacts_launch_errors_on_both_attempts(tmp_path, monkeypatch, fai
     (failure,) = cases
     assert not failure.passed and failure.classification == "sandbox"
     assert "fixture-private-value" not in str(failure)
-
-
-def test_mcp_message_parser_accepts_line_and_content_length_frames() -> None:
-    line_message = '{"jsonrpc":"2.0","id":1,"result":{}}\n'
-    body = '{"jsonrpc":"2.0","id":2,"result":{"tools":[],"label":"é"}}'
-    framed_message = f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
-
-    messages = _parse_mcp_messages(line_message + framed_message)
-
-    assert [message["id"] for message in messages] == [1, 2]
-
-
-def test_mcp_message_parser_rejects_stdout_banners() -> None:
-    with pytest.raises(ValueError, match="non-JSON"):
-        _parse_mcp_messages('startup banner\n{"jsonrpc":"2.0","id":1,"result":{}}')
-
-
-def test_mcp_message_parser_honors_content_length_bytes() -> None:
-    body = b'{"jsonrpc":"2.0","id":1,"result":{"label":"\xc3\xa9"}}'
-    framed = b"Content-Length: " + str(len(body)).encode("ascii") + b"\r\n\r\n" + body
-
-    messages = _parse_mcp_messages(framed)
-
-    assert messages[0]["result"] == {"label": "é"}
-
-
-def test_mcp_message_parser_rejects_invalid_utf8() -> None:
-    with pytest.raises(ValueError, match="valid UTF-8"):
-        _parse_mcp_messages(b'{"jsonrpc":"2.0","id":1,"result":{"label":"\xff"}}')
 
 
 def test_verify_plugin_skips_stdio_execution_for_untrusted_servers(tmp_path: Path):
@@ -134,6 +106,7 @@ def test_verify_plugin_reports_stdio_servers_without_spawning_them(tmp_path: Pat
     assert any(case.message == expected_message for case in result.cases)
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize(
     ("discovery", "legacy_response_version", "expected_version"),
     [
@@ -189,6 +162,7 @@ def test_stdio_only_records_the_verified_protocol_version(
     assert discovery_case.passed == (expected_version is not None)
 
 
+@pytest.mark.usefixtures("native_hook_force")
 def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_path, monkeypatch):
     tools_result = {"ttlMs": 0, "cacheScope": "private", "resultType": "input_required", "tools": []}
     messages = [
@@ -224,6 +198,7 @@ def test_stdio_input_required_does_not_count_as_completed_modern_discovery(tmp_p
     assert json.loads(completed_trace.stdout)[1]["resultComplete"] is True
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("protocol_version", ["2026-07-28", "2025-11-25"])
 @pytest.mark.parametrize("cursor", ["private-fixture-page-token", ""])
 def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeypatch, protocol_version, cursor):
@@ -267,6 +242,7 @@ def test_stdio_paginated_discovery_reports_incomplete_evidence(tmp_path, monkeyp
     assert "hasNextPage" not in json.loads(completed_trace.stdout)[1]
 
 
+@pytest.mark.usefixtures("native_hook_force")
 def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, monkeypatch):
     def probe(_command, *, input_text, **_kwargs):
         request = json.loads(input_text.splitlines()[0])
@@ -292,6 +268,7 @@ def test_duplicate_stdio_lifecycle_replies_do_not_verify_discovery(tmp_path, mon
     assert trace is not None and trace.protocol_version is None
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("ping_first", [True, False])
 def test_legacy_server_requests_do_not_collide_with_discovery_replies(tmp_path, monkeypatch, ping_first):
     initialize = {"id": 1, "result": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}}}}
@@ -310,6 +287,7 @@ def test_legacy_server_requests_do_not_collide_with_discovery_replies(tmp_path, 
     assert trace is not None and trace.protocol_version == "2025-11-25"
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.parametrize("extra_bytes", [0, 1])
 def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, monkeypatch, extra_bytes):
     discovery = {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}}
@@ -347,6 +325,7 @@ def test_stdio_transcript_boundary_keeps_raw_content_out_of_reports(tmp_path, mo
         assert trace is not None and marker not in trace.stdout
 
 
+@pytest.mark.usefixtures("native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_behavior_verification_runs_redacted_read_only_stdio_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -464,6 +443,7 @@ def test_behavior_verification_keeps_virtualenv_launcher_path(tmp_path: Path) ->
     assert command[0] == str(launcher.absolute())
 
 
+@pytest.mark.usefixtures("native_hook_force")
 def test_stdio_does_not_credit_a_paginated_unadvertised_list(tmp_path, monkeypatch):
     messages = [
         {

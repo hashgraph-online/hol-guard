@@ -1,31 +1,10 @@
 //! Frozen receipt-owned declarations, preserving the existing SQLite objects.
 //! This is not the complete store bootstrap or the recovery snapshot.
 
-pub(super) const BASE: &str = r#"
-            create table if not exists runtime_receipts (
-              receipt_id text primary key,
-              harness text not null,
-              artifact_id text not null,
-              artifact_hash text not null,
-              policy_decision text not null,
-              capabilities_summary text not null default '',
-              changed_capabilities_json text not null,
-              provenance_summary text not null,
-              user_override text,
-              artifact_name text,
-              source_scope text,
-              scanner_evidence_json text not null default '[]',
-              timestamp text not null,
-              raw_command_text text
-            )
-            "#;
-pub(super) const ENVELOPE: &str = r#"
-            create table if not exists runtime_receipt_envelopes (
-              receipt_id text primary key references runtime_receipts(receipt_id) on delete cascade,
-              envelope_full_json text,
-              envelope_redacted_json text not null
-            )
-            "#;
+use crate::sqlite_schema_literals as shared;
+
+pub(super) const BASE: &str = shared::RECEIPT_BASE_0;
+pub(super) const ENVELOPE: &str = shared::RECEIPT_ENVELOPE_0;
 pub(super) const BINDING_COLUMN: &str = r#"command_extensions_json text check (command_extensions_json is null or length(command_extensions_json) between 2 and 2048)"#;
 pub(super) const NATIVE: &[&str] = &[
     r#"
@@ -115,27 +94,7 @@ pub(super) const V5: &[&str] = &[
               )
             "#,
     r#"drop table if exists runtime_receipts_new"#,
-    r#"
-            create table runtime_receipts_new (
-              receipt_id text primary key,
-              harness text not null,
-              artifact_id text not null,
-              artifact_hash text not null,
-              policy_decision text not null,
-              capabilities_summary text not null default '',
-              changed_capabilities_json text not null,
-              provenance_summary text not null,
-              user_override text,
-              artifact_name text,
-              source_scope text,
-              scanner_evidence_json text not null default '[]',
-              timestamp text not null,
-              diff_summary text,
-              approval_source text,
-              approval_request_id text,
-              raw_command_text text
-            )
-            "#,
+    shared::RECEIPT_V5_2,
     r#"
             insert into runtime_receipts_new (
               rowid, receipt_id, harness, artifact_id, artifact_hash, policy_decision,
@@ -151,7 +110,7 @@ pub(super) const V5: &[&str] = &[
             from runtime_receipts
             "#,
     r#"drop table runtime_receipts"#,
-    r#"alter table runtime_receipts_new rename to runtime_receipts"#,
+    shared::RECEIPT_V5_5,
 ];
 pub(super) const RECEIPT_INDEXES: &[&str] = &[
     r#"create index if not exists idx_receipts_timestamp_harness on runtime_receipts(timestamp, harness)"#,
@@ -161,147 +120,24 @@ pub(super) const RECEIPT_INDEXES: &[&str] = &[
     r#"create index if not exists idx_receipts_approval_request_decision on runtime_receipts(approval_request_id, policy_decision)"#,
 ];
 pub(super) const ROLLUP: &[&str] = &[
-    r#"
-        create table if not exists receipt_aggregate_totals (
-          totals_key text primary key,
-          total integer not null default 0,
-          allowed integer not null default 0,
-          blocked integer not null default 0,
-          reviewed integer not null default 0,
-          first_activity_at text,
-          last_activity_at text
-        )
-        "#,
-    r#"
-        create table if not exists receipt_daily_rollups (
-          day_key text primary key,
-          total integer not null default 0,
-          allowed integer not null default 0,
-          blocked integer not null default 0,
-          reviewed integer not null default 0
-        )
-        "#,
-    r#"
-        create table if not exists receipt_harness_rollups (
-          harness text primary key,
-          total integer not null default 0,
-          allowed integer not null default 0,
-          blocked integer not null default 0,
-          reviewed integer not null default 0
-        )
-        "#,
-    r#"
-        create table if not exists receipt_artifact_rollups (
-          artifact_key text primary key,
-          total integer not null default 0,
-          allowed integer not null default 0,
-          blocked integer not null default 0,
-          reviewed integer not null default 0
-        )
-        "#,
-    r#"
-        create table if not exists receipt_rollup_actions (
-          receipt_id text primary key references runtime_receipts(receipt_id) on delete cascade,
-          policy_decision text not null,
-          dirty integer not null default 0 check (dirty in (0, 1))
-        )
-        "#,
+    shared::RECEIPT_ROLLUP_0,
+    shared::RECEIPT_ROLLUP_1,
+    shared::RECEIPT_ROLLUP_2,
+    shared::RECEIPT_ROLLUP_3,
+    shared::RECEIPT_ROLLUP_4,
     r#"drop trigger if exists receipt_rollup_approval_update_dirty"#,
-    r#"
-        create trigger if not exists receipt_rollup_runtime_insert_dirty
-        after insert on runtime_receipts
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          values (new.receipt_id, new.policy_decision, 1)
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_runtime_authority_dirty
-        after update of policy_decision, approval_request_id on runtime_receipts
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          values (new.receipt_id, old.policy_decision, 1)
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_envelope_insert_dirty
-        after insert on runtime_receipt_envelopes
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.receipt_id = new.receipt_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_envelope_update_dirty
-        after update of envelope_full_json, envelope_redacted_json on runtime_receipt_envelopes
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.receipt_id = new.receipt_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_envelope_delete_dirty
-        after delete on runtime_receipt_envelopes
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.receipt_id = old.receipt_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_approval_insert_dirty
-        after insert on approval_requests
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.approval_request_id = new.request_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger receipt_rollup_approval_update_dirty
-        after update of status, resolution_action, resolved_at, policy_action,
-                        decision_v2_json, action_envelope_json on approval_requests
-        when old.status is not new.status
-          or old.resolution_action is not new.resolution_action
-          or old.resolved_at is not new.resolved_at
-          or old.policy_action is not new.policy_action
-          or old.decision_v2_json is not new.decision_v2_json
-          or old.action_envelope_json is not new.action_envelope_json
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.approval_request_id = new.request_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
-    r#"
-        create trigger if not exists receipt_rollup_approval_delete_dirty
-        after delete on approval_requests
-        begin
-          insert into receipt_rollup_actions (receipt_id, policy_decision, dirty)
-          select r.receipt_id, r.policy_decision, 1
-          from runtime_receipts r
-          where r.approval_request_id = old.request_id
-          on conflict(receipt_id) do update set dirty = 1;
-        end
-        "#,
+    shared::RECEIPT_ROLLUP_6,
+    shared::RECEIPT_ROLLUP_7,
+    shared::RECEIPT_ROLLUP_8,
+    shared::RECEIPT_ROLLUP_9,
+    shared::RECEIPT_ROLLUP_10,
+    shared::RECEIPT_ROLLUP_11,
+    shared::RECEIPT_ROLLUP_12,
+    shared::RECEIPT_ROLLUP_13,
 ];
 pub(super) const ROLLUP_INDEXES: &[&str] = &[
-    r#"create index if not exists idx_receipt_daily_rollups_day on receipt_daily_rollups(day_key)"#,
-    r#"create index if not exists idx_receipt_harness_rollups_total on receipt_harness_rollups(total desc)"#,
-    r#"create index if not exists idx_receipt_artifact_rollups_total on receipt_artifact_rollups(total desc)"#,
-    r#"create index if not exists idx_receipt_rollup_actions_dirty on receipt_rollup_actions(dirty) where dirty = 1"#,
+    shared::RECEIPT_ROLLUP_INDEXES_0,
+    shared::RECEIPT_ROLLUP_INDEXES_1,
+    shared::RECEIPT_ROLLUP_INDEXES_2,
+    shared::RECEIPT_ROLLUP_INDEXES_3,
 ];

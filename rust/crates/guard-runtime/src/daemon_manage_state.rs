@@ -469,6 +469,7 @@ pub(super) fn schedule_ensure(
     let Some(key) = wake_claim(caller) else {
         return predicted;
     };
+    super::keep_dashboard_for_worker(caller, &mut worker_request);
     worker_request.insert("op".to_owned(), json!("ensure"));
     worker_request.insert("wake".to_owned(), json!(key));
     for field in [

@@ -7,10 +7,22 @@ mod project_brief;
 mod questions;
 pub(crate) use questions::Endpoint;
 
+fn match_inbox_field(actual: &str, expected: &str) -> Result<(), (u16, Value)> {
+    if actual != expected {
+        return Err((409, json!({"error":"inbox_mismatch"})));
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Step {
     CheckConnection {},
+    CheckInbox {
+        profile_id: String,
+        network_id: String,
+        device_key_id: Option<String>,
+    },
     ListTeammates {},
     SetTeammateAccess {
         handle: String,
@@ -156,6 +168,14 @@ fn setup(home: &Path, input: &[u8]) -> Reply {
         json!({"profile_version":1,"scope":profiles::scope(&owner),"profile_id":profile});
     match step {
         Step::CheckConnection {} => Err(invalid()),
+        Step::CheckInbox {
+            profile_id,
+            network_id,
+            device_key_id,
+        } => {
+            match_inbox_field(profile, &profile_id)?;
+            questions::check_inbox(home, &owner, &network_id, device_key_id.as_deref())
+        }
         action @ (Step::ListTeammates {}
         | Step::SetTeammateAccess { .. }
         | Step::SetTeammateNote { .. }

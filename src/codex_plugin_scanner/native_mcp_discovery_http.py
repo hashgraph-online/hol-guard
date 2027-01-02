@@ -11,10 +11,7 @@ from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
 from codex_plugin_scanner.mcp_tool_schema import SchemaAnalyzerUnavailableError
 from codex_plugin_scanner.version import __version__
 
-from .mcp_stdio_capabilities import SESSION_VERSIONS
-from .mcp_stdio_protocol import _mcp_probe_input, _mcp_responses_by_id, _parse_mcp_messages
 from .native_mcp_discovery_callbacks import analyzer_verdict, valid_digest
-from .native_mcp_discovery_compat import PassiveHistory, deep_json
 from .native_mcp_discovery_session import NativeDiscoveryExchange
 from .native_mcp_discovery_transport import (
     DiscoveryUnavailableError,
@@ -75,11 +72,7 @@ def discover_native(client, version: str, transport: PinnedDiscoveryTransport) -
             raise TimeoutError
         return transport.call(wire, deadline=client.deadline)
 
-    from .mcp_http_discovery import accept_observed_http_reply, complete_observed_http
-
     session = NativeDiscoveryExchange(call, version, __version__)
-    history = PassiveHistory()
-    compatible_pages = None
     outgoing = session.initial
     transcript = b""
     advertised: set[str] = set()
@@ -107,34 +100,6 @@ def discover_native(client, version: str, transport: PinnedDiscoveryTransport) -
             if len(body) > CAP - len(transcript) - 1:
                 raise DiscoveryUnavailableError("HTTP discovery reply exceeds limit")
             expected = transcript if method == "notifications/initialized" else transcript + body + b"\n"
-            if compatible_pages is None and method != "notifications/initialized" and deep_json(body):
-                # The endpoint reply has already been observed. Reconstruct
-                # only parser state from prior rounds, never repeat an exchange.
-                observed = accept_observed_http_reply(body, version, method, request_id, advertised)
-                migrated = history.restore(expected, version, None)
-                if migrated is None or session.initial != _mcp_probe_input(version).encode():
-                    raise DiscoveryUnavailableError("Unsupported deep HTTP discovery state")
-                if request_id != 1:
-                    previous = _mcp_responses_by_id(
-                        _parse_mcp_messages(transcript, session=version in SESSION_VERSIONS)
-                    )
-                    lifecycle = previous.get(1, {}).get("result")
-                    caps = lifecycle.get("capabilities") if isinstance(lifecycle, dict) else None
-                    if not isinstance(caps, dict):
-                        raise DiscoveryUnavailableError("HTTP discovery capability history invalid")
-                    historic = set(caps).intersection(("tools", "prompts", "resources"))
-                    historic.update(field for field in ("tasks", "skills") if field in migrated.requests)
-                    if historic != advertised:
-                        raise DiscoveryUnavailableError("HTTP capability history disagrees with issued frames")
-                compatible_pages = migrated
-                advertised = observed
-                transcript = expected
-                continue
-            if compatible_pages is not None:
-                if method != "notifications/initialized":
-                    advertised = accept_observed_http_reply(body, version, method, request_id, advertised)
-                    transcript = expected
-                continue
             receipt = _request(
                 call,
                 "http_exchange",
@@ -155,16 +120,7 @@ def discover_native(client, version: str, transport: PinnedDiscoveryTransport) -
                 advertised = _fields(receipt["advertised"])
             elif receipt["advertised"] is not None:
                 raise DiscoveryUnavailableError("Unexpected HTTP capability evidence")
-        if compatible_pages is not None:
-            outgoing, done = compatible_pages.advance(transcript)
-            if len(compatible_pages.sent_ids) == 1:
-                raise DiscoveryUnavailableError("Historical HTTP lifecycle incomplete")
-            advertised.update(field for field in ("tasks", "skills") if field in compatible_pages.requests)
-            if done or not outgoing:
-                break
-            continue
         outgoing, done = session.advance(transcript)
-        history.remember(transcript, (outgoing, done))
         state = session.state
         if state is None or not isinstance(state.get("page"), dict):
             raise DiscoveryUnavailableError("Native HTTP lifecycle state unavailable")
@@ -189,8 +145,6 @@ def discover_native(client, version: str, transport: PinnedDiscoveryTransport) -
                 advertised.add(req["field"])
         if done or not outgoing:
             break
-    if compatible_pages is not None:
-        return complete_observed_http(transcript, compatible_pages, version, advertised, client.deadline)
     state = session.state
     if state is None or not isinstance(state.get("page"), dict):
         raise DiscoveryUnavailableError("Native HTTP final state unavailable")

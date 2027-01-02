@@ -80,7 +80,9 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
     (finding,) = [f for f in report.findings if f.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"]
     if case == "second":
         assert finding.review_gap is not None and finding.review_gap.value == "credential-destination"
-        scan = ScanResult(score=0, grade="F", categories=(), timestamp="", plugin_dir=str(tmp_path), findings=(finding,))
+        scan = ScanResult(
+            score=0, grade="F", categories=(), timestamp="", plugin_dir=str(tmp_path), findings=(finding,)
+        )
         run = json.loads(format_sarif(scan))["runs"][0]
         assert run["tool"]["driver"]["rules"][0]["shortDescription"]["text"] == "Review credential handling"
         assert run["results"][0]["properties"]["reviewGap"] == "credential-destination"
@@ -148,7 +150,7 @@ def test_live_cisco_mcp_scan_on_bad_plugin() -> None:
     assert integration.findings_count == len(cisco_findings)
 
 
-@pytest.mark.usefixtures("cisco_mcp_installed")
+@pytest.mark.usefixtures("cisco_mcp_installed", "native_hook_force")
 @pytest.mark.skipif(os.name == "nt", reason="network-denied containment is unavailable on Windows")
 def test_live_high_confidence_calibration() -> None:
     report = run_calibration(include_behavior=True)

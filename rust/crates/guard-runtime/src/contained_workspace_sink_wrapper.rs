@@ -162,7 +162,7 @@ fn wrapped(
             return run_workspace_contained(payload, &root, authority, receipt, signals);
         }
         if let Some(route) = readonly::readonly_route(receipt) {
-            if route.1 == readonly::NODE_TOOL_PROFILE
+            if readonly::nested::carries(route)
                 && root == workspace
                 && readonly::nested::eligible(&peeled.core, &root, &peeled.directory)
             {
@@ -170,6 +170,7 @@ fn wrapped(
                 let nested = readonly::nested::Nested {
                     original: payload,
                     directory: &peeled.directory,
+                    route,
                 };
                 return bounded(peeled.output.as_ref(), signals, || {
                     readonly::run(Some(nested), &asked, &root, authority, route, signals)
@@ -335,7 +336,7 @@ const DEADLINE_REASON: &str = "pytest_restricted_timeout";
 #[cfg(test)]
 use crate::contained_wrapper_plan_op::status;
 
-/// A nested read-only tool must pass the same directory check at launch.
+/// A nested tool or build must pass the same directory check at launch.
 pub(super) fn route_core(
     command: &str,
     workspace: &str,

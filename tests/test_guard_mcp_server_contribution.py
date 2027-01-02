@@ -915,6 +915,59 @@ def test_cairnmind_stays_inert_until_local_admin_enable() -> None:
     assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
 
 
+def test_synai_contribution_is_external_opt_in_and_gates_subprocess_tool() -> None:
+    """Keep SynAI external, opt-in, direct-command, and review-gated for synai_blood_check and unlisted tools."""
+    manifest = _FILESYSTEM.with_name("mcp.synai.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.synai"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "direct-command", "command": "synai-mcp"}
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert "allow" not in declared.values()
+    assert declared == {
+        "synai_export_manifest": "inherit",
+        "synai_check_graph": "inherit",
+        "synai_route_profile": "inherit",
+        "synai_generate_opencode_config": "inherit",
+        "synai_validate_effects": "inherit",
+        "synai_export_blood_stub": "inherit",
+        "synai_blood_check": "review",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "synai_blood_check") == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_synai_stays_inert_until_local_admin_enable() -> None:
+    """Keep SynAI direct-command defaults inert until a local administrator enables the catalog entry."""
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/synai-mcp",
+        args=(),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="synai",
+        tool_name="synai_blood_check",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    catalog_id = "command.mcp-synai"
+    assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
 def test_obscrawl_pack_requires_review_after_local_enablement() -> None:
     """Require review for archive writes after an administrator enables ObsCrawl."""
     identity = build_mcp_server_identity(
