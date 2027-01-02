@@ -43,7 +43,16 @@ fn cluster_file_spelled(command: &str, cwd: Option<&str>) -> Option<String> {
         let program = words.iter().find(|word| {
             !listed(KEYWORDS, word) && assignment(&word.chars().collect::<Vec<_>>()).is_none()
         });
-        !words.iter().any(|word| word.contains(['(', '`']))
+        // A bracket inside one single-quoted word, such as a search pattern, runs nothing.
+        let quoted = |word: &str| {
+            word.len() > 1
+                && word.starts_with('\'')
+                && word.ends_with('\'')
+                && word.matches('\'').count() == 2
+        };
+        !words
+            .iter()
+            .any(|word| word.contains(['(', '`']) && !quoted(word))
             && program.is_none_or(|word| {
                 let base = word.rsplit('/').next().unwrap_or(word);
                 listed(STAYING_PROGRAMS, base)

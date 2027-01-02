@@ -131,6 +131,7 @@ fn a_cluster_file_named_from_the_home_directory_is_followed() {
             "export KUBECONFIG=~/clusters/web.yaml; kubectl get pods -A",
             "export KUBECONFIG=~/clusters/web.yaml && kubectl -n web get pods",
             "export KUBECONFIG=$HOME/clusters/web.yaml; kubectl get pods -A",
+            "export KUBECONFIG=~/clusters/web.yaml; kubectl logs web-1 | rg '(a|b)' | tail -5",
             "export KUBECONFIG=\"$HOME/clusters/web.yaml\" && kubectl get pods -A | head -5",
             "kubectl --kubeconfig ~/clusters/web.yaml get pods -A",
         ],
@@ -152,6 +153,8 @@ fn a_cluster_file_setting_does_not_hide_a_change_or_an_untrusted_file() {
             "export KUBECONFIG=~/clusters/plugin.yaml; kubectl get pods",
             "export KUBECONFIG=$HOME/clusters/plugin.yaml; kubectl get pods",
             "kubectl --kubeconfig ~/clusters/plugin.yaml get pods",
+            // The quoted program runs another that could make the folder.
+            "awk 'BEGIN{system(\"mkdir ./~\")}'; export KUBECONFIG=~/clusters/web.yaml; kubectl get pods",
             // HOME no longer names the declared home.
             "export HOME=/srv; export KUBECONFIG=$HOME/clusters/web.yaml; kubectl get pods",
             "export KUBECONFIG=~/clusters/web.yaml HOME=/srv; kubectl --kubeconfig ~/clusters/web.yaml get pods",
@@ -190,6 +193,7 @@ fn a_program_kept_with_its_options_is_written_out() {
             "K=\"kubectl -n web\"; ${=K} get pods; ${=K} logs web-1 --tail=20 | tail -5",
             "K=\"kubectl --kubeconfig $HOME/clusters/web.yaml -n web\"; ${=K} get pods",
             "K='kubectl -n web' && ${=K} get deploy web",
+            "date; K=\"kubectl -n web\"; ${=K} rollout status deploy/web",
             "K=\"kubectl -n web\"; for p in web-1 web-2; do ${=K} get pod $p; done",
         ],
         true,
@@ -221,6 +225,10 @@ fn a_program_kept_with_its_options_keeps_its_stops() {
             // The status a later step reads is the setting's, not an earlier step's.
             "false; K=\"kubectl -n web\"; echo $?; ${=K} get pods",
             "false; K=\"kubectl -n web\"; echo ${?}; ${=K} get pods",
+            "false; K=\"kubectl -n web\"; echo $status; ${=K} get pods",
+            "false; K=\"kubectl -n web\"; echo ${pipestatus[1]}; ${=K} get pods",
+            "false; K=\"kubectl -n web\"; echo ${PIPESTATUS[0]}; ${=K} get pods",
+            "false; K=\"kubectl -n web\"; echo ${#pipestatus}; ${=K} get pods",
             // zsh would run a program whose own name holds the spaces.
             "K=\"kubectl -n web\"; $K get pods",
             "K=\"kubectl -n web\"; ${K} get pods",

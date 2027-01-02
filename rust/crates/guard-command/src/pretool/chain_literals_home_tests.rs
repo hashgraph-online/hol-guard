@@ -145,7 +145,7 @@ fn a_cluster_file_beside_a_step_that_could_make_or_leave_a_folder_keeps_its_tild
     let home = directory("cluster-home");
     let folder = directory("cluster-folder");
     let (h, cwd) = (home.to_str().unwrap(), folder.to_str());
-    for before in ["", "export WEB=1; ", "echo start; "] {
+    for before in ["", "export WEB=1; ", "echo start; ", "rg '(a|b)' log; "] {
         let command = format!("{before}export KUBECONFIG=~/web.yaml; kubectl get pods");
         assert_eq!(
             project(&command, h, cwd),
@@ -157,6 +157,7 @@ fn a_cluster_file_beside_a_step_that_could_make_or_leave_a_folder_keeps_its_tild
         "export WEB=$(mkdir '~'); ",
         "export WEB=`mkdir '~'`; ",
         "export WEB=$(mkdir '~') ",
+        "echo 'a'$(mkdir '~')'b'; ",
         "mkdir '~'; ",
         "cd /tmp; ",
     ] {

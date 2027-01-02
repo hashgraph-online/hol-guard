@@ -50,13 +50,7 @@ pub(super) fn project(command: &str) -> Option<String> {
     }
     // The setting leaves status 0, so a later read of the status would see an
     // earlier step's once the setting is dropped.
-    if position > 0
-        && (command.contains("$?")
-            || command.contains("${?")
-            || names_variable(command, |name| {
-                matches!(name, "status" | "pipestatus" | "PIPESTATUS")
-            }))
-    {
+    if position > 0 && reads_status(command) {
         return None;
     }
     let (name, value) = setting(&text(list[position].0[0][0]))?;
@@ -118,6 +112,26 @@ pub(super) fn project(command: &str) -> Option<String> {
     }
     out.extend(&chars[cursor..]);
     (out.len() <= super::MAX_COMMAND_CHARS).then_some(out)
+}
+
+/// Whether any expansion may read the last exit status: `$?`, `$status` or a
+/// pipeline's list, in braces or behind a flag, or any arithmetic.
+fn reads_status(command: &str) -> bool {
+    command.match_indices('$').any(|(at, _)| {
+        let rest = &command[at + 1..];
+        let rest = rest.strip_prefix('{').unwrap_or(rest);
+        let flagged = rest
+            .strip_prefix('(')
+            .and_then(|flags| flags.split_once(')'));
+        let rest = flagged.map_or(rest, |(_, rest)| rest);
+        let rest = rest.trim_start_matches(['=', '#', '^', '~', '!', '+']);
+        command[at..].starts_with("$((")
+            || command[at..].starts_with("$[")
+            || rest.starts_with('?')
+            || ["status", "pipestatus", "PIPESTATUS"]
+                .iter()
+                .any(|name| rest.starts_with(name))
+    })
 }
 
 /// `NAME="PROGRAM WORD..."`: an ordinary name and two or more plain words the
