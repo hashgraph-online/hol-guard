@@ -27,14 +27,42 @@ fn a_package_managers_own_test_script_is_a_package_run() {
 #[test]
 fn a_package_test_runs_as_the_runner_its_script_spells() {
     let (_directory, workspace) = project(r#"{"scripts":{"test":"node --test"}}"#);
-    let (argv, kind) =
-        package_test(&words(&["npm", "test", "--", "a.test.js"]), &workspace).unwrap();
+    let (argv, kind, _) = package_test(
+        &words(&["npm", "test", "--", "a.test.js"]),
+        &workspace,
+        &workspace,
+    )
+    .unwrap();
     assert_eq!(argv, words(&["node", "--test", "a.test.js"]));
     assert_eq!(kind, Kind::NodeTest);
     let (_directory, workspace) = project(r#"{"scripts":{"test":"vitest run"}}"#);
-    let (argv, kind) = package_test(&words(&["npm", "test"]), &workspace).unwrap();
+    let (argv, kind, _) = package_test(&words(&["npm", "test"]), &workspace, &workspace).unwrap();
     assert_eq!(argv, words(&["vitest", "run"]));
     assert_eq!(kind, Kind::Vitest);
+}
+
+#[test]
+fn a_package_test_below_the_workspace_reads_its_own_manifest() {
+    let (_directory, workspace) = project(r#"{"scripts":{"test":"vitest run"}}"#);
+    let (own, bare) = (workspace.join("own"), workspace.join("bare"));
+    std::fs::create_dir(&own).unwrap();
+    std::fs::create_dir(&bare).unwrap();
+    let npm = words(&["npm", "test"]);
+    let script = |text: &str| {
+        let manifest = json!({ "scripts": { "test": text } }).to_string();
+        std::fs::write(own.join("package.json"), manifest).unwrap();
+    };
+    script("node --test");
+    let (argv, kind, from) = package_test(&npm, &workspace, &own).unwrap();
+    assert_eq!(from, own);
+    assert_eq!((argv, kind), (words(&["node", "--test"]), Kind::NodeTest));
+    // With no manifest of its own, the script runs where the manifest is.
+    let (argv, _, from) = package_test(&npm, &workspace, &bare).unwrap();
+    assert_eq!(from, workspace);
+    assert_eq!(argv, words(&["vitest", "run"]));
+    // A harmful script below is refused, whatever the workspace's own says.
+    script("node --test && rm -rf ../src");
+    assert!(package_test(&npm, &workspace, &own).is_err());
 }
 
 #[test]
@@ -47,7 +75,7 @@ fn a_package_test_the_runner_cannot_read_is_refused() {
     ] {
         let (_directory, workspace) = project(manifest);
         // The refusal keeps its own name, as Guard's own sink prints it.
-        let failure = package_test(&words(&["npm", "test"]), &workspace).unwrap_err();
+        let failure = package_test(&words(&["npm", "test"]), &workspace, &workspace).unwrap_err();
         assert_eq!(failure.reason, "package_test_invalid_command", "{manifest}");
     }
 }

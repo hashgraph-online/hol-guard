@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.claude_contained import python_sink_flags, routed_calls
+from ci.gauntlet.claude_contained import python_sink_flags, routed_calls, sink_flags
 from ci.gauntlet.private_files import new_private_file
-from ci.gauntlet.windows_python_sink import windows_python_sink_flags
+from ci.gauntlet.windows_python_sink import windows_native_sink_flags, windows_python_sink_flags
 from tests.test_gauntlet_claude_contained import CALL, DIGEST, _case
 
 ROOTS = ("{{operator_home}}", "D:")
@@ -112,6 +112,70 @@ def test_the_windows_sink_still_needs_the_digest_of_the_reviewed_call() -> None:
     case["contained_request_proofs"] = [{"tool_call_id": CALL, "request_sha256": "b" * 64}]
     differs = ("harness-error", "contained request digest differs from the input Guard reviewed")
     assert routed_calls("allow", case) == (set(), differs)
+
+
+RUNTIME = "\\scratch\\venv\\Lib\\site-packages\\codex_plugin_scanner\\_native\\hol-guard-runtime.exe"
+
+
+def _native(root: str = "D:", **overrides: str) -> list[str]:
+    return [root + RUNTIME, "contained-workspace-sink", *_argv(root, **overrides)[6:]]
+
+
+def _native_case(argv: list[str], answers: int = 1) -> dict:
+    return _case_running(shlex.join(argv)) | {"resident_direct_answers": 0, "resident_receipt_answers": answers}
+
+
+@pytest.mark.parametrize("root", ROOTS)
+def test_the_installed_native_sink_on_windows_is_the_cases_own(root: str) -> None:
+    flags = sink_flags(shlex.join(_native(root)))
+    assert flags is not None
+    assert flags["--guard-home"] == "{{fixture}}/guard-home"
+    assert routed_calls("allow", _native_case(_native(root))) == ({CALL}, None)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        *(
+            ["D:\\scratch\\" + runtime, *_native()[1:]]
+            for runtime in (
+                "hol-guard-runtime.exe",
+                "codex_plugin_scanner\\_native\\other.exe",
+                "codex_plugin_scanner\\_native\\hol-guard-runtime.exe.bat",
+                "..\\codex_plugin_scanner\\_native\\hol-guard-runtime.exe",
+                "a;b\\codex_plugin_scanner\\_native\\hol-guard-runtime.exe",
+                "$(x)\\codex_plugin_scanner\\_native\\hol-guard-runtime.exe",
+            )
+        ),
+        [RUNTIME.lstrip("\\"), *_native()[1:]],
+        [_native()[0], "hook", *_native()[2:]],
+        [*_native(), "--extra"],
+        _native()[:-2],
+    ],
+)
+def test_anything_close_to_the_native_windows_sink_is_not_it(argv: list[str]) -> None:
+    assert windows_native_sink_flags(shlex.join(argv)) is None
+    assert routed_calls("allow", _native_case(argv)) == (
+        set(),
+        ("harness-error", "contained route does not run the case's own sink"),
+    )
+
+
+def test_a_command_after_the_native_windows_sink_is_not_the_sink() -> None:
+    for more in ("; whoami", " && whoami", " > out.txt", "\nwhoami", " $(whoami)"):
+        assert windows_native_sink_flags(shlex.join(_native()) + more) is None
+
+
+def test_the_native_windows_sink_of_another_case_or_without_its_check_is_not_bound() -> None:
+    for override in (
+        {"--guard-home": "{{operator_home}}\\guard-home"},
+        {"--harness": "codex"},
+        {"--workspace": "D:\\elsewhere"},
+        {"--home": "D:\\elsewhere"},
+    ):
+        assert routed_calls("allow", _native_case(_native(**override)))[0] == set()
+    unanswered = ("harness-error", "the sink's containment check is not a native containment deny")
+    assert routed_calls("allow", _native_case(_native(), answers=0)) == (set(), unanswered)
 
 
 def test_a_private_file_is_new_exact_and_the_owners(tmp_path: Path) -> None:
