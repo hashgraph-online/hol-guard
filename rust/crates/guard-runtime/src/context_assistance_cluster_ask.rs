@@ -315,20 +315,35 @@ impl Engine {
         }
     }
 
-    /// Taking back a project an app answers from also ends this choice, so the
-    /// next worker never opens that project again on its own. Until the saved
-    /// choice is really gone, this worker refuses every app question.
-    pub(crate) fn forget_ask_for(&mut self, scope_id: &str) -> Result<(), RuntimeError> {
+    /// Whether an app answers questions from this project.
+    fn answers_from(&self, scope_id: &str) -> bool {
         let scope = self.scopes.get(scope_id);
         // A choice that can't be read might cover this project.
-        let covers = scope.is_some_and(|scope| {
+        scope.is_some_and(|scope| {
             saved(&self.home).map_or(true, |consent| {
                 consent.is_some_and(|c| {
                     c.workspace == scope.root.path() && c.apps.contains(&scope.app)
                 })
             })
-        });
-        if covers || self.ask_withheld {
+        })
+    }
+
+    /// An app that already answered no longer holds the question open, so
+    /// taking its project back has to stop the apps still answering.
+    pub(crate) fn end_questions_from(&mut self, runtime: &mut VerifiedRuntime, scope_id: &str) {
+        if self.answers_from(scope_id) {
+            let networks: Vec<_> = self.threads.keys().cloned().collect();
+            for network in networks {
+                self.end_app_question(runtime, &network);
+            }
+        }
+    }
+
+    /// Taking back a project an app answers from also ends this choice, so the
+    /// next worker never opens that project again on its own. Until the saved
+    /// choice is really gone, this worker refuses every app question.
+    pub(crate) fn forget_ask_for(&mut self, scope_id: &str) -> Result<(), RuntimeError> {
+        if self.answers_from(scope_id) || self.ask_withheld {
             self.ask_withheld = true;
             save(&self.home, None)?;
             self.ask_withheld = false;

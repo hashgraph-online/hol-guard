@@ -94,6 +94,9 @@ impl Engine {
         let retried = self.ask_withheld && !self.scopes.contains_key(id);
         #[cfg(not(feature = "agent_network_mls"))]
         let retried = false;
+        // Before the choice is erased: it says which project this one is.
+        #[cfg(feature = "agent_network_mls")]
+        self.end_questions_from(runtime, id);
         #[cfg(feature = "agent_network_mls")]
         let forgotten = forgotten.and(self.forget_ask_for(id));
         if !retried {
