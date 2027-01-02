@@ -97,6 +97,17 @@ impl Service {
             .transpose()
             .map_err(|_| "native_context_assistance_context_stale")?;
         let fence = policy.clone();
+        #[cfg(feature = "agent_network_mls")]
+        let input = {
+            let mut input = input;
+            if let Input::AskCluster { arguments, .. } = &mut input {
+                if arguments.recipient.is_some() {
+                    arguments.generation =
+                        Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+                }
+            }
+            input
+        };
         let result = actor.call(move |runtime, engine| engine.agent(runtime, input, policy));
         let current = crate::guard_config_load::context_assistance_config(home)
             .unwrap_or_else(|_| AssistanceSettings::unavailable("configuration_unavailable"));

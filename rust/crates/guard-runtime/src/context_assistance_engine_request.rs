@@ -41,6 +41,7 @@ pub(crate) enum Request {
         device_ref: String,
         workspace: PathBuf,
         apps: Vec<String>,
+        inbox: Option<thread::ask::InboxChoice>,
     },
     #[cfg(feature = "agent_network_mls")]
     StopClusterAsk {

@@ -161,6 +161,10 @@ impl Input {
 pub(crate) struct ClusterQuestion {
     pub(crate) text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recipient: Option<String>,
+    #[serde(skip)]
+    pub(crate) generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) question_id: Option<String>,
 }
 #[cfg(feature = "agent_network_mls")]

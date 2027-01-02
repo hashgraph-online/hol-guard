@@ -6,6 +6,10 @@ use serde::Serialize;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[path = "context_assistance_ask_choice.rs"]
+mod choice;
+pub(crate) use choice::InboxChoice;
+
 const WINDOW: u64 = 3600;
 /// A lost reply makes an app send the same question again this soon.
 const RETRY: u64 = 120;
@@ -24,6 +28,8 @@ struct Consent {
     apps: Vec<String>,
     /// The saved registrations. An app removed and added again needs a new choice.
     ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox: Option<choice::Grant>,
 }
 
 /// A question an app started. Only these can be read or followed up by an app,
@@ -153,8 +159,13 @@ fn current(home: &Path) -> Result<Option<Consent>, RuntimeError> {
     let apps: Vec<_> = consent.apps.iter().map(String::as_str).collect();
     let owner = crate::agent_network_local::draft_scope(home, &consent.network, &consent.device);
     let live = owner.as_deref() == Some(consent.owner.as_str())
-        && local_app_ids(home, &consent.network, &consent.device, &apps).as_ref()
-            == Some(&consent.ids);
+        && match &consent.inbox {
+            Some(grant) => grant.current(home, &consent.network),
+            None => {
+                local_app_ids(home, &consent.network, &consent.device, &apps).as_ref()
+                    == Some(&consent.ids)
+            }
+        };
     Ok(live.then_some(consent))
 }
 
@@ -172,7 +183,7 @@ pub(crate) fn status(home: &Path, network: &str, device: &str) -> Result<Value, 
     }
     Ok(match current(home)? {
         Some(c) if c.network == network => {
-            json!({"state":"on","apps":c.apps,"workspace":c.workspace})
+            json!({"state":"on","apps":c.apps,"workspace":c.workspace,"inbox_until":c.inbox.map(|g| g.until)})
         }
         Some(_) => json!({"state":"another_cluster"}),
         None => json!({"state":"off"}),
@@ -242,7 +253,8 @@ impl Engine {
                 device_ref,
                 workspace,
                 apps,
-            } => self.allow_cluster_ask(runtime, network_id, device_ref, workspace, apps),
+                inbox,
+            } => self.allow_cluster_ask(runtime, network_id, device_ref, workspace, apps, inbox),
             Request::StopClusterAsk { network_id } => {
                 let state = withdraw(&self.home, &network_id)?;
                 self.ask_withheld &= !matches!(saved(&self.home), Ok(None));
@@ -251,51 +263,6 @@ impl Engine {
             }
             _ => Err(RuntimeError::RequestInvalid),
         }
-    }
-
-    /// A person's choice from the approval-gated dashboard route. It can only
-    /// name projects that person already opened for these apps.
-    fn allow_cluster_ask(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        network: String,
-        device: String,
-        workspace: PathBuf,
-        apps: Vec<String>,
-    ) -> Result<Value, RuntimeError> {
-        let names: Vec<_> = apps.iter().map(String::as_str).collect();
-        if !(1..=4).contains(&apps.len())
-            || names.iter().collect::<BTreeSet<_>>().len() != apps.len()
-            || !apps.iter().all(|app| launchable(app))
-        {
-            return Err(RuntimeError::ScopeDenied);
-        }
-        let ids = local_app_ids(&self.home, &network, &device, &names)
-            .ok_or(RuntimeError::ScopeDenied)?;
-        let owner = crate::agent_network_local::draft_scope(&self.home, &network, &device)
-            .ok_or(RuntimeError::ScopeDenied)?;
-        let root = SourceRoot::inspect(&workspace)?.identity_digest();
-        let consent = Consent {
-            network,
-            device,
-            owner,
-            workspace,
-            root,
-            apps,
-            ids,
-        };
-        for app in &consent.apps {
-            self.answering_scope(&consent, app)
-                .ok_or(RuntimeError::ScopeDenied)?;
-        }
-        let before = saved(&self.home).ok().flatten();
-        save(&self.home, Some(&consent))?;
-        self.ask_withheld = false;
-        // A question under the earlier choice must not outlive it.
-        if let Some(before) = before.filter(|before| *before != consent) {
-            self.end_app_question(runtime, &before.network);
-        }
-        Ok(json!({"state":"on","apps":consent.apps,"workspace":consent.workspace}))
     }
 
     fn end_app_question(&mut self, runtime: &mut VerifiedRuntime, network: &str) {
@@ -322,7 +289,12 @@ impl Engine {
         scope.is_some_and(|scope| {
             saved(&self.home).map_or(true, |consent| {
                 consent.is_some_and(|c| {
-                    c.workspace == scope.root.path() && c.apps.contains(&scope.app)
+                    c.workspace == scope.root.path()
+                        && if c.inbox.is_some() {
+                            scope.app == "dashboard"
+                        } else {
+                            c.apps.contains(&scope.app)
+                        }
                 })
             })
         })
@@ -375,11 +347,23 @@ impl Engine {
     pub(crate) fn ask_cluster(
         &mut self,
         runtime: &mut VerifiedRuntime,
-        text: String,
-        continues: Option<String>,
+        arguments: crate::context_assistance_agents::ClusterQuestion,
         asker: &str,
     ) -> Result<Value, RuntimeError> {
+        let crate::context_assistance_agents::ClusterQuestion {
+            text,
+            recipient,
+            generation,
+            question_id: continues,
+        } = arguments;
         let consent = self.consented()?;
+        let plan = self.inbox_for_question(
+            runtime,
+            &consent,
+            recipient.as_deref(),
+            generation,
+            continues.is_some(),
+        )?;
         if !valid(&text) || asker.len() != 32 {
             return Err(RuntimeError::RequestInvalid);
         }
@@ -417,7 +401,7 @@ impl Engine {
         let network = consent.network.clone();
         let mut opened = Vec::new();
         let result = self
-            .start_question(runtime, &consent, text, continues, &mut opened)
+            .start_question(runtime, &consent, text, continues, plan, &mut opened)
             .and_then(|question| {
                 let entry = Asked {
                     at,
@@ -440,12 +424,13 @@ impl Engine {
         consent: &Consent,
         text: String,
         continues: Option<String>,
+        plan: Option<inbox::Plan>,
         opened: &mut Vec<String>,
     ) -> Result<String, RuntimeError> {
         // Projects opened for agent apps do not outlive the worker. Open the
         // ones this choice names again, in the same folder and nowhere else.
         let mut participants = Vec::new();
-        for app in &consent.apps {
+        for app in consent.apps.iter().filter(|_| plan.is_none()) {
             let scope = match self.answering_scope(consent, app) {
                 Some(id) => id,
                 None => {
@@ -457,7 +442,7 @@ impl Engine {
             };
             participants.push((format!("start:{app}"), scope));
         }
-        let request = (text, None, None, continues, true);
+        let request = (text, None, plan, continues, true);
         let (network, device) = (consent.network.clone(), consent.device.clone());
         let started = self.start_thread(runtime, network, device, participants, request, None)?;
         started["thread"]["thread_id"]

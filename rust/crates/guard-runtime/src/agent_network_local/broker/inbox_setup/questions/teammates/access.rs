@@ -36,14 +36,13 @@ pub(super) fn forget(home: &Path, owner: &Owner, handle: &str, project: &str, ta
         .as_mut()
         .filter(|e| e.scope == profiles::scope(owner))
         .ok_or_else(changed)?;
-    if let Some(a) = endpoint
+    let a = endpoint
         .teammate_access
         .iter()
         .find(|a| a.handle == handle && a.project == project)
-    {
-        project_brief::forget_task(&mut endpoint.peer_briefs, &a.slot, task);
-        core::save(home, &state).map_err(|_| changed())?;
-    }
+        .ok_or_else(changed)?;
+    project_brief::forget_task(&mut endpoint.peer_briefs, &a.slot, task);
+    core::save(home, &state).map_err(|_| changed())?;
     Ok(json!({"state":"forgotten"}))
 }
 

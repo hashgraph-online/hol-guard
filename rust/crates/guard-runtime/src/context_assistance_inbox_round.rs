@@ -12,10 +12,12 @@ use std::time::Duration;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
     pub(super) sender_scope: String,
-    epoch: u64,
+    pub(super) epoch: u64,
     pub(super) routes: Vec<Route>,
     #[serde(default)]
-    project_brief: Option<round_inbox::BriefAction>,
+    pub(super) project_brief: Option<round_inbox::BriefAction>,
+    #[serde(skip)]
+    pub(super) expires: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(skip)]
     pub(crate) generation: Option<u64>,
 }
@@ -139,10 +141,12 @@ impl Round {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             home: engine.home.clone(),
-            plan,
             owner,
             revisions,
-            until: chrono::Utc::now() + chrono::TimeDelta::hours(1),
+            until: plan
+                .expires
+                .unwrap_or_else(|| chrono::Utc::now() + chrono::TimeDelta::hours(1)),
+            plan,
             pending: None,
             stopping: false,
             brief_unavailable: false,

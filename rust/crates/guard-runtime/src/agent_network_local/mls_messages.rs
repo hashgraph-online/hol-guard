@@ -6,14 +6,17 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
-    // Only the approved workspace action can issue an introduction.
-    if body["context_documents"]["disclosure_class"] == "cluster-peer-v1" {
+    // Only the invitation and inbox paths may author peer protocol documents.
+    if matches!(
+        body["context_documents"]["disclosure_class"].as_str(),
+        Some("cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1")
+    ) {
         return (403, json!({"error":"network_peer_permission_required"}));
     }
     encrypt_enabled(home, body)
 }
 
-pub(in crate::agent_network_local) fn introduce(home: &Path, body: &Value) -> (u16, Value) {
+pub(in crate::agent_network_local) fn encrypt_peer(home: &Path, body: &Value) -> (u16, Value) {
     if let Err(answer) = gate(home) {
         return answer;
     }
@@ -42,10 +45,8 @@ fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =
             serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         if delivery.content_key.is_some()
-            || matches!(
-                delivery.package.disclosure_class.as_str(),
-                "work-request-v1" | "cluster-peer-v1"
-            )
+            || delivery.package.disclosure_class == "work-request-v1"
+            || super::super::agents::private_peer(&delivery.package)
             || delivery.package.validate().is_err()
             || !super::super::context::context_is_current(&delivery.package, chrono::Utc::now())
         {

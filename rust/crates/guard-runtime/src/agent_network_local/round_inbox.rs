@@ -83,7 +83,7 @@ pub(crate) fn cancel(home: &Path, effect: &Value) -> Result<(), RuntimeError> {
     broker::context_dispatch::stop_delivery(home, digest, true).map_err(|_| RuntimeError::Busy)
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Route {
     pub(crate) key_id: String,
@@ -159,7 +159,7 @@ pub(crate) fn introductions(
         } else {
             "permission"
         };
-        let (200, mut packet) = mls_lifecycle::introduce(
+        let (200, mut packet) = mls_lifecycle::encrypt_peer(
             home,
             &json!({
                 "network_id":network,

@@ -9,6 +9,7 @@ fn consent() -> Consent {
         root: "digest".into(),
         apps: vec!["codex".into(), "omp".into()],
         ids: vec!["id-codex".into(), "id-omp".into()],
+        inbox: None,
     }
 }
 

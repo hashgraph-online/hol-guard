@@ -341,7 +341,7 @@ impl Dispatch<'_> {
                     peer.link.as_str(),
                 )
             };
-            let (200, mut out) = mls_lifecycle::encrypt(
+            let (200, mut out) = mls_lifecycle::encrypt_peer(
                 home,
                 &json!({"network_id":endpoint.network,
             "context_documents":{"package_id":package,"recipient_key_id":peer.key_id,"disclosure_class":class,

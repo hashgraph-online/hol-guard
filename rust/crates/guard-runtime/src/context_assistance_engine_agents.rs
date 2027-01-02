@@ -36,7 +36,7 @@ impl Engine {
             Input::Begin {} => self.agents.begin(now)?,
             #[cfg(feature = "agent_network_mls")]
             Input::AskCluster { arguments, asker } => {
-                self.ask_cluster(runtime, arguments.text, arguments.question_id, &asker)?
+                self.ask_cluster(runtime, arguments, &asker)?
             }
             #[cfg(feature = "agent_network_mls")]
             Input::ReadClusterAnswer { arguments } => {

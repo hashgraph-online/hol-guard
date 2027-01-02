@@ -104,6 +104,13 @@ export function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear,
   </Notice>;
   if (asks.state === "on" && apps) {
     const answering = asks.apps ?? [];
+    if (asks.inbox_until) {
+      const end = new Date(asks.inbox_until);
+      if (!(end.getTime() > Date.now())) return <Notice title="Permission ended" action="Check again" press={reread}>Choose who can answer next.</Notice>;
+      return <Notice title={"Ask " + answering[0] + " until " + end.toLocaleTimeString()} action="" more={off}>
+        In {appList(apps, "disjunction")}, say “Ask <bdi>{answering[0]}</bdi> through my Cluster what’s ready for review.” The reply comes back there.
+      </Notice>;
+    }
     if (!started) return <FirstAsk {...{ apps, answering, stop, failed, tryHere }} />;
     return <section aria-label="Ask from your apps" className="flex flex-wrap items-center gap-x-6 gap-y-1 border-y border-brand-dark/10 py-3 text-sm text-slate-600">
       <p className="min-w-0 flex-1 basis-72"><span className="font-semibold text-brand-dark">Your apps can ask here.</span> In {appList(apps, "disjunction")}, say “Ask my Cluster” and your question.</p>

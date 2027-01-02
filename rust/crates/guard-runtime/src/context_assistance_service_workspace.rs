@@ -221,6 +221,14 @@ impl Service {
             {
                 plan.generation = Some(store.network_dispatch_generation().map_err(str::to_owned)?);
             }
+            if let WorkspaceRequest::AllowClusterAsk {
+                inbox: Some(choice),
+                ..
+            } = &mut request
+            {
+                choice.generation =
+                    Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+            }
             request
         };
         let result = actor.call(move |runtime, engine| match request {
