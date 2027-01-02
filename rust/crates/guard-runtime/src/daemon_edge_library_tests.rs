@@ -363,7 +363,7 @@ fn full_queue_returns_unavailable_without_retiring_healthy_resident() {
         .store(MAX_QUEUED_BYTES, Ordering::SeqCst);
     assert_eq!(
         call_resident_within(&config, "hook.warm", json!({}), Duration::from_secs(2)),
-        Err(CallError::Unavailable)
+        Err(CallError::NoAnswer)
     );
     // The healthy resident must remain registered and serve subsequent calls once drained.
     let still_same = residents()

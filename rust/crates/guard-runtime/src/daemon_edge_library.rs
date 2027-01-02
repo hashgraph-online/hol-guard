@@ -264,21 +264,19 @@ fn retire_resident(guard_home: &str, resident: &Arc<Resident>, reason: &str) {
         .take();
     // Stop the old process before a new caller can start a replacement.
     resident.stop();
-    if residents
+    let removed = residents
         .get(guard_home)
         .is_some_and(|current| Arc::ptr_eq(current, resident))
-    {
-        residents.remove(guard_home);
-        if reason != "stop_resident" {
-            crate::daemon_edge_lifecycle::record(
-                std::path::Path::new(guard_home),
-                "resident_replaced",
-                crate::daemon_edge_lifecycle::Details {
-                    reason: Some(reason),
-                    ..crate::daemon_edge_lifecycle::Details::default()
-                },
-            );
-        }
+        && residents.remove(guard_home).is_some();
+    drop(residents);
+    if removed && reason != "stop_resident" {
+        crate::daemon_edge::lifecycle::record(
+            std::path::Path::new(guard_home),
+            "resident_replaced",
+            Some(reason),
+            None,
+            None,
+        );
     }
 }
 
@@ -387,21 +385,27 @@ fn call_resident_once(
     let deadline = deadline.min(Instant::now() + CALL_TIMEOUT);
     let receiver = match resident.enqueue(id, call, deadline) {
         Ok(receiver) => receiver,
-        // Shed load cleanly on a full queue without killing a healthy resident.
-        Err(EnqueueError::QueueFull) => return Err(CallError::Unavailable),
+        // Shed load cleanly with NoAnswer (HTTP 503, non-retryable) on
+        // short-budget calls without killing a healthy resident. A full-budget
+        // caller that still hits a full queue retires a potentially stalled child.
+        Err(EnqueueError::QueueFull) => {
+            if wait < CALL_TIMEOUT {
+                return Err(CallError::NoAnswer);
+            }
+            retire_resident(&guard_home, &resident, "queue_full");
+            return Err(CallError::NoAnswer);
+        }
         Err(EnqueueError::Closed) => {
             retire_resident(&guard_home, &resident, "closed_input");
             return Err(CallError::Unavailable);
         }
     };
-    let answer = receiver
-        .recv_timeout(
-            deadline
-                .saturating_duration_since(Instant::now())
-                .min(CALL_TIMEOUT),
-        )
-        .ok();
-    let answer = answer.as_deref().map(decode);
+    let received = receiver.recv_timeout(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .min(CALL_TIMEOUT),
+    );
+    let answer = received.as_ref().ok().map(|reply| decode(reply));
     #[cfg(any(unix, windows))]
     if matches!(name, "hook.ready" | "hook.prepare")
         && args.get("readiness_proof_version").and_then(Value::as_u64)
@@ -415,9 +419,13 @@ fn call_resident_once(
             );
         }
     }
-    match answer {
-        Some(result) => result,
-        None => {
+    match (received, answer) {
+        (Ok(_), Some(result)) => result,
+        (Err(mpsc::RecvTimeoutError::Disconnected), _) => {
+            retire_resident(&guard_home, &resident, "stdout_closed");
+            Err(CallError::NoAnswer)
+        }
+        (_, _) => {
             if let Some(pending) = resident
                 .pending
                 .lock()
