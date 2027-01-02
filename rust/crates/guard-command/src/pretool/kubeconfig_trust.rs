@@ -2,9 +2,12 @@
 //!
 //! A kubeconfig can run a credential plugin (`exec`, `auth-provider`) and make
 //! `kubectl` read local files and send them to the server it names
-//! (`tokenFile`, client certificates and keys). One that carries none of
+//! (`tokenFile`, client certificate and key files). One that carries none of
 //! those fields only selects a server, so it is accepted wherever it lives.
-//! One that does is accepted only from a location the agent's working tree
+//! So is one whose login is written out in the file (`token`,
+//! `client-certificate-data`, `client-key-data`): it runs nothing, reads no
+//! other file, and sends only what the file already holds.
+//! Any other is accepted only from a location the agent's working tree
 //! cannot supply: not below the working directory, not inside any Git
 //! checkout, not in a temporary directory, and not writable by other users.
 
@@ -50,11 +53,37 @@ pub(super) fn trusted_kubeconfig(value: &str, context: crate::pretool::PathConte
     let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&canonical) else {
         return false;
     };
-    let lowered = text.to_ascii_lowercase();
-    if !ACTIVE_TERMS.iter().any(|term| lowered.contains(term)) {
-        return true;
+    only_selects_a_server(&text) || outside_agent_trees(&canonical, &metadata, context)
+}
+
+/// Whether the file runs nothing, reads no other credential file and routes
+/// nothing. A YAML or JSON escape can spell a field name these terms would
+/// miss, so a file that holds a backslash is not read here.
+fn only_selects_a_server(text: &str) -> bool {
+    if text.contains('\\') {
+        return false;
     }
-    outside_agent_trees(&canonical, &metadata, context)
+    let rest: Vec<&str> = text.lines().filter(|line| !inline_login(line)).collect();
+    let lowered = rest.join("\n").to_ascii_lowercase();
+    !ACTIVE_TERMS.iter().any(|term| lowered.contains(term))
+}
+
+/// A whole line that gives a login by value, as `kubectl` writes one: the
+/// exact field name, one space and one plain token or base64 word. The same
+/// field in any other layout keeps the location check.
+fn inline_login(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let line = line.strip_prefix("- ").unwrap_or(line);
+    ["token: ", "client-certificate-data: ", "client-key-data: "]
+        .iter()
+        .find_map(|field| line.strip_prefix(field))
+        .is_some_and(|value| {
+            !value.is_empty()
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'+' | b'/' | b'=' | b'-' | b'_' | b'.')
+                })
+        })
 }
 
 /// `KUBECONFIG=~/<path>` at the front of the command. In an assignment the

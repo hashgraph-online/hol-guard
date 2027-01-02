@@ -34,6 +34,7 @@ users:
 - name: example
   user: {}
 """
+KUBECONFIG_WITH_LOGIN = KUBECONFIG.replace("  user: {}", "  user:\n    token: example-login")
 
 # Committed documents named for a secret-management feature. The catalog is an
 # ordinary project file; the manifest declares a Kubernetes Secret and keeps

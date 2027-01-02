@@ -261,7 +261,7 @@ const TEMPLATE_FORMATS: [&str; 4] = [
 /// signal, because a selector asking for a password is a question about what
 /// this command is for rather than about the shape of a field name.
 pub(super) fn output_template_positions(segment: &crate::CommandSegmentV1) -> Vec<usize> {
-    if segment.executable.as_deref() != Some("kubectl") {
+    if !names_kubectl(segment) {
         return Vec::new();
     }
     let mut positions = Vec::new();
@@ -335,6 +335,15 @@ fn removable_template(value: &str) -> bool {
     })
 }
 
+/// Whether the segment runs `kubectl`, by name or by path. The segment proof
+/// accepts a path only when it names an installed program's own entry.
+fn names_kubectl(segment: &crate::CommandSegmentV1) -> bool {
+    segment
+        .executable
+        .as_deref()
+        .is_some_and(|executable| super::executable_basename(executable) == "kubectl")
+}
+
 /// A whole `kubectl` segment, generic checks included, that the native proof
 /// accepts as a read of non-secret cluster state. The compatibility layer uses
 /// it so it does not treat the same query as a possible Secret read.
@@ -343,7 +352,7 @@ pub(crate) fn proven_read_segment(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    segment.executable.as_deref() == Some("kubectl")
+    names_kubectl(segment)
         && super::segment_proof::exact_safe_segment_with_context(model, segment, false, context)
 }
 
@@ -378,7 +387,7 @@ pub(super) fn trusted_kubeconfig_prefix(
         && matches!(
             segment.tokens.as_slice(),
             [setting, executable, arguments @ ..]
-                if executable == "kubectl"
+                if super::executable_basename(executable) == "kubectl"
                     && arguments == segment.arguments.as_slice()
                     && setting.strip_prefix("KUBECONFIG=").is_some_and(|path| {
                         trust::trusted_kubeconfig(path, context)
