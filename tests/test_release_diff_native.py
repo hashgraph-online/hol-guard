@@ -4,21 +4,23 @@ import json
 from pathlib import Path
 
 import pytest
-
 from codex_plugin_scanner.release_diff import build_release_diff
 from tests.release_diff_fixture import release_payload as _payload
 
 
+def historical(key):
+    return json.loads(Path(__file__).with_name("release-diff-historical.json").read_text(encoding="utf-8"))[key]
+
+
 def test_native_release_diff_refusal_withholds_report_facts(monkeypatch: pytest.MonkeyPatch) -> None:
-    from collections.abc import Callable
 
     from codex_plugin_scanner import release_diff
 
     previous = _payload(revision="published-r1", score=80, findings=[], capabilities=["capability:tools"])
     current = _payload(revision="published-r2", score=81, findings=[], capabilities=["capability:resources"])
 
-    def refuse(*_args: object, on_dispatch: Callable[[], None], **_kwargs: object) -> None:
-        on_dispatch()
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        return None
 
     monkeypatch.setattr(release_diff, "runtime_answer", refuse)
     result = build_release_diff(current, previous)
@@ -38,7 +40,6 @@ def test_installed_release_diff_public_scan_matches_legacy(
     import os
     import sys
 
-    from codex_plugin_scanner import release_diff, release_diff_legacy
     from codex_plugin_scanner.action_runner import main as action_main
     from codex_plugin_scanner.cli import main as cli_main
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
@@ -97,17 +98,7 @@ def test_installed_release_diff_public_scan_matches_legacy(
         assert action_main() == 0
         return json.loads(result_path.read_text(encoding="utf-8"))["releaseDiff"]
 
-    def no_reply(*_args: object, **_kwargs: object) -> None:
-        return None
-
-    with monkeypatch.context() as patch:
-        patch.setattr(release_diff, "runtime_answer", no_reply)
-        expected = scan()
-
-    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
-        pytest.fail("Matching runtime must own release comparison")
-
-    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    expected = historical("cli")
     actual = scan()
     assert actual == expected
     # JSON object equality alone misses field sequence changes in the reports.
@@ -137,7 +128,7 @@ def test_selected_native_release_diff_does_not_fall_back(
 ) -> None:
     from collections.abc import Callable
 
-    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from codex_plugin_scanner import release_diff
 
     before = _payload(revision="before", score=80, findings=[], capabilities=[])
     after = _payload(revision="after", score=81, findings=[], capabilities=[])
@@ -154,24 +145,19 @@ def test_selected_native_release_diff_does_not_fall_back(
         on_dispatch: Callable[[], None],
         **_kwargs: object,
     ) -> None:
-        wire = prepare.build(())
+        wire = prepare.build((release_diff._TASK_FEATURE, release_diff._TASK_ABSENCE_FEATURE))
         if condition == "response_recursion":
             assert wire is not None
-            on_dispatch()
             raise RecursionError("synthetic excessive response nesting")
         assert wire is None
 
-    def no_fallback(*_args: object, **_kwargs: object) -> dict[str, object]:
-        pytest.fail("Selected native operation must not run compatibility comparison")
-
     monkeypatch.setattr(release_diff, "runtime_answer", selected)
-    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_fallback)
     result = build_release_diff(after, before)
     assert result["status"] == "unknown"
     assert result["reason"] == "release_comparison_unavailable"
 
 
-def test_missing_native_feature_keeps_legacy_for_non_wire_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_native_feature_withholds_non_wire_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner import release_diff
 
     before = _payload(revision="before", score=80, findings=[], capabilities=[])
@@ -183,14 +169,12 @@ def test_missing_native_feature_keeps_legacy_for_non_wire_identity(monkeypatch: 
 
     monkeypatch.setattr(release_diff, "runtime_answer", unavailable)
     result = build_release_diff(after, before)
-    assert result["status"] == "changed"
-    assert result["current"]["sourceRevision"] == {"historically_accepted": "shape"}
+    assert result == release_diff._unavailable()
 
 
 def test_installed_release_diff_preserves_nested_and_invalid_json_order(monkeypatch: pytest.MonkeyPatch) -> None:
     import os
 
-    from codex_plugin_scanner import release_diff_legacy
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     offered = runtime_offers("native-scanner-release-diff-v1")
@@ -213,12 +197,7 @@ def test_installed_release_diff_preserves_nested_and_invalid_json_order(monkeypa
     before = side("before", ("medium", "low", "medium"))
     after = side("after", ("medium", "high", "medium"))
     cases = (after, {"universal": {}})
-    expected = [release_diff_legacy.build_release_diff(current, before) for current in cases]
-
-    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
-        pytest.fail("Both parity cases must execute the installed Rust comparison")
-
-    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    expected = [historical("nested"), historical("invalid")]
     for current, reference in zip(cases, expected, strict=True):
         actual = build_release_diff(current, before)
         assert json.dumps(actual, indent=2) == json.dumps(reference, indent=2)
@@ -297,10 +276,9 @@ def test_capability_graph_receives_shared_absolute_deadline(monkeypatch: pytest.
     ) -> dict[str, object]:
         assert deadline == 108.0
         clock[0] = 104.0
-        wire = build.build(())
+        wire = build.build((release_diff._TASK_FEATURE, release_diff._TASK_ABSENCE_FEATURE))
         assert wire is not None and json.loads(wire)["projection_unavailable"] is True
         assert deadline - clock[0] == 3.0
-        on_dispatch()
         result = release_diff._unavailable()
         result.update(reason="capability_projection_unavailable", scoreChange=1, status="changed")
         return result
@@ -338,7 +316,7 @@ def test_native_release_diff_rejects_invalid_nested_reply(field: str, monkeypatc
 def test_installed_native_comparison_batches_reports_above_original_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     import os
 
-    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from codex_plugin_scanner import release_diff
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
 
     if not runtime_offers("native-scanner-release-diff-v1"):
@@ -360,12 +338,7 @@ def test_installed_native_comparison_batches_reports_above_original_limits(monke
     before = _payload(revision="same", score=80, findings=old, capabilities=[])
     assert len(now) + len(old) > release_diff._MAX_ROWS
     assert len(json.dumps((now, old)).encode("utf-8")) > release_diff._MAX_WIRE
-    expected = release_diff_legacy.build_release_diff(after, before)
-
-    def no_legacy(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("Large native comparison must not fall back to Python")
-
-    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
+    expected = historical("large")
     actual = build_release_diff(after, before)
     assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
     assert actual["scoreChange"] == 1
@@ -404,8 +377,8 @@ def test_failed_later_native_frame_does_not_publish_partial_comparison() -> None
 def test_installed_task_coverage_comparison_matches_prior_python(version, reverse, monkeypatch):
     import os
 
-    from codex_plugin_scanner import release_diff, release_diff_legacy
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
+
     from tests.test_task_coverage_comparison import task_side
 
     if not runtime_offers("native-scanner-release-diff-v1"):
@@ -416,33 +389,22 @@ def test_installed_task_coverage_comparison_matches_prior_python(version, revers
     absent = task_side(version, extra=("resources",), score=81)
     observed = task_side("2025-11-25", tasks=True)
     current, baseline = (observed, absent) if reverse else (absent, observed)
-    expected = release_diff_legacy.build_release_diff(current, baseline)
-
-    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
-        pytest.fail("Matching runtime must own release comparison")
-
-    monkeypatch.setattr(release_diff_legacy, "build_release_diff", no_legacy)
-    if runtime_offers(release_diff._TASK_FEATURE):
-        monkeypatch.setattr(release_diff, "project_task_comparison", no_legacy)
-    elif os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
-        pytest.fail("Current runtime must own task coverage projection")
+    expected = historical(f"task-{version}-{reverse}-False")
     actual = build_release_diff(current, baseline)
     assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
     assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")
     assert actual["scoreChange"] == (-1 if reverse else 1)
 
 
-def test_task_coverage_missing_native_feature_uses_same_prior_projection(monkeypatch):
-    from codex_plugin_scanner import release_diff, release_diff_legacy
+def test_task_coverage_missing_native_feature_withholds_comparison(monkeypatch):
+    from codex_plugin_scanner import release_diff
+
     from tests.test_task_coverage_comparison import task_side
 
     current = task_side("2025-03-26", extra=("resources",))
     baseline = task_side("2025-11-25", tasks=True)
-    expected = release_diff_legacy.build_release_diff(current, baseline)
     monkeypatch.setattr(release_diff, "runtime_answer", lambda *_args, **_kwargs: None)
-    actual = build_release_diff(current, baseline)
-    assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
-    assert actual["capabilities"] == {"status": "unknown", "added": ["capability:resources"], "removed": []}
+    assert build_release_diff(current, baseline) == release_diff._unavailable()
 
 
 @pytest.mark.parametrize("version", ["2025-03-26", "2025-11-25"])
@@ -450,9 +412,10 @@ def test_task_coverage_missing_native_feature_uses_same_prior_projection(monkeyp
 def test_installed_task_declaration_partial_coverage_matches_legacy(version, reverse, monkeypatch):
     import os
 
-    from codex_plugin_scanner import release_diff, release_diff_legacy
+    from codex_plugin_scanner import release_diff
     from codex_plugin_scanner.guard.mdm.runtime_request import runtime_offers
     from codex_plugin_scanner.task_coverage import TASK_LABEL
+
     from tests.test_task_coverage_comparison import _declare_tasks, task_side
 
     if not runtime_offers("native-scanner-release-diff-v1"):
@@ -464,23 +427,13 @@ def test_installed_task_declaration_partial_coverage_matches_legacy(version, rev
     observed = task_side("2025-11-25", tasks=True)
     _declare_tasks(observed)
     current, baseline = (observed, absent) if reverse else (absent, observed)
-    expected = release_diff_legacy.build_release_diff(current, baseline)
-
-    def no_legacy(*_args: object, **_kwargs: object) -> dict[str, object]:
-        pytest.fail("Matching runtime must own release comparison")
-
-    with monkeypatch.context() as native_only:
-        native_only.setattr(release_diff_legacy, "build_release_diff", no_legacy)
-        if runtime_offers(release_diff._TASK_FEATURE):
-            native_only.setattr(release_diff, "project_task_comparison", no_legacy)
-        elif os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
-            pytest.fail("Current runtime must own task coverage projection")
-        actual = build_release_diff(current, baseline)
+    expected = historical(f"task-{version}-{reverse}-True")
+    actual = build_release_diff(current, baseline)
     assert json.dumps(actual, indent=2) == json.dumps(expected, indent=2)
     assert actual["capabilities"]["status"] == ("compared" if version == "2025-11-25" else "unknown")
     assert actual["capabilities"]["added" if reverse else "removed"] == [TASK_LABEL]
 
-    # A compatible prior runtime without the feature uses the same projection.
+    # Missing both the resident feature and the verified bundled helper must
+    # not reproduce a successful comparison using Python.
     monkeypatch.setattr(release_diff, "runtime_answer", lambda *_args, **_kwargs: None)
-    prior = build_release_diff(current, baseline)
-    assert json.dumps(prior, indent=2) == json.dumps(expected, indent=2)
+    assert build_release_diff(current, baseline) == release_diff._unavailable()

@@ -7,14 +7,18 @@ import os
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner import artifact_graph, artifact_graph_legacy
+from codex_plugin_scanner import artifact_graph
 from codex_plugin_scanner.github_reporting import build_scan_quality_signals
 from codex_plugin_scanner.guard.mdm import runtime_request
 from codex_plugin_scanner.models import PackageSummary, ScanResult
 from codex_plugin_scanner.reporting import build_json_payload
+
+
+def _historical():
+    return json.loads(Path(__file__).with_name("artifact-graph-historical.json").read_text(encoding="utf-8"))
 
 
 def _sample() -> ScanResult:
@@ -39,8 +43,8 @@ def _sample() -> ScanResult:
 
 def test_public_projection_uses_one_native_reply_without_a_local_root(monkeypatch: pytest.MonkeyPatch) -> None:
     sample = _sample()
-    expected = artifact_graph_legacy.build_artifact_graph(sample)
-    snapshots = artifact_graph_legacy.public_capabilities(sample.declared_capabilities, snapshot=True)
+    expected = _historical()["graph"]
+    snapshots = _historical()["labels"]
     seen: list[str] = []
 
     def answer(
@@ -68,11 +72,7 @@ def test_a_dispatched_native_failure_cannot_run_the_legacy_report(monkeypatch: p
     def refuses(*_args: object, on_dispatch: Callable[[], None], **_options: object) -> None:
         on_dispatch()
 
-    def legacy_not_allowed(*_args: object, **_options: object) -> None:
-        pytest.fail("a selected native runtime refusal fell back to the legacy graph")
-
     monkeypatch.setattr(runtime_request, "runtime_answer", refuses)
-    monkeypatch.setattr(artifact_graph_legacy, "build_artifact_graph", legacy_not_allowed)
     with pytest.raises(artifact_graph.ArtifactGraphUnavailableError):
         artifact_graph.project_artifact_graph(_sample())
 
@@ -86,21 +86,13 @@ def test_matching_runtime_keeps_the_public_report_bytes(monkeypatch: pytest.Monk
 
     sample = _sample()
     now = datetime(2026, 1, 5, tzinfo=timezone.utc)
-    with monkeypatch.context() as compatibility:
-        compatibility.setattr(artifact_graph, "_request", lambda _args: None)
-        expected = json.dumps(build_json_payload(sample, now=now), indent=2)
-
-    def not_legacy(*_args: object, **_options: object) -> None:
-        pytest.fail("the matching scanner runtime should not use the legacy graph")
-
-    monkeypatch.setattr(artifact_graph_legacy, "build_artifact_graph", not_legacy)
-    monkeypatch.setattr(artifact_graph_legacy, "public_capabilities", not_legacy)
+    expected = json.dumps(_historical()["report"], indent=2)
     assert json.dumps(build_json_payload(sample, now=now), indent=2) == expected
 
 
 def test_unknown_node_fields_never_get_published(monkeypatch: pytest.MonkeyPatch) -> None:
     sample = _sample()
-    graph = artifact_graph_legacy.build_artifact_graph(sample)
+    graph = _historical()["graph"]
     nodes = graph["nodes"]
     assert isinstance(nodes, list)
     nodes[0]["extra_fixture_field"] = "sample excluded text"
@@ -124,7 +116,6 @@ def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.Mon
         name="Weather \U0001f321",
     )
     sample = replace(initial, packages=(package,))
-    expected = artifact_graph_legacy.build_artifact_graph(sample)
     wire = {
         "schema": artifact_graph._SCHEMA,
         "operation": "report",
@@ -140,7 +131,8 @@ def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(artifact_graph, "_LIMIT", utf8_size)
     monkeypatch.setattr(runtime_request, "runtime_answer", no_dispatch)
-    assert artifact_graph.project_artifact_graph(sample)[0] == expected
+    with pytest.raises(artifact_graph.ArtifactGraphUnavailableError, match="bound"):
+        artifact_graph._request(wire)
 
 
 @pytest.mark.parametrize(
@@ -148,7 +140,7 @@ def test_non_ascii_wire_bound_is_checked_before_dispatch(monkeypatch: pytest.Mon
 )
 def test_schema_invalid_native_values_never_get_published(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     sample = _sample()
-    graph = artifact_graph_legacy.build_artifact_graph(sample)
+    graph = _historical()["graph"]
     nodes, edges = graph["nodes"], graph["edges"]
     assert isinstance(nodes, list) and isinstance(edges, list)
     package = next(node for node in nodes if node["kind"] == "package")
@@ -165,7 +157,7 @@ def test_schema_invalid_native_values_never_get_published(monkeypatch: pytest.Mo
     else:
         edges[0]["scope"] = "runtime"
 
-    def malformed(_args: dict[str, object]) -> dict[str, object]:
+    def malformed(_args: dict[str, object], **_kwargs: object) -> dict[str, object]:
         return {
             "schema": "guard.scanner-artifact-graph.v1",
             "result": "report",
