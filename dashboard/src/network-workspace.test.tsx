@@ -1,4 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { teamThatFits } from "./network-quick-run";
+import type { ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 
 import { NetworkJoinPanel, NetworkMembershipUpdateHistory, readNetworkJoinRequest } from "./network-pairing";
 import { NetworkWorkspace } from "./network-workspace";
@@ -69,8 +71,8 @@ assert(!stable.includes("Start setup"), "stable builds do not expose setup actio
 const disabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled={false} onNavigate={() => undefined} />,
 );
-assert(disabled.includes("Enable Agent Clusters in Settings"), "eligible builds explain the disabled toggle state");
-assert(disabled.includes("Open Experimental features"), "eligible disabled builds link to Experimental features");
+assert(disabled.includes("Turn on Clusters"), "eligible builds turn Clusters on in place");
+assert(disabled.includes("See this in Settings"), "eligible disabled builds still link to the setting");
 
 const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
@@ -134,5 +136,13 @@ assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123", relay_uaid
 assert(readNetworkJoinRequest(JSON.stringify({ key_package: "abc123", relay_uaid: "uaid:bad address" })) === null,
   "relay join requests reject malformed addresses");
 assert(readNetworkJoinRequest("a".repeat(44_000)) === null, "join requests enforce the encoded key package bound");
+
+const used = (app: string, workspace = "/elsewhere") => ({ app, workspace, scope_id: app, revoked: false }) as unknown as ContextWorkspaceScope;
+const fits = (apps: string[], scopes: ContextWorkspaceScope[], limit: number, expandable: boolean) =>
+  JSON.stringify(teamThatFits(apps, scopes, "/home/Guard Cluster", limit, expandable));
+assert(fits(["codex", "omp"], [], 2, false) === '{"apps":["codex","omp"],"expand":false}', "both apps start when there is room");
+assert(fits(["codex", "omp"], [], 1, true) === '{"apps":["codex","omp"],"expand":true}', "an unused limit grows to fit both apps");
+assert(fits(["codex", "omp"], [used("cursor")], 2, true) === '{"apps":["codex"],"expand":false}', "a connected project is never closed to make room");
+assert(fits(["codex"], [used("cursor")], 1, true) === "null", "no room stops before anything changes");
 
 console.log("network-workspace.test.tsx: all assertions passed");

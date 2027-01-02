@@ -19,15 +19,13 @@ from codex_plugin_scanner.guard import native_caller, native_hook_direct
 from codex_plugin_scanner.guard.hook_review import hook_worker_native
 from codex_plugin_scanner.guard.hook_review.hook_worker_native import HookWorkerNativeMixin
 from codex_plugin_scanner.guard.hook_review.hook_worker_native_evidence import ReviewDelivery
-from codex_plugin_scanner.guard.native_hook_edge import (
-    _decode_edge,
-    review_raw_hook_native,
-)
+from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
 )
+from tests.hook_transport_support import inspect_edge
 
 _PAYLOAD = {
     "hook_event_name": "PreToolUse",
@@ -80,7 +78,7 @@ def _edge(**fields: object) -> dict[str, object]:
 @pytest.mark.parametrize("rewrite", ("routed", "kept"))
 def test_the_decoder_accepts_the_rewrite_mark_on_a_sink_route(rewrite: str) -> None:
     edge = _edge(containment_rewrite=rewrite)
-    assert _decode_edge(edge) == edge
+    assert inspect_edge(edge) == edge
 
 
 @pytest.mark.parametrize(
@@ -94,7 +92,7 @@ def test_the_decoder_accepts_the_rewrite_mark_on_a_sink_route(rewrite: str) -> N
     ),
 )
 def test_the_decoder_refuses_a_rewrite_mark_off_a_sink_route(fields: dict[str, object]) -> None:
-    assert _decode_edge(_edge(**fields)) is None
+    assert inspect_edge(_edge(**fields)) is None
 
 
 def _status(tmp_path: Path) -> NativeRuntimeStatus:

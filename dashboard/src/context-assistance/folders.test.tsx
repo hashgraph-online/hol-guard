@@ -16,7 +16,7 @@ assert.equal(formatFileSize(900), "900 B");
 assert.equal(formatFileSize(65536), "64 KB");
 
 const listing = (path: string, parent: string | null): FolderListing => ({
-  path, parent, name: path, project: false, home: "/Users/you", separator: "/", places: [], roots: [], entries: [], truncated: false,
+  path, parent, name: path, project: false, home: "/Users/you", starter: null, separator: "/", places: [], roots: [], entries: [], truncated: false,
 });
 assert.match(folderChoiceBlock(listing("/", null)) ?? "", /top of the drive/);
 assert.match(folderChoiceBlock(listing("/Users/you", "/Users")) ?? "", /whole home folder/);

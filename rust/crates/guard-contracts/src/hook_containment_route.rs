@@ -135,6 +135,12 @@ pub struct ContainmentRewriteInputsV1 {
     pub reason_code: Option<String>,
     /// The receipt's `required_execution_profile`, when it is text.
     pub required_execution_profile: Option<String>,
+    /// The receipt's `reason`, when it is text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The receipt's `command_binding_digest`, when it is text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_binding_digest: Option<String>,
     /// The receipt carries `observe_mode: true`.
     pub observe_mode: bool,
     /// The directory the call runs in, as the hook names it; the resident

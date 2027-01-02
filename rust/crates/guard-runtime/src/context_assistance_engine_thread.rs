@@ -29,7 +29,12 @@ struct Attachment {
     saved: BTreeSet<String>,
 }
 
-type ThreadRequest = (String, Option<(String, String)>, Option<inbox::Plan>);
+type ThreadRequest = (
+    String,
+    Option<(String, String)>,
+    Option<inbox::Plan>,
+    Option<String>,
+);
 
 pub(super) struct Conversation {
     inbox: Option<inbox::Round>,
@@ -41,6 +46,7 @@ pub(super) struct Conversation {
     folders: Vec<PathBuf>,
     roots: Vec<String>,
     apps: Vec<String>,
+    earlier: Vec<Value>,
     message: String,
     attachment: Option<Attachment>,
     replies: Vec<String>,
@@ -67,7 +73,13 @@ impl Conversation {
         if let Some((session, _)) = self.participants.get(self.replies.len()) {
             if let Some(turn) = self.pending_turns.remove(session) {
                 _sessions.start_turn(session);
-                turn.start(_home.to_owned(), self.id.clone(), self.stopped.clone());
+                let earlier = self.earlier.clone();
+                turn.start(
+                    _home.to_owned(),
+                    self.id.clone(),
+                    earlier,
+                    self.stopped.clone(),
+                );
             }
         }
     }
@@ -98,6 +110,9 @@ impl Conversation {
             view["received_attachment"] = json!(true);
         }
         view["folders"] = json!(self.folders);
+        if !self.earlier.is_empty() {
+            view["earlier"] = json!(self.earlier);
+        }
         if self.requested {
             view["requested"] = json!(true);
         }
@@ -121,34 +136,13 @@ pub(super) fn record_key(network: &str) -> String {
     format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
 }
 
-pub(super) fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
-    let record = draft::transcript(home, &record_key(network))?;
-    if record.is_null() {
-        return Ok(Value::Null);
-    }
-    let apps = record["thread"]["participants"]
-        .as_array()
-        .ok_or(RuntimeError::ContextStale)?
-        .iter()
-        .map(Value::as_str)
-        .collect::<Option<Vec<_>>>()
-        .ok_or(RuntimeError::ContextStale)?;
-    let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
-    if record["network"] != network
-        || !inbox::team_ids(home, network, device, &apps)
-            .is_some_and(|ids| json!(ids) == record["ids"])
-        || (apps.iter().any(|a| a.starts_with("inbox:"))
-            && !crate::agent_network_local::draft_scope(home, network, device)
-                .is_some_and(|owner| record["thread"]["inbox_selection"]["scope"] == owner))
-    {
-        return Ok(Value::Null);
-    }
-    Ok(record)
-}
-
 #[path = "context_assistance_thread_notes.rs"]
 mod notes;
 use notes::save_note;
+
+#[path = "context_assistance_thread_history.rs"]
+mod history;
+pub(super) use history::latest_record;
 
 impl Engine {
     pub(super) fn turn_due(
@@ -180,7 +174,7 @@ impl Engine {
         network: String,
         device: String,
         participants: Vec<(String, String)>,
-        (message, accepted, inboxes): ThreadRequest,
+        (message, accepted, inboxes, continues): ThreadRequest,
         attachment: Option<Selection>,
     ) -> Result<Value, RuntimeError> {
         let mut participants = participants;
@@ -199,6 +193,8 @@ impl Engine {
             return Err(RuntimeError::RequestInvalid);
         }
         self.retire_threads(runtime, true);
+        let plain = inboxes.is_none() && attachment.is_none();
+        let earlier = history::earlier(self, &network, continues.as_deref(), &participants, plain)?;
         let mut apps = Vec::new();
         let mut folders = Vec::new();
         let mut roots = Vec::new();
@@ -285,6 +281,7 @@ impl Engine {
                 folders,
                 roots,
                 apps,
+                earlier,
                 message,
                 attachment,
                 replies: Vec::new(),

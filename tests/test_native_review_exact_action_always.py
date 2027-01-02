@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import shutil
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -589,22 +588,13 @@ def test_native_review_derives_the_exact_action_token_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_context_digest: Path
 ) -> None:
     """The saved lookup and the queued request share one derivation of the same token."""
-    from codex_plugin_scanner.guard.hook_review import hook_native_review_approval
+    from tests.hook_transport_support import bind_review_evidence
 
     workspace = _wrangler_workspace(tmp_path, monkeypatch)
     result, receipt = _verdict()
     worker, store = _hook_worker(tmp_path, monkeypatch, result, receipt)
     calls: list[str | None] = []
-    real_evidence = hook_native_review_approval.review_evidence_parts
-
-    def counting_evidence(
-        evidence: Mapping[str, object] | None,
-    ) -> tuple[bool, str | None, str | None, str | None] | None:
-        parts = real_evidence(evidence)
-        calls.append(None if parts is None else parts[2])
-        return parts
-
-    monkeypatch.setattr(hook_native_review_approval, "review_evidence_parts", counting_evidence)
+    bind_review_evidence(monkeypatch, observe=lambda row: calls.append(row["token"]))
     payload: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "session_id": "once",
@@ -753,7 +743,7 @@ def test_saved_block_wins_over_a_pending_once_approval(
     _save(store, token, "block")
     bind_scalar(monkeypatch, lambda *_a, **_k: "allowed")
     result, receipt = _verdict()
-    review = {
+    review: dict[str, Any] = {
         "harness": _HARNESS,
         "payload": {"tool_name": "Bash", "tool_input": {"command": "cat package.json"}, "cwd": str(workspace)},
         "native_result": result,

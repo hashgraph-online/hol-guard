@@ -1290,7 +1290,7 @@ export function App() {
             cloudWorkspace={runtime.kind === "ready" ? runtime.snapshot.cloud_workspace_id : undefined}
             cloudProfile={networkProfile(runtime)} />
         </Suspense> : <NetworkUnavailable joining={pathname === "/clusters/join"} alphaEligible={networkAccess && networkAccess.alphaEligible} onNavigate={navigate}
-          connection={runtime.kind} onRetry={() => setAccessRetry(retry => retry + 1)} />
+          connection={runtime.kind} onRetry={() => setAccessRetry(retry => retry + 1)} save={performSettingsWrite} />
       }
       networkAvailable={networkAvailable}
       networkUnknown={networkAccess === null}

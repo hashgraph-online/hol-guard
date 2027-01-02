@@ -195,7 +195,9 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
 
-  useFocusTrap(props.open, dialogRef);
+  // Focus moves once, as the box opens. A later move could take it from a button being pressed.
+  const startsWithCode = props.gate?.totp_enabled === true && props.mode !== "setup-gate";
+  useFocusTrap(props.open, dialogRef, startsWithCode ? totpRef : passwordRef);
 
   useEffect(() => {
     if (!props.open) {
@@ -203,20 +205,8 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
       setNewPassword("");
       setConfirmPassword("");
       setTotpCode("");
-      return;
     }
-    const timer = setTimeout(() => {
-      if (
-        props.gate?.totp_enabled === true
-        && (props.mode === "verify-save" || props.mode === "change-password" || props.mode === "maintenance")
-      ) {
-        totpRef.current?.focus();
-      } else {
-        passwordRef.current?.focus();
-      }
-    }, 50);
-    return () => clearTimeout(timer);
-  }, [props.gate?.totp_enabled, props.open, props.mode]);
+  }, [props.open]);
 
   useEffect(() => {
     if (props.open) {
@@ -319,7 +309,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
         onSubmit={handleConfirm}
       >
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-blue/10">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-blue/10">
             <HiMiniKey className="h-5 w-5 text-brand-blue" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -398,7 +388,7 @@ export function SettingsSaveProofModal(props: SettingsSaveProofModalProps) {
         </div>
 
         {props.error !== null ? (
-          <p className="mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark">
+          <p role="alert" className="mt-4 rounded-lg border border-brand-attention/20 bg-brand-attention/[0.04] px-3 py-2 text-xs text-brand-dark">
             {props.error}
           </p>
         ) : null}

@@ -90,6 +90,9 @@ fn table<const N: usize>(decide: fn([bool; N]) -> &'static str) -> Vec<Value> {
         .collect()
 }
 
+#[path = "policy_workspace_binding.rs"]
+mod binding;
+
 const WORKSPACE_SCHEMA: &str = "guard-workspace-publication.v1";
 
 // Registration probes run outside the barrier. Recheck membership after the
@@ -300,6 +303,9 @@ pub(crate) fn compile(bytes: &[u8]) -> Result<Value, String> {
             "refresh": table(refresh),
             "view": table(view)
         }));
+    }
+    if request == json!({"schema": binding::SCHEMA}) {
+        return Ok(binding::program());
     }
     if request == json!({"schema": WORKSPACE_SCHEMA}) {
         return Ok(workspace_program());

@@ -24,6 +24,7 @@ use super::approval::pending_pretool_approval;
 use super::{BridgeConfig, Prepared, Route, STATE_FILE};
 use crate::codex_hook_bridge_direct::unquote_plus;
 use crate::codex_hook_response::{codex_hook_response, fail_closed, PRE_TOOL_USE};
+use crate::contained_test_request::OTHER_SINK_COMMAND;
 use crate::hook_decision_containment_route::{host_platform, host_runs};
 use crate::hook_direct::contained::{session_view, unprojected_sink_command, NativeSink};
 use crate::hook_env_stamp::dumps;
@@ -381,10 +382,21 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
                 "reason_code": text(response, "reason_code"),
                 "required_execution_profile": text(response, "required_execution_profile"),
                 "reason": text(response, "reason"),
+                "command_binding_digest": text(response, "command_binding_digest"),
             });
             let session = first(payload, &["session_id", "sessionId"]).and_then(PyVal::as_str);
             let _view = session_view(target.guard_home, "codex", session, &workspace, target.home);
             unprojected_sink_command(&answer, original, &workspace, target.home, target.native)
+        });
+    let mut other = command_prefix(prefix);
+    other.extend(OTHER_SINK_COMMAND.map(str::to_owned));
+    #[cfg(windows)]
+    let native = native
+        .filter(|sink| windows::reads_no_worse(sink, &command_prefix(prefix)))
+        .filter(|_| {
+            windows::naming_other_sink(&snapshot, &other, mapped)
+                .map(|named| serialized = named)
+                .is_some()
         });
     let request = write_snapshot(serialized.as_bytes())?;
     let Some(request_text) = request.to_str().map(str::to_owned) else {
@@ -392,11 +404,7 @@ fn routed(response: &PyVal, payload: &PyVal, mapped: bool, target: &Target<'_>) 
         return None;
     };
     let digest = hex::encode(Sha256::digest(serialized.as_bytes()));
-    let mut command = native.unwrap_or_else(|| {
-        let mut command = command_prefix(prefix);
-        command.extend(["guard", "execute-contained-test"].map(str::to_owned));
-        command
-    });
+    let mut command = native.unwrap_or(other);
     command.extend(
         [
             "--harness",

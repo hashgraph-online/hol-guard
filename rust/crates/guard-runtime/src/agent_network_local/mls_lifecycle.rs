@@ -430,4 +430,5 @@ pub(crate) fn join_material(
 mod messages;
 #[cfg(test)]
 use messages::encrypt_enabled;
+pub(super) use messages::introduce;
 pub(crate) use messages::{decrypt_message, encrypt};

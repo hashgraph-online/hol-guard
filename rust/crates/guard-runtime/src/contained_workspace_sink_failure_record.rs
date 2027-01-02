@@ -91,7 +91,18 @@ pub(super) fn run_with(
 ) -> i32 {
     stage_clock::reset();
     box_facts::reset();
-    let signals = super::process::Signals::install();
+    let mut signals = super::process::Signals::install();
+    // Only the CLI attaches a publisher channel and a per-command timeout.
+    let (args, cli) = match args {
+        [flag, seconds, rest @ ..] if flag == "--cli-timeout-seconds" => {
+            let Some(limit) = seconds.parse::<u64>().ok().filter(|seconds| *seconds > 0) else {
+                return print(&Failure::unauthorized(), None);
+            };
+            signals.run_seconds = limit.min(86_400);
+            (rest, true)
+        }
+        _ => (args, false),
+    };
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
     };
@@ -108,7 +119,7 @@ pub(super) fn run_with(
         ..Seen::default()
     };
     let started = Instant::now();
-    let failure = match super::sink(&arguments, &signals, &mut seen) {
+    let failure = match super::sink(&arguments, cli, &signals, &mut seen) {
         Ok(code) => {
             finished(&arguments, &seen, code, started, signals.tagged());
             return code;
@@ -180,6 +191,12 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
         run.authorize(crate::contained_denial_collector::now_ms());
         seen.run_saved = run::record(&arguments.guard_home, run);
     }
+}
+
+/// Remove the record of a run that never started its command.
+#[cfg(windows)]
+pub(super) fn forget(arguments: &Arguments, saved: &run::ContainedRun) {
+    run::forget(&arguments.guard_home, saved);
 }
 
 /// Save the record of a run whose command ran to an exit, replacing its
@@ -319,6 +336,6 @@ fn delivery(reply: &[u8]) -> Delivery {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "contained_workspace_sink_failure_record_tests.rs"]
 mod tests;

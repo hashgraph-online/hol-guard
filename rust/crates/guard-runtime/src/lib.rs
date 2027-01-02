@@ -461,6 +461,9 @@ mod contained_test_request;
 mod contained_workspace_grant_plan;
 #[cfg(unix)]
 mod contained_workspace_sink;
+#[cfg(windows)]
+#[path = "contained_workspace_sink_windows.rs"]
+mod contained_workspace_sink;
 mod contained_workspace_sink_denial;
 mod contained_wrapper_plan_op;
 mod content_decode;
@@ -710,6 +713,7 @@ mod grok_user_config_op;
 mod grok_user_config_tests;
 #[cfg(unix)]
 mod group_write_trust;
+mod guard_cli_grammar;
 mod guard_config_coerce;
 mod guard_config_harness;
 mod guard_config_iso;
@@ -1536,6 +1540,7 @@ mod release_manifest_verify_command;
 mod release_sbom_admission;
 mod remote_mcp_origins;
 mod removal_evidence;
+mod repair_control;
 mod repair_driver;
 mod request_context_op;
 mod request_context_shell;
@@ -1603,6 +1608,8 @@ mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_category_validation;
 mod scanner_manifest_validation;
+mod scanner_mcp_discovery;
+mod scanner_mcp_discovery_op;
 mod scanner_mcp_manifest_trust;
 mod scanner_packaged_binary;
 mod scanner_packaged_binary_op;

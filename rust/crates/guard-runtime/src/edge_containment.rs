@@ -211,6 +211,8 @@ fn inputs(
         policy_action: rendered_text("policy_action"),
         reason_code: rendered_text("reason_code"),
         required_execution_profile: rendered_text("required_execution_profile"),
+        reason: rendered_text("reason"),
+        command_binding_digest: rendered_text("command_binding_digest"),
         observe_mode: rendered.get("observe_mode") == Some(&Value::Bool(true)),
         workspace: envelope.source.cwd.clone(),
         session_id: payload_value(&["session_id", "sessionId"]),

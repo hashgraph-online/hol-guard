@@ -18,6 +18,8 @@ _ALLOWED = frozenset(
         "HOME",
         # The desktop-notice opt-out the resident drain honours.
         "HOL_GUARD_DESKTOP_NOTIFICATIONS",
+        # The resident picks the contained launcher, so its off switch has to reach it.
+        "HOL_GUARD_NATIVE_CONTAINED_SINK",
         "HOL_GUARD_NATIVE_DIAGNOSTIC",
         # The loopback provider stub a Gauntlet case serves; the resident honours it only for
         # fixture provider ids (`provider_integration_fixture`).

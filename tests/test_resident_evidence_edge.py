@@ -31,21 +31,45 @@ from tests.test_resident_evidence_client import writer as writer
         (True, True, False, []),
     ],
 )
-def test_split_writer_follows_native_post_routes(receipt_recorded, activity_recorded, discovered, expected):
-    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+def test_split_writer_follows_native_post_routes(
+    receipt_recorded, activity_recorded, discovered, expected, monkeypatch, tmp_path
+):
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native as worker
+    from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+    from codex_plugin_scanner.guard.store import GuardStore
 
     calls: list[str] = []
-    writer = SimpleNamespace(submit_hook_edge_evidence=lambda **kw: calls.append("receipt"))
-    host = Mock(activity_writer=writer, _record_post_tool_activity=lambda **kw: calls.append("activity"))
-    evidence.submit_post_tool_edge(
-        host,
-        harness="codex",
-        payload={"tool_name": "Bash"},
-        receipt={"decision_id": "decision-1"},
-        receipt_recorded=receipt_recorded,
-        activity_recorded=activity_recorded,
-        discovery_recorded=discovered,
-    )
+    writer = Mock(spec=["submit_hook_edge_evidence", "submit_post_tool_activity"])
+    writer.submit_hook_edge_evidence.side_effect = lambda **kw: calls.append("receipt")
+    writer.submit_post_tool_activity.side_effect = lambda **kw: calls.append("activity")
+    host = HookWorker(store=GuardStore(tmp_path / "guard"), activity_writer=writer, publish_native_policy=False)
+    edge = {
+        "event_name": "PostToolUse",
+        "harness": "codex",
+        "result": {},
+        "harness_response": {},
+        "receipt": {"decision_id": "decision-1"},
+        "receipt_recorded": receipt_recorded,
+        "activity_recorded": activity_recorded,
+        "post_tool_discovery_recorded": discovered,
+    }
+    monkeypatch.setattr(worker, "dispatch_native_review", lambda *args, **kw: (edge, False))
+    try:
+        assert host._review_native_edge_with_snapshot(
+            harness="codex",
+            default_harness="codex",
+            payload={"tool_name": "Bash"},
+            event_name="PostToolUse",
+            home_dir=tmp_path,
+            guard_home=tmp_path / "guard",
+            workspace=None,
+            deadline=None,
+            policy_snapshot=None,
+            recording_only=False,
+            claim_saved_approval=False,
+        ) == ({}, True)
+    finally:
+        host.close()
     assert calls == expected
 
 

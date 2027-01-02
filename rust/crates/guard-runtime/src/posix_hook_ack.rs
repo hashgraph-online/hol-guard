@@ -229,6 +229,26 @@ fn supersedes(ack: &serde_json::Value, target: &Target) -> bool {
         || (written == target.generation && consumer_bound && !target.matches(ack))
 }
 
+/// A live publisher needs no CLI replacement. This is only a startup hint.
+/// The resident still checks the lease, workspace and policy for each ask.
+pub(crate) fn publisher_live(home: &Path) -> bool {
+    fn probe(home: &Path) -> io::Result<bool> {
+        let home = Dir::open(home, DIRECTORY, Mode::empty())?;
+        let state = open_directory(&home, "native-runtime", false, false)?;
+        let directory = open_directory(&state, DIRECT_LANE_ACK_DIRECTORY, false, true)?;
+        let Some(generation) = read_ack(&directory)?.and_then(|ack| ack["generation"].as_u64())
+        else {
+            return Ok(false);
+        };
+        held(
+            &directory,
+            &format!("{GENERATION_PREFIX}{generation}{SUFFIX}"),
+            false,
+        )
+    }
+    probe(home).unwrap_or(false)
+}
+
 fn retire(home: &Path, target: Option<&Target>) -> io::Result<()> {
     let (directory, _lock) = lock_directory(home, DirectoryUse::Existing)?;
     let ack = read_ack(&directory)?;

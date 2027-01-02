@@ -100,3 +100,10 @@ export function ConnectHint({ messaging, invite }: { messaging: boolean; invite:
     {next}
   </div>;
 }
+
+export function StartActions({ navigate }: { navigate: (path: string) => void }) {
+  return <>
+    <ActionButton variant="outline" onClick={() => navigate("/clusters/join")}>Join a Cluster</ActionButton>
+    <ActionButton onClick={() => navigate("/clusters/new")}>Create a Cluster</ActionButton>
+  </>;
+}

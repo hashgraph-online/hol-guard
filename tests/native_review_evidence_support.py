@@ -15,9 +15,9 @@ from typing import Any
 
 from codex_plugin_scanner.guard.native_daemon_route import _decide
 from codex_plugin_scanner.guard.native_execution import _resident_request
-from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
 from codex_plugin_scanner.guard.native_resident_decision import ResidentOperation
 from codex_plugin_scanner.guard.runtime.extension_control_runtime import current_extension_control_binding_digest
+from tests.hook_transport_support import review_evidence_parts
 
 NATIVE_EXACT_ACTION_FEATURE = "native-exact-action-v6"
 _BUDGET_MS = 4000

@@ -393,6 +393,8 @@ fn routed(parsed: &Value, payload: &Map<String, Value>, scope: &Scope) -> Option
         policy_action: receipt_text("policy_action"),
         reason_code: receipt_text("reason_code"),
         required_execution_profile: receipt_text("required_execution_profile"),
+        reason: receipt_text("reason"),
+        command_binding_digest: receipt_text("command_binding_digest"),
         observe_mode: receipt.get("observe_mode") == Some(&Value::Bool(true)),
         workspace: Some(scope.workspace.clone()),
         session_id: session_name(payload),

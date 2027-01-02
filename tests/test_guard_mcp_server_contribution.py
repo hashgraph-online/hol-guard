@@ -101,6 +101,30 @@ def test_webcrawl_launch_package_is_version_pinned() -> None:
     }
 
 
+def test_video_delta_reader_requires_local_admin_opt_in() -> None:
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command="npx", args=("-y", "vdr-mcp"), transport="stdio"
+    )
+    catalog_id = "command.mcp-video-delta-reader"
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for tool in ("video_inspect", "video_index", "future_tool"):
+        artifact = build_tool_call_artifact(
+            harness="codex",
+            server_name="video-delta-reader",
+            tool_name=tool,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+        assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+        decision = apply_contributed_mcp_decision(local, artifact, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
 def test_open_memex_writes_require_review_only_after_local_enablement() -> None:
     identity = build_mcp_server_identity(
         config_path=".mcp.json", command="npx", args=("-y", "open-memex"), transport="stdio"
@@ -518,6 +542,35 @@ def test_njc_chain_reads_unlisted_tools_default_to_review() -> None:
     normalized_declared = {_normalized_tool_name(name) for name in declared}
     assert _normalized_tool_name("unlisted_future_tool") not in normalized_declared
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_flop_miner_doctor_requires_local_admin_opt_in() -> None:
+    path = _FILESYSTEM.with_name("mcp.flop-miner-doctor.json")
+    launch = json.loads(path.read_text(encoding="utf-8"))["launch"]
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json", command=launch["url"], args=(), transport="http"
+    )
+    catalog_id = "command.mcp-flop-miner-doctor"
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for tool in ("pick_best_flop_miner", "get_network_oracle", "future_tool"):
+        artifact = build_tool_call_artifact(
+            harness="codex",
+            server_name="flop-miner-doctor",
+            tool_name=tool,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="http",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(_AuthorityStore(), artifact, "allow") is None
+        assert apply_contributed_mcp_decision(cloud, artifact, "allow") is None
+        decision = apply_contributed_mcp_decision(local, artifact, "allow")
+        if tool == "get_network_oracle":
+            assert decision is None
+            continue
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
 def test_njc_chain_reads_stays_inert_until_local_admin_enable() -> None:

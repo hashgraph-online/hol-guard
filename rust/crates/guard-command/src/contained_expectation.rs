@@ -258,6 +258,48 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
         .get("role")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?;
+    let outcome = receipt_outcome(reason, role, receipt)?;
+    let Some(step) = fields.get("step") else {
+        return Ok(json!({"outcome": outcome}));
+    };
+    receipt_step(step, role, outcome)
+}
+
+/// Bind a projected receipt to a prepared runner without sending argv to
+/// the worker. Only the inline planner needs a program-specific reason.
+pub fn worker_receipt_step(
+    plan: &Value,
+    role: &str,
+    mode: &str,
+    issued: bool,
+) -> Result<Value, RestrictedPytestError> {
+    let kind = plan["kind"].as_str().ok_or_else(invalid)?;
+    let profile = match &plan["profile"] {
+        Value::Null => None,
+        Value::String(name) => Some(name.as_str()),
+        _ => return Err(invalid()),
+    };
+    let expected = if kind == "inline_eval" {
+        let selected = plan["inline_reason"].as_str().ok_or_else(invalid)?;
+        ["bun", "node"]
+            .into_iter()
+            .filter_map(|program| reason(kind, profile, program))
+            .find(|value| *value == selected)
+    } else {
+        reason(kind, profile, "")
+    }
+    .ok_or_else(invalid)?;
+    crate::hook_responses::contained_execution_profile(expected).ok_or_else(invalid)?;
+    let receipt = plan["receipt"].as_object().ok_or_else(invalid)?;
+    let outcome = receipt_outcome(expected, role, receipt)?;
+    receipt_step(&json!({"mode":mode, "issued":issued}), role, outcome)
+}
+
+fn receipt_outcome(
+    reason: &str,
+    role: &str,
+    receipt: &Map<String, Value>,
+) -> Result<&'static str, RestrictedPytestError> {
     let decision = receipt.get("decision").and_then(Value::as_str);
     let action = receipt.get("policy_action").and_then(Value::as_str);
     let matches_route = |reason: &str| {
@@ -296,10 +338,7 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
     } else {
         "reject"
     };
-    let Some(step) = fields.get("step") else {
-        return Ok(json!({"outcome": outcome}));
-    };
-    receipt_step(step, role, outcome)
+    Ok(outcome)
 }
 
 fn receipt_step(step: &Value, role: &str, outcome: &str) -> Result<Value, RestrictedPytestError> {

@@ -43,7 +43,7 @@ def test_cold_hook_starts_publication_before_probing_driver(
             compatible=True,
             identity=SimpleNamespace(path=runtime),
             capabilities=SimpleNamespace(
-                features=() if outcome == "unsupported" else (readiness.WORKSPACE_STEPS["driver"]["feature"],)
+                features=() if outcome == "unsupported" else (readiness._PUBLISHER["feature"],)
             ),
         )
 
