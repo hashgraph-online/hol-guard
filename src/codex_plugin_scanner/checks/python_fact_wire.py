@@ -23,6 +23,23 @@ def _flat_chain(chain: IfChain) -> dict[str, object]:
     return {"IfChain": {"branches": branches, "alternative": tail}}
 
 
+@dataclass(frozen=True, slots=True)
+class UsedNameMask:
+    """Exact immutable membership in a source-local name table."""
+
+    bits: int | tuple[int, ...]
+
+    def __len__(self) -> int:
+        return self.bits.bit_count() if isinstance(self.bits, int) else len(self.bits)
+
+
+def dense_names(indices, width: int) -> int:
+    mask = bytearray(width)
+    for index in indices:
+        mask[index // 8] |= 1 << (index % 8)
+    return int.from_bytes(mask, "little")
+
+
 def pack_facts(value):
     """Encode deeply nested parser facts as a postorder, singly owned arena.
 
@@ -38,36 +55,40 @@ def pack_facts(value):
         raise ValueError("Non-string parser observation key")
     functions = value.get("functions")
     if not isinstance(functions, dict) or any(
-        not isinstance(key, str)
-        or not isinstance(function, dict)
-        or not isinstance(function.get("used"), frozenset)
-        or any(not isinstance(name, str) for name in function["used"])
+        not isinstance(key, str) or not isinstance(function, dict) or not isinstance(function.get("used"), UsedNameMask)
         for key, function in functions.items()
     ):
         raise ValueError("Invalid parser observation functions")
-    used_sets = dict.fromkeys(function["used"] for function in functions.values())
-    used_names = sorted(set().union(*used_sets))
-    name_ids = {name: index for index, name in enumerate(used_names)}
+    used_names = value.get("used_name_table")
+    if (
+        not isinstance(used_names, list)
+        or any(not isinstance(name, str) for name in used_names)
+        or used_names != sorted(set(used_names))
+    ):
+        raise ValueError("Invalid parser observation name table")
+    width = (len(used_names) + 7) // 8
     used_masks = []
     mask_ids = {}
-    for names in used_sets:
-        width = (len(used_names) + 7) // 8
-        indices = sorted(name_ids[name] for name in names)
+    for names in dict.fromkeys(function["used"] for function in functions.values()):
         mask_ids[names] = len(used_masks)
-        # Sparse u32 indices have a bounded representation and retain exact
-        # membership. Dense observations keep the shared bitset.
-        if len(indices) * 4 < width:
+        if isinstance(names.bits, tuple):
+            indices = names.bits
+            if (
+                len(indices) * 4 >= width
+                or indices != tuple(sorted(set(indices)))
+                or any(type(index) is not int or not 0 <= index < len(used_names) for index in indices)
+            ):
+                raise ValueError("Invalid sparse parser membership")
             used_masks.append(indices)
         else:
-            mask = bytearray(width)
-            for index in indices:
-                mask[index // 8] |= 1 << (index % 8)
-            used_masks.append(base64.b64encode(mask).decode("ascii"))
+            if type(names.bits) is not int or names.bits < 0 or names.bits.bit_length() > len(used_names):
+                raise ValueError("Invalid dense parser membership")
+            used_masks.append(base64.b64encode(names.bits.to_bytes(width, "little")).decode("ascii"))
     projected = {
         key: {**{k: v for k, v in function.items() if k != "used"}, "used_index": mask_ids[function["used"]]}
         for key, function in functions.items()
     }
-    value = {**value, "functions": projected}
+    value = {**{key: item for key, item in value.items() if key != "used_name_table"}, "functions": projected}
 
     def intern(text):
         if not isinstance(text, str):
