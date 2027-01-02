@@ -73,6 +73,69 @@ pub fn parse_raw(s: &str) -> Result<PyVal, ()> {
 mod tests {
     use super::*;
     #[test]
+    fn tagged_skill_containers_keep_duplicate_rules_and_refuse_merges() {
+        let selected = "name: demo\ntools: [read]\n";
+        for extra in [
+            "!!set {a: {x: 1, x: 2}}",
+            "!!pairs [{a: {x: 1, x: 2}}]",
+            "!!omap [{a: {x: 1, x: 2}}]",
+        ] {
+            let input = format!("---\n{selected}extra: {extra}\n---\n");
+            let result = parse_raw(&input).unwrap();
+            assert_eq!(result.get("name").unwrap().as_str(), Some("demo"));
+            assert_eq!(
+                result.get("tools").unwrap().as_list().unwrap()[0].as_str(),
+                Some("read")
+            );
+            assert!(result.get("extra").is_none());
+        }
+        for extra in [
+            "!!set {<<: {a: null}}",
+            "!!pairs [{a: {<<: {x: 1}}}]",
+            "!!omap [{a: {<<: {x: 1}}}]",
+        ] {
+            let input = format!("---\n{selected}extra: {extra}\n---\n");
+            assert!(parse_raw(&input).unwrap().as_dict().unwrap().is_empty());
+        }
+    }
+    #[test]
+    fn actual_quoted_surrogates_and_literal_text_are_distinct() {
+        use super::super::pyjson::escaped_code_points;
+        let controls = [
+            (r#""\uD800""#, vec![0xd800]),
+            (r#""\uD83D\uDE00""#, vec![0xd83d, 0xde00]),
+            (r#""\U0000D800""#, vec![0xd800]),
+            (
+                r#""\\uD800""#,
+                r"\uD800".chars().map(|c| c as u32).collect(),
+            ),
+            (r#"'\uD800'"#, r"\uD800".chars().map(|c| c as u32).collect()),
+            (r"\uD800", r"\uD800".chars().map(|c| c as u32).collect()),
+            (
+                r#""\U000F0800\U00100000\uD800""#,
+                vec![0xf0800, 0x100000, 0xd800],
+            ),
+        ];
+        for (source, expected) in controls {
+            let input = format!("---\nname: {source}\ntools: [read]\nextra: \"\\uD800\"\n---\n");
+            let result = parse_raw(&input).unwrap();
+            let value = result.get("name").unwrap().as_str().unwrap();
+            assert_eq!(
+                escaped_code_points(value).collect::<Vec<_>>(),
+                expected,
+                "{source}"
+            );
+            assert!(result.get("extra").is_none());
+        }
+        let input = "---\nname: demo\ntools: [read]\nextra: \"\\uD800\"\n---\n";
+        let result = parse_raw(input).unwrap();
+        assert_eq!(result.get("name").unwrap().as_str(), Some("demo"));
+        assert_eq!(
+            result.get("tools").unwrap().as_list().unwrap()[0].as_str(),
+            Some("read")
+        );
+    }
+    #[test]
     fn unused_yaml_fields_and_markers_preserve_selected_values() {
         let text="---\nname: a\u{f0800}b\ndescription: good\n1: unused\nupdated: 2026-01-01\ntools: [read]\n---\n";
         let result = parse_raw(text).unwrap();

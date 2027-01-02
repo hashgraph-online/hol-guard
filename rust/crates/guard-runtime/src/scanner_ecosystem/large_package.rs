@@ -2,7 +2,11 @@
 //! No arbitrary manifest payload is retained and the secure descriptor is
 //! still bound to the authorized root.
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use std::{fmt, io::BufReader, path::Path};
+use std::{
+    fmt,
+    io::{self, BufRead, BufReader, Read},
+    path::Path,
+};
 
 const STREAM_LIMIT: usize = 256 * 1024 * 1024;
 
@@ -99,10 +103,96 @@ impl<'de> Deserialize<'de> for Shape {
     }
 }
 
+// Python and the ordinary native manifest parser accept these nonfinite
+// values. For shape recognition only, replace complete tokens with null.
+// Quoted content is never changed, and every other byte remains subject to
+// the JSON deserializer's structural validation.
+struct Nonfinite<R> {
+    inner: R,
+    quoted: bool,
+    escaped: bool,
+    pending: std::collections::VecDeque<u8>,
+}
+impl<R: BufRead> Nonfinite<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            inner,
+            quoted: false,
+            escaped: false,
+            pending: Default::default(),
+        }
+    }
+    fn next_byte(&mut self) -> io::Result<Option<u8>> {
+        if let Some(byte) = self.pending.pop_front() {
+            return Ok(Some(byte));
+        }
+        let Some(&byte) = self.inner.fill_buf()?.first() else {
+            return Ok(None);
+        };
+        self.inner.consume(1);
+        if self.quoted {
+            if self.escaped {
+                self.escaped = false;
+            } else if byte == b'\\' {
+                self.escaped = true;
+            } else if byte == b'"' {
+                self.quoted = false;
+            }
+            return Ok(Some(byte));
+        }
+        if byte == b'"' {
+            self.quoted = true;
+            return Ok(Some(byte));
+        }
+        let suffix: &[u8] = match byte {
+            b'N' => b"aN",
+            b'I' => b"nfinity",
+            b'-' if self.inner.fill_buf()?.first() == Some(&b'I') => b"Infinity",
+            _ => return Ok(Some(byte)),
+        };
+        for expected in suffix {
+            if self.inner.fill_buf()?.first() != Some(expected) {
+                return Ok(Some(byte));
+            }
+            self.inner.consume(1);
+            self.pending.push_back(*expected);
+        }
+        if self
+            .inner
+            .fill_buf()?
+            .first()
+            .is_none_or(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b',' | b']' | b'}'))
+        {
+            self.pending.clear();
+            self.pending.extend(b"ull");
+            Ok(Some(b'n'))
+        } else {
+            Ok(Some(byte))
+        }
+    }
+}
+impl<R: BufRead> Read for Nonfinite<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        // serde_json's IoRead requests a single byte; forwarding one byte
+        // at a time avoids consuming unchecked input after a parse failure.
+        if out.is_empty() {
+            return Ok(0);
+        }
+        match self.next_byte()? {
+            Some(byte) => {
+                out[0] = byte;
+                Ok(1)
+            }
+            None => Ok(0),
+        }
+    }
+}
+
 pub(super) fn deepseek_marker(root: &Path, path: &Path) -> Option<bool> {
     let file = guard_secure_fs::open_scanner_within_root(root, path, STREAM_LIMIT).ok()?;
     let mut reader = BufReader::new(file);
-    let mut de = serde_json::Deserializer::from_reader(&mut reader);
+    let mut filtered = Nonfinite::new(&mut reader);
+    let mut de = serde_json::Deserializer::from_reader(&mut filtered);
     let result = Shape::deserialize(&mut de).and_then(|shape| de.end().map(|()| shape.0));
     if reader.get_ref().limit() == 0 {
         return None;
@@ -136,9 +226,38 @@ mod tests {
             (r#"{"dsh":{"bundle":{}},"dsh":null}"#, false),
             (r#"{"dsh":{"bundle":false,"bundle":{"patch":"x"}}}"#, true),
             (r#"{"dsh":{"bundle":{}}}garbage"#, false),
+            (
+                r#"{"dsh":{"bundle":{}},"extra":[NaN,Infinity,-Infinity]}"#,
+                true,
+            ),
+            (r#"{"dsh":{"bundle":NaN}}"#, false),
+            (r#"{"dsh":{"bundle":{}},"extra":NaNxyz}"#, false),
+            (r#"{"dsh":{"bundle":{}},"extra":1Infinity}"#, false),
+            (
+                r#"{"dsh":{"bundle":{}},"extra":"NaN Infinity -Infinity"}"#,
+                true,
+            ),
         ] {
             std::fs::write(&path, json).unwrap();
             assert_eq!(deepseek_marker(&root, &path), Some(expected), "{json}");
+        }
+    }
+    #[test]
+    fn padded_nonfinite_tokens_preserve_marker() {
+        use std::io::Write;
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let path = root.join("package.json");
+        for (value, wanted) in [("[NaN,Infinity,-Infinity,1.5]", true), ("NaNbad", false)] {
+            let mut file = std::fs::File::create(&path).unwrap();
+            write!(file, r#"{{"dsh":{{"bundle":{{}}}},"extra":{value}"#).unwrap();
+            let chunk = vec![b' '; 1024 * 1024];
+            for _ in 0..33 {
+                file.write_all(&chunk).unwrap();
+            }
+            file.write_all(b"}").unwrap();
+            drop(file);
+            assert_eq!(deepseek_marker(&root, &path), Some(wanted));
         }
     }
     #[test]

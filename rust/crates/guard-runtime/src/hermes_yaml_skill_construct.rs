@@ -39,12 +39,38 @@ pub(crate) fn construct_skill(node: &Node) -> Built<Value> {
             }
             Ok(Ok(Value::List(out)))
         }
+        (Node::Map { pairs, .. }, "tag:yaml.org,2002:set") => {
+            for (key, value) in pairs {
+                if resolved_tag(key) == TAG_MERGE {
+                    return fail(Failure::Parse);
+                }
+                let key = step!(construct_skill(key));
+                if hashable(&key).is_none() {
+                    return fail(Failure::Parse);
+                }
+                step!(construct_skill(value));
+            }
+            Ok(Ok(Value::Foreign(Foreign::Set)))
+        }
+        (Node::Seq { items, .. }, "tag:yaml.org,2002:omap" | "tag:yaml.org,2002:pairs") => {
+            for item in items {
+                let Node::Map { pairs, .. } = item else {
+                    return fail(Failure::Parse);
+                };
+                let [(key, value)] = pairs.as_slice() else {
+                    return fail(Failure::Parse);
+                };
+                step!(construct_skill(key));
+                step!(construct_skill(value));
+            }
+            if items.is_empty() {
+                Ok(Ok(Value::List(Vec::new())))
+            } else {
+                Ok(Ok(Value::Foreign(Foreign::Pairs)))
+            }
+        }
         _ => construct(node),
     }
-}
-fn escaped(text: String) -> String {
-    let marker = super::super::pyjson::SURROGATE_ESCAPE;
-    text.replace(marker, &format!("{marker}{marker}"))
 }
 pub(crate) fn skill_pyval(v: Value, selected: &[&str]) -> Built<PyVal> {
     let Value::Dict(fields) = v else {
@@ -61,7 +87,7 @@ pub(crate) fn skill_pyval(v: Value, selected: &[&str]) -> Built<PyVal> {
             {
                 continue;
             }
-            projected.push((escaped(key), step!(skill_value(val))));
+            projected.push((key, step!(skill_value(val))));
         }
     }
     Ok(Ok(PyVal::Dict(projected)))
@@ -72,7 +98,7 @@ fn skill_value(v: Value) -> Built<PyVal> {
         Value::Bool(b) => PyVal::Bool(b),
         Value::Int(s) => PyVal::Int(s),
         Value::Float(f) => PyVal::Float(f),
-        Value::Str(s) => PyVal::Str(escaped(s)),
+        Value::Str(s) => PyVal::Str(s),
         Value::List(a) => {
             let mut values = Vec::new();
             for v in a {
@@ -86,7 +112,7 @@ fn skill_value(v: Value) -> Built<PyVal> {
                 let Value::Str(k) = k else {
                     return Err(ERR_UNREPRESENTABLE);
                 };
-                values.push((escaped(k), step!(skill_value(v))))
+                values.push((k, step!(skill_value(v))))
             }
             PyVal::Dict(values)
         }

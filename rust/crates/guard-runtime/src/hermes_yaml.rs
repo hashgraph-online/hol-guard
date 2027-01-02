@@ -13,6 +13,8 @@
 //! large to carry; callers fail closed rather than guess.
 
 use saphyr_parser::{Event, Parser, ScalarStyle};
+#[path = "hermes_yaml_skill_surrogates.rs"]
+mod skill_surrogates;
 
 use super::hermes_yaml_construct::{construct, into_pyval, validate, validate_json};
 use super::pyjson::{parse_mapping_lone_surrogates, parse_unique, JsonFailure, PyVal};
@@ -228,6 +230,12 @@ fn tab_outside_scalars(content: &str, spans: &mut [(usize, usize)]) -> bool {
 /// Stream the events, applying the limits in event order, and compose the
 /// single document.
 fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
+    let (prepared, sentinel) = if skill {
+        step!(skill_surrogates::prepare(content))
+    } else {
+        (std::borrow::Cow::Borrowed(content), None)
+    };
+    let content = prepared.as_ref();
     let mut parser = Parser::new_from_str(content);
     let mut aliases = 0usize;
     let mut depth = 0usize;
@@ -380,6 +388,9 @@ fn compose(content: &str, skill: bool) -> Built<Option<Node>> {
                     && value.ends_with('\n')
                 {
                     value.pop();
+                }
+                if skill {
+                    value = skill_surrogates::encode(&value, sentinel);
                 }
                 let node = Node::Scalar {
                     value,

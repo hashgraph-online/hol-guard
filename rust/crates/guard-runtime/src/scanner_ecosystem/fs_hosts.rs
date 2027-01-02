@@ -13,6 +13,10 @@ fn direct_refs<'a>(v: &'a Value, out: &mut Vec<&'a str>, cap: usize) {
 }
 pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str) -> Option<Value> {
     let marketplace = d["kind"] == "marketplace";
+    // A failed manifest cannot contribute declarations, but default filesystem
+    // observations are still useful to the security scanner.
+    let empty = json!({});
+    let m = if manifest_error { &empty } else { m };
     let mut refs = Vec::new();
     let mut config_refs = Vec::new();
     if marketplace {
@@ -24,7 +28,7 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
                 .take(128)
                 .filter_map(|entry| entry["source"].as_str()),
         );
-    } else if !manifest_error {
+    } else {
         for field in ["skills", "rules", "agents", "commands"] {
             if let Some(value) = m.get(field) {
                 direct_refs(value, &mut refs, 128);
@@ -103,7 +107,6 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let inspect_instructions = !marketplace
-        && !manifest_error
         && ["skills", "rules", "agents", "commands"]
             .iter()
             .any(|name| m.get(*name).is_some() || root.join(name).is_dir());
@@ -177,7 +180,7 @@ pub fn cursor(root: &Path, d: &Value, m: &Value, manifest_error: bool, raw: &str
         "files":files,"skipped":skipped,"walk_complete":complete,"dirs":dirs,
         "exists":{"hooks/hooks.json":path_exists(&root.join("hooks/hooks.json")),"mcp.json":path_exists(&root.join("mcp.json"))}});
     let mut result = super::cursor::parse(&observed);
-    let raw = super::raw_value::parse(raw)?;
+    let raw = super::raw_value::parse(if manifest_error { "{}" } else { raw })?;
     result["component_manifests_json"] =
         json!(super::cursor::raw_components(&observed, &raw, &raw_files));
     Some(result)
@@ -312,7 +315,10 @@ fn claude_with_walk(
             }
         } else if p.is_file() {
             files.insert(relative.clone());
-            if relative.ends_with(".json") && config_refs.contains(&r) {
+            if relative.ends_with(".json")
+                && config_refs.contains(&r)
+                && !json_files.contains_key(&relative)
+            {
                 let (m, raw) = super::fs_parse::raw_manifest(root, &p, 1024 * 1024)
                     .unwrap_or((json!({}), "{}".into()));
                 if let Some(v) = super::raw_value::parse(&raw) {
@@ -343,6 +349,30 @@ fn claude_with_walk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cursor_failed_manifest_observes_defaults_without_trusting_declarations() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        fs::create_dir_all(root.join("rules")).unwrap();
+        fs::write(root.join("rules/local.mdc"), "# Fixture").unwrap();
+        fs::write(root.join("mcp.json"), r#"{"mcpServers":{"safe":{}}}"#).unwrap();
+        let result = cursor(
+            &root,
+            &json!({"kind":"plugin"}),
+            &json!({"rules":"missing","mcpServers":"missing.json"}),
+            true,
+            "not JSON",
+        )
+        .unwrap();
+        assert_eq!(result["manifest_parse_error"], true);
+        assert_eq!(result["components"]["rules"], json!(["rules/local.mdc"]));
+        assert_eq!(result["components"]["mcp_files"], json!(["mcp.json"]));
+        assert_eq!(
+            serde_json::from_str::<Value>(result["component_manifests_json"].as_str().unwrap())
+                .unwrap(),
+            json!([{"mcpServers":{"safe":{}}}])
+        );
+    }
     #[test]
     fn cursor_only_reads_config_references_within_declaration_limit() {
         let temp = tempfile::tempdir().unwrap();
