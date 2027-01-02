@@ -279,11 +279,12 @@ def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str,
             if len(new_ids) != len(new_nodes) or not all(isinstance(k, str) for k in new_ids):
                 raise ArtifactGraphUnavailableError("Invalid native graph node identity.")
             typed_ids = cast(list[str], new_ids)
+            expected_seen = sorted(set(graph_state["seen"]) | set(typed_ids))
             if (
                 len(set(typed_ids)) != len(typed_ids)
                 or set(typed_ids) & set(graph_state["seen"])
                 or set(candidate) != {"seen", "edges", "truncated"}
-                or candidate["seen"] != sorted(set(graph_state["seen"]) | set(typed_ids))
+                or candidate["seen"] != expected_seen
                 or len(candidate["seen"]) > 512
                 or type(candidate["edges"]) is not int
                 or candidate["edges"] != graph_state["edges"] + len(new_edges)
@@ -294,7 +295,7 @@ def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str,
                 raise ArtifactGraphUnavailableError("Invalid native graph phase state.")
             nodes.extend(new_nodes)
             edges.extend(new_edges)
-            graph_state = cast(_GraphState, candidate)
+            graph_state = {"seen": expected_seen, "edges": candidate["edges"], "truncated": candidate["truncated"]}
             start = end
     graph = {
         "schemaVersion": "artifact-graph.v1",
