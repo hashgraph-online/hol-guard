@@ -40,7 +40,7 @@
     },
     {
       "name": "show_components",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "other",
