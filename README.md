@@ -1,5 +1,7 @@
 # HOL Guard: Open-Source Antivirus for AI Agents
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-hashgraph-online-hol-guard-49e364e4/badge.svg)](https://www.tensorblock.co/mcp/servers/github-hashgraph-online-hol-guard-49e364e4)
+
 <!-- mcp-name: io.github.hashgraph-online/hol-guard -->
 
 [![HOL Guard Downloads](https://img.shields.io/pypi/dm/hol-guard?logo=pypi&logoColor=white)](https://pypi.org/project/hol-guard/)
