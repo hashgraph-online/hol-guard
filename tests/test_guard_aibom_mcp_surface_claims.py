@@ -237,7 +237,9 @@ def test_selected_manifest_never_replays_legacy(tmp_path: Path, monkeypatch: pyt
     authority.assert_called_once()
 
 
-def test_uncertain_manifest_selection_cannot_synthesize_legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_uncertain_manifest_selection_cannot_synthesize_legacy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     config = tmp_path / ".mcp.json"
     config.write_text('{"mcpServers":{"synthetic":{"command":"fixture"}}}', encoding="utf-8")
     artifact = SimpleNamespace(
@@ -251,7 +253,7 @@ def test_uncertain_manifest_selection_cannot_synthesize_legacy(tmp_path: Path, m
     monkeypatch.setattr(
         trust,
         "mcp_manifest_claims_home",
-        Mock(side_effect=trust.NativeRunnerAuthorityError("native_mcp_manifest_selection_unavailable")),
+        Mock(side_effect=trust.NativeRunnerAuthorityError("synthetic-private-selection-detail")),
     )
     legacy = Mock(side_effect=AssertionError("uncertain manifest must not run legacy"))
     monkeypatch.setattr(trust, "build_mcp_manifest_domain_from_facts", legacy)
@@ -260,6 +262,12 @@ def test_uncertain_manifest_selection_cannot_synthesize_legacy(tmp_path: Path, m
     assert "trustResolution" not in _enrich(tmp_path, artifact)
     legacy.assert_not_called()
     authority.assert_not_called()
+
+    assert [record.getMessage() for record in caplog.records if record.name == trust.__name__] == [
+        "aibom_mcp_manifest_selection_unavailable"
+    ]
+    assert "synthetic-private-selection-detail" not in caplog.text
+    assert "aibom_mcp_manifest_baseline_unavailable" not in caplog.text
 
 
 @pytest.mark.parametrize("case", ["prior", "current", "cold", "probe_missed", "bad_health", "hostless"])

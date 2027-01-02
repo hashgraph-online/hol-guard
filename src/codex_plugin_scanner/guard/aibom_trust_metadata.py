@@ -152,6 +152,7 @@ def apply_local_trust_metadata(
         except NativeRunnerAuthorityError:
             # Keep independent scanner/layer evidence; do not synthesize a
             # legacy baseline when the current manifest selection is uncertain.
+            _LOGGER.warning("aibom_mcp_manifest_selection_unavailable")
             domain = None
         else:
             if mcp_surface_home is None:
