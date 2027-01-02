@@ -180,33 +180,13 @@ pub struct BuildRun<'a> {
     pub executable_in_place: bool,
 }
 
-struct Limits<'a> {
-    withhold: &'a dyn Fn(&Path) -> bool,
-    linked: Linked,
-    max_entries: usize,
-    max_bytes: usize,
-}
+/// Notes [`ReadonlyStep::Ended`] when a run returns, also after an error.
+struct Ending<'a>(&'a dyn Fn(ReadonlyStep));
 
-/// How the copy treats a file with more than one directory entry.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Linked {
-    /// A workspace file with a second directory entry may be another name for
-    /// a withheld one, such as a hardlink to `.env`, so it is left out.
-    Skip,
-    /// Refused by the bound read.
-    Refuse,
-    /// An installed environment: package installers such as uv hard-link
-    /// files between their cache and every environment. Such a file is copied
-    /// only when each of its names is in a cache archive or an environment's
-    /// install folders; any other linked file is left out.
-    PackageStores,
-}
-
-#[derive(Default)]
-struct Budget {
-    entries: usize,
-    bytes: usize,
-    stores: guard_runtime_windows_process::PackageStores,
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        (self.0)(ReadonlyStep::Ended);
+    }
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
@@ -226,18 +206,20 @@ fn long_temporary_folder() -> PathBuf {
         .unwrap_or(named)
 }
 
-/// What a run does next, in order. A run that ends early skips the rest.
+/// What a run does next, in order. One that ends early goes to `Ended`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadonlyStep {
     /// Makes the container and copies the workspace.
     Workspace,
-    /// Copies the program and what it loads beside the snapshot.
+    /// Copies the program and what it loads beside the snapshot, and lets the
+    /// run read those copies.
     Program,
-    /// Grants the copies and starts the program.
+    /// Prepares the home folders and libraries and starts the program.
     Launch,
     /// The program may have run from here on.
     Running,
-    /// The program ended: its writes are applied and the copies removed.
+    /// The program ended or never started: its writes are applied, and the
+    /// container and the copies removed. Noted again after an applied write.
     Ended,
 }
 
@@ -273,6 +255,8 @@ pub fn run_readonly_snapshot_noted(
     getrandom::fill(&mut suffix).map_err(io::Error::other)?;
     let name = format!("hol-guard-ro-{}", hex::encode(suffix));
     let mut container = AppContainer::create(&name)?;
+    // Dropped before the container and the staged copies, on every way out.
+    let _ending = Ending(note);
     // The loader and Winsock need `registryRead`; the restricted token the run
     // starts under keeps HKCU closed (see the module notes).
     container.allow_registry_read()?;
@@ -283,9 +267,11 @@ pub fn run_readonly_snapshot_noted(
         .staged_environment
         .as_ref()
         .is_some_and(|environment| environment.executable.is_some());
+    // Granted while empty, so every copied object inherits the access.
     if run.build.is_some() {
-        // Granted while empty, so every copied object inherits write access.
         container.grant(&snapshot, true, true)?;
+    } else {
+        container.grant_tree(&snapshot)?;
     }
     let workspace_limits = Limits {
         withhold: run.withhold,
@@ -340,6 +326,7 @@ pub fn run_readonly_snapshot_noted(
     if let Some(environment) = &run.staged_environment {
         let target = staging.path().join(STAGED_ENVIRONMENT);
         fs::create_dir(&target)?;
+        container.grant_tree(&target)?;
         let source = Directory::open(environment.source)?;
         copy_tree(
             &source,
@@ -356,7 +343,6 @@ pub fn run_readonly_snapshot_noted(
         if run.python.is_some() {
             python::rehome(&target, staging.path())?;
         }
-        grant_snapshot(&container, &target)?;
         if let Some(program) = environment.executable {
             bound_fs::relative_components(program)?;
             executable = target.join(program);
@@ -401,9 +387,6 @@ pub fn run_readonly_snapshot_noted(
             0,
             &mut environment_remaining,
         );
-    }
-    if run.build.is_none() {
-        grant_snapshot(&container, &snapshot)?;
     }
     container.grant(&home, true, true)?;
     container.grant(&temp, true, true)?;
@@ -481,9 +464,11 @@ pub fn run_readonly_snapshot_noted(
             errors_to_output: run.errors_to_output,
             ..Isolation::default()
         },
-        &|| note(ReadonlyStep::Running),
+        &crate::windows::Moments {
+            started: &|| note(ReadonlyStep::Running),
+            ended: &|| note(ReadonlyStep::Ended),
+        },
     )?;
-    note(ReadonlyStep::Ended);
     if let Some(node) = &run.node_preload {
         node.refused.set(preload.is_some() && !untouched(&refusal));
         if node.refused.get() {
@@ -573,65 +558,6 @@ fn anchored_launcher(environment: &mut [(OsString, OsString)], directory: &Path)
             *value = anchored.into_os_string();
         }
     }
-}
-
-/// Links and other reparse points are never followed into the snapshot.
-fn copy_tree(
-    source: &Directory,
-    relative: &Path,
-    target: &Path,
-    run: &Limits<'_>,
-    budget: &mut Budget,
-) -> io::Result<()> {
-    let remaining = run.max_entries.saturating_sub(budget.entries);
-    for name in source.entries(relative, remaining)? {
-        let child = if relative == Path::new(".") {
-            PathBuf::from(&name)
-        } else {
-            relative.join(&name)
-        };
-        if (run.withhold)(&child) {
-            continue;
-        }
-        budget.entries += 1;
-        if budget.entries > run.max_entries {
-            return Err(budget_exceeded());
-        }
-        // Only sorts the entry: a stale answer is safe, because directories
-        // are listed and files are read through bound opens that refuse links.
-        let metadata = fs::symlink_metadata(source.path().join(&child))?;
-        if metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0 {
-            continue;
-        }
-        let destination = target.join(&child);
-        if metadata.is_dir() {
-            fs::create_dir(&destination)?;
-            copy_tree(source, &child, target, run, budget)?;
-        } else if metadata.is_file() {
-            let remaining = run.max_bytes.saturating_sub(budget.bytes);
-            let linked = run.linked;
-            let stores = &mut budget.stores;
-            let path = source.path().join(&child);
-            // Links are judged on the open handle before any byte is read, so
-            // a skipped file never counts against the byte budget.
-            let read = source.read_held(&child, remaining, |handle| {
-                if guard_runtime_windows_process::is_single_link_handle(handle)? {
-                    return Ok(true);
-                }
-                match linked {
-                    Linked::Skip => Ok(false),
-                    Linked::Refuse => Err(bound_fs::changed()),
-                    Linked::PackageStores => stores.hold_every_link(&path),
-                }
-            })?;
-            let Some(file) = read else {
-                continue;
-            };
-            budget.bytes += file.bytes.len();
-            fs::write(&destination, &file.bytes)?;
-        }
-    }
-    Ok(())
 }
 
 /// Best effort: a context that cannot be built only makes that module fail to
@@ -772,16 +698,12 @@ fn anchor_folders(environment: &mut [(OsString, OsString)], folders: &[(&str, &P
     }
 }
 
-fn budget_exceeded() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        "read-only snapshot budget exceeded",
-    )
-}
-
+#[path = "readonly_copy.rs"]
+mod copy;
 #[cfg(test)]
 #[path = "readonly_env_tests.rs"]
 mod env_tests;
+use copy::{budget_exceeded, copy_tree, Budget, Limits, Linked};
 #[path = "readonly_git.rs"]
 mod git;
 #[cfg(test)]

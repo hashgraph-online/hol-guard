@@ -174,7 +174,26 @@ pub(crate) fn capture(
     cancel: &AtomicBool,
     isolation: Isolation,
 ) -> io::Result<CapturedOutput> {
-    capture_noted(command, input, cap, deadline, cancel, isolation, &|| {})
+    capture_noted(
+        command,
+        input,
+        cap,
+        deadline,
+        cancel,
+        isolation,
+        &Moments {
+            started: &|| {},
+            ended: &|| {},
+        },
+    )
+}
+
+/// What [`capture_noted`] calls while it runs.
+pub(crate) struct Moments<'a> {
+    /// The program may have run from here on.
+    pub started: &'a dyn Fn(),
+    /// The program ended or never started; the container is removed next.
+    pub ended: &'a dyn Fn(),
 }
 
 /// [`capture`], which also calls `started` once the program may have run. An
@@ -186,7 +205,7 @@ pub(crate) fn capture_noted(
     deadline: Instant,
     cancel: &AtomicBool,
     mut isolation: Isolation,
-    started: &dyn Fn(),
+    moments: &Moments<'_>,
 ) -> io::Result<CapturedOutput> {
     if isolation.resources.is_some() {
         return Err(io::Error::new(
@@ -203,7 +222,16 @@ pub(crate) fn capture_noted(
         ));
     }
     command.verify_bindings()?;
-    let result = capture_native(&command, &isolation, input, cap, deadline, cancel, started);
+    let result = capture_native(
+        &command,
+        &isolation,
+        input,
+        cap,
+        deadline,
+        cancel,
+        moments.started,
+    );
+    (moments.ended)();
     let cleanup = isolation
         .app_container
         .as_mut()

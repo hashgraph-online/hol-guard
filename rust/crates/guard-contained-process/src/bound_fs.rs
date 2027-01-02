@@ -168,7 +168,8 @@ pub(crate) fn copy_executable(file: &mut File, max_bytes: usize, target: &Path) 
     let before = admitted(file, max_bytes, true)?;
     file.seek(SeekFrom::Start(0))?;
     let mut copy = File::create_new(target)?;
-    let mut buffer = vec![0u8; 1024 * 1024];
+    // One byte over a small file, so its end is seen without a second buffer.
+    let mut buffer = vec![0u8; (before.size + 1).min(1024 * 1024) as usize];
     let mut total = 0u64;
     loop {
         let length = file.read(&mut buffer)?;
