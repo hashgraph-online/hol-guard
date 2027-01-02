@@ -20,6 +20,22 @@ pub fn read_scanner_within_root(
     candidate: &Path,
     max_bytes: usize,
 ) -> io::Result<Vec<u8>> {
+    let mut file = open_scanner_within_root(root, candidate, max_bytes)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    if bytes.len() > max_bytes {
+        return Err(changed());
+    }
+    Ok(bytes)
+}
+
+/// Open the same bounded scanner file with descriptor identity verified.
+/// The returned reader stops after max_bytes + 1; callers must refuse a fully consumed limit.
+pub fn open_scanner_within_root(
+    root: &Path,
+    candidate: &Path,
+    max_bytes: usize,
+) -> io::Result<io::Take<fs::File>> {
     let canonical_root = fs::canonicalize(root)?;
     let observed = fs::symlink_metadata(candidate)?;
     if !observed.is_file() || observed.len() > max_bytes as u64 {
@@ -58,11 +74,5 @@ pub fn read_scanner_within_root(
             return Err(changed());
         }
     }
-    let mut bytes = Vec::new();
-    file.take((max_bytes as u64).saturating_add(1))
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > max_bytes {
-        return Err(changed());
-    }
-    Ok(bytes)
+    Ok(file.take((max_bytes as u64).saturating_add(1)))
 }

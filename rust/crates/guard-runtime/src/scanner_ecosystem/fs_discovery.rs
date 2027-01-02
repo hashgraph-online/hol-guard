@@ -193,23 +193,30 @@ pub fn run(d: &Value) -> Option<Value> {
             _ => false,
         };
         if relevant {
-            let (m, ok, raw) = config_with_raw(
-                &root,
-                p,
-                if matches!(n, "mcp.json" | ".mcp.json" | "server.json") {
-                    LIMIT
-                } else if n == "package.json" && enabled("deepseek-harness") {
-                    32 * 1024 * 1024
-                } else {
-                    1024 * 1024
-                },
-            );
-            if n == "package.json"
+            let large_deepseek = n == "package.json"
                 && enabled("deepseek-harness")
-                && fs::symlink_metadata(p).is_ok_and(|meta| meta.len() > 32 * 1024 * 1024)
-            {
-                return None;
-            }
+                && fs::symlink_metadata(p).is_ok_and(|meta| meta.len() > 32 * 1024 * 1024);
+            let (m, ok, raw) = if large_deepseek {
+                let recognized = super::large_package::deepseek_marker(&root, p)?;
+                let manifest = if recognized {
+                    json!({"dsh":{"bundle":{}}})
+                } else {
+                    Value::Null
+                };
+                (manifest, false, None)
+            } else {
+                config_with_raw(
+                    &root,
+                    p,
+                    if matches!(n, "mcp.json" | ".mcp.json" | "server.json") {
+                        LIMIT
+                    } else if n == "package.json" && enabled("deepseek-harness") {
+                        32 * 1024 * 1024
+                    } else {
+                        1024 * 1024
+                    },
+                )
+            };
             let name = rel(&root, p)?;
             manifests.insert(name.clone(), m);
             if n == "marketplace.json" {

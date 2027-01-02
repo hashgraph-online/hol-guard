@@ -7,6 +7,7 @@ mod discovery;
 mod fs_dedupe;
 mod fs_discovery;
 mod fs_parse;
+mod large_package;
 mod opencode;
 mod production_wire;
 pub(crate) use production_wire::{answer, COMMAND, FEATURE};

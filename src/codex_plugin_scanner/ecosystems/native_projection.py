@@ -286,6 +286,15 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     )
     if not isinstance(answer, dict):
         raise _fail()
+    if answer.get("manifest_parse_error_reason") == "manifest-too-large" and candidate.ecosystem in (
+        Ecosystem.CODEX,
+        Ecosystem.CLAUDE,
+        Ecosystem.GEMINI,
+        Ecosystem.AGENT_PLUGINS,
+    ):
+        # These adapters did not previously consume the parse-error bit.
+        # A successful report cannot omit an unread main manifest.
+        raise NativeEcosystemUnavailableError("native_scanner_manifest_too_large")
     if "raw_manifest_json" in answer:
         answer["raw_manifest"] = json.loads(answer.pop("raw_manifest_json"))
     if "component_manifests_json" in answer:
