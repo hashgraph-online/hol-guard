@@ -164,7 +164,7 @@ def test_marketplace_budget_scales_after_cold_probe(tmp_path, monkeypatch):
     def chunk(_manifest, market, offset, _assets, _label, deadline):
         assert len(market["plugins"]) == 1
         assert offset == len(calls)
-        elapsed = 25.0 if not calls else 5.0
+        elapsed = 25.0 if len(calls) % 2 == 0 else 5.0
         assert deadline >= clock[0] + elapsed
         clock[0] += elapsed
         calls.append(offset)
