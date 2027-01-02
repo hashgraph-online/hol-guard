@@ -11,6 +11,7 @@ pub(crate) enum Profile {
     U15,
     U15_1,
     U16,
+    U17,
 }
 
 impl Profile {
@@ -21,6 +22,7 @@ impl Profile {
             "15.0.0" => Some(Self::U15),
             "15.1.0" => Some(Self::U15_1),
             "16.0.0" => Some(Self::U16),
+            "17.0.0" => Some(Self::U17),
             _ => None,
         }
     }
@@ -32,6 +34,7 @@ impl Profile {
             Self::U15 => &[],
             Self::U15_1 => U15_1_WORD,
             Self::U16 => U16_WORD,
+            Self::U17 => U17_WORD,
         }
     }
 
@@ -42,6 +45,7 @@ impl Profile {
             Self::U15 => &[],
             Self::U15_1 => U15_1_DECIMAL,
             Self::U16 => U16_DECIMAL,
+            Self::U17 => U17_DECIMAL,
         }
     }
 }

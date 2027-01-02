@@ -331,29 +331,24 @@ class ParserFacts:
                 "Sequence",
                 [
                     *rows,
-                    _tag(
-                        "Access",
-                        {
-                            "candidate": candidate,
-                            "children": self.nodes(ast.iter_child_nodes(n)),
-                        },
-                    ),
+                    _tag("Access", {"candidate": candidate, "children": []}),
+                    *self.nodes(ast.iter_child_nodes(n)),
                 ],
             )
         if isinstance(n, ast.Subscript):
-            return _tag(
-                "Access",
+            candidate = _tag(
+                "Subscript",
                 {
-                    "candidate": _tag(
-                        "Subscript",
-                        {
-                            "value": _access(n.value),
-                            "load": isinstance(n.ctx, ast.Load),
-                            "key": [n.slice.lineno, _expr(n.slice)],
-                        },
-                    ),
-                    "children": self.nodes(ast.iter_child_nodes(n)),
+                    "value": _access(n.value),
+                    "load": isinstance(n.ctx, ast.Load),
+                    "key": [n.slice.lineno, _expr(n.slice)],
                 },
+            )
+            # Access visits its candidate before its children in the same scope.
+            # Flatten that order rather than growing a recursive value for each index.
+            return _tag(
+                "Sequence",
+                [_tag("Access", {"candidate": candidate, "children": []}), *self.nodes(ast.iter_child_nodes(n))],
             )
         return _tag("Sequence", self.nodes(ast.iter_child_nodes(n)))
 
@@ -384,6 +379,19 @@ def pack_facts(value):
     """
     rows = []
     results = []
+    strings = []
+    string_ids = {}
+
+    def intern(text):
+        if type(text) is int:
+            text = str(text)
+        if not isinstance(text, str):
+            raise ValueError("Non-string parser observation key")
+        if text not in string_ids:
+            string_ids[text] = len(strings)
+            strings.append(text)
+        return string_ids[text]
+
     stack = [(value, False)]
     while stack:
         item, ready = stack.pop()
@@ -402,17 +410,17 @@ def pack_facts(value):
             ids = results[-count:] if count else []
             if count:
                 del results[-count:]
-            payload = list(zip(item, ids, strict=True)) if kind == "o" else ids
+            payload = list(zip((intern(key) for key in item), ids, strict=True)) if kind == "o" else ids
         else:
             if item is not None and type(item) not in (str, int, bool):
                 raise ValueError("Non-scalar parser observation")
-            kind, payload = "v", item
+            kind, payload = ("s", intern(item)) if isinstance(item, str) else ("v", item)
         row = len(rows)
         rows.append([kind, payload])
         results.append(row)
     if results != [len(rows) - 1]:
         raise ValueError("Invalid parser observation arena")
-    return {"state": "flat_parsed", "arena": rows}
+    return {"state": "flat_parsed", "arena": rows, "strings": strings}
 
 
 def python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:

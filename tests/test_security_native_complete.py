@@ -64,3 +64,39 @@ def test_parser_fact_surrogates_preserve_distinct_literals() -> None:
     assert not result["python_incomplete"]
     assert result["python_state"] == "parsed"
     assert result["python_lines"] == []
+
+
+@pytest.mark.parametrize("suffix", [".py", ".pyw"])
+def test_function_and_lambda_observations_use_canonical_ids(suffix: str) -> None:
+    content = (
+        "import os\n"
+        "def read_value():\n    return os.getenv('SYNTHETIC_TOKEN')\n"
+        "read_value()\n"
+        "reader = lambda: os.getenv('SYNTHETIC_TOKEN')\nreader()\n"
+    )
+    result = receipt(Path("fixture" + suffix), content)
+    assert result["python_state"] == "parsed"
+    assert result["python_lines"] == [3, 5]
+    assert not result["python_incomplete"]
+
+
+def test_chained_subscript_observations_preserve_the_inner_read() -> None:
+    content = "import os\n" + "os.getenv('SYNTHETIC_TOKEN')" + "[0]" * 700 + "\n"
+    result = receipt(Path("fixture.py"), content)
+    assert result["python_lines"] == [2]
+    assert not result["python_incomplete"]
+
+
+def test_nested_functions_do_not_repeat_long_unicode_names_on_the_wire() -> None:
+    names = [f"值{index}_" + "字" * 900 for index in range(100)]
+    header = "".join(" " * depth + f"def f{depth}():\n" for depth in range(75))
+    uses = " " * 75 + "(" + ",".join(names) + ")\n"
+    content = "import os\n" + header + uses + "os.getenv('SYNTHETIC_TOKEN')\n"
+    assert len(content) < 128 * 1024
+    wire = security_wire.request_for_file(Path("fixture.py"), content, declared=False)
+    assert wire is not None
+    assert len(wire) < 2 * 1024 * 1024
+    result = receipt(Path("fixture.py"), content)
+    assert result["python_lines"] == [78]
+    assert result["python_state"] == "parsed"
+    assert not result["python_incomplete"]

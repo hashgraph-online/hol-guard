@@ -49,6 +49,8 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
         "README.md": "Never enable `danger-full-access`.\n",
         "SKILL.md": "Use `danger-full-access` now.\n",
         "config.toml": 'token = "synthetic-unlisted-value"\n',
+        "function.py": "import os\ndef read():\n    return os.getenv('SYNTHETIC_TOKEN')\nread()\n",
+        "chain.pyw": "import os\nos.getenv('SYNTHETIC_TOKEN')" + "[0]" * 700 + "\n",
         "zzz-deep.py": "import os\n" + "not " * 75 + 'os.getenv("SYNTHETIC_TOKEN")\n',
     }
     for name, text in content.items():
@@ -83,6 +85,8 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     assert {(f.file_path, f.line_number) for f in actual_runtime.findings} == {
         ("fixture.py", 2),
         ("fixture.sh", 1),
+        ("function.py", 3),
+        ("chain.pyw", 2),
         ("zzz-deep.py", 2),
     }
     assert [f.file_path for f in actual_approval.findings] == ["SKILL.md"]

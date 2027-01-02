@@ -16,7 +16,7 @@ from codex_plugin_scanner.guard.strict_json_pairs import unique_json_object
 from .python_facts import collect, pack_facts, python_symbolic_reference_spans
 
 SCHEMA = "guard.scanner-security-category.v2"
-_UNICODE_PROFILES = frozenset({"13.0.0", "14.0.0", "15.0.0", "15.1.0", "16.0.0"})
+_UNICODE_PROFILES = frozenset({"13.0.0", "14.0.0", "15.0.0", "15.1.0", "16.0.0", "17.0.0"})
 MAX_WIRE = 6 * 1024 * 1024
 MAX_SINGLE_WIRE = 32 * 1024 * 1024
 BATCH_SCHEMA = "guard.scanner-security-batch.v1"
@@ -156,7 +156,7 @@ def request_for_file(path: Path, text: str, *, declared: bool, max_matches: int 
     workflow = workflow_shell_sources(path, text)
     if len(path.parts) > 256:
         return None
-    facts = {
+    facts: dict[str, object] = {
         "schema": SCHEMA,
         "unicode_version": unicodedata.unidata_version,
         "source_base64": base64.b64encode(source).decode("ascii"),
@@ -269,7 +269,7 @@ def file_result(call, wire: bytes, source: str) -> SecurityReceipt:
         raise SecurityProjectionError("Native Python incomplete coverage concealed")
     if body["python_state"] == "not_applicable" and body["python_incomplete"]:
         raise SecurityProjectionError("Unexpected Python coverage failure")
-    return cast(SecurityReceipt, body)
+    return cast(SecurityReceipt, cast(object, body))
 
 
 _BATCH_START = b'{"schema":"' + BATCH_SCHEMA.encode("ascii") + b'","requests":['

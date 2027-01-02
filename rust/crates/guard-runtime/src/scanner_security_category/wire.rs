@@ -43,6 +43,7 @@ enum PythonFacts {
     ParseOrFactLimit,
     FlatParsed {
         arena: Vec<(String, Value)>,
+        strings: Vec<String>,
     },
     Parsed {
         root: Node,
@@ -215,8 +216,8 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
     let applicable = matches!(suffix.to_lowercase().as_str(), ".py" | ".pyw")
         && (text.contains("getenv") || text.contains("environ"));
     let python = match request.python {
-        PythonFacts::FlatParsed { arena } if complete && applicable && n <= 128 * 1024 => {
-            let facts = super::python_fact_arena::decode(arena, n)?;
+        PythonFacts::FlatParsed { arena, strings } if complete && applicable && n <= 128 * 1024 => {
+            let facts = super::python_fact_arena::decode(arena, strings, n)?;
             let parsed: PythonFacts = serde_json::from_value(facts).map_err(|_| INVALID)?;
             if !matches!(&parsed, PythonFacts::Parsed { .. }) {
                 return Err(INVALID.into());
