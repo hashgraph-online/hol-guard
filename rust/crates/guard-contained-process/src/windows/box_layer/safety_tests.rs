@@ -71,6 +71,66 @@ fn a_change_that_would_drop_a_named_stream_is_refused_whole() {
     assert_eq!(tree(live), tree(&copy));
 }
 
+/// A workspace with enough files that several threads read it.
+fn crowd() -> Bench {
+    let bench = Bench::new(&[("keep.txt", "keep")]);
+    for index in 0..300 {
+        let path = format!("part{}/file{index}.txt", index % 7);
+        write(bench.live.path(), &path, &format!("text {index}"));
+    }
+    bench
+}
+
+#[test]
+fn a_change_among_many_files_comes_back_and_nothing_else_does() {
+    let bench = crowd();
+    let (live, other) = (bench.live.path(), tempfile::tempdir().unwrap());
+    write(other.path(), "named.txt", "twice");
+    fs::hard_link(other.path().join("named.txt"), live.join("part3/twice.txt")).unwrap();
+    let (layer, copy) = bench.stage();
+    assert!(!copy.join("part3/twice.txt").exists());
+    write(&copy, "part1/file8.txt", "edited");
+    fs::remove_file(copy.join("part2/file9.txt")).unwrap();
+    write(&copy, "part6/new.txt", "new");
+    let mut expected = tree(&copy);
+    expected.push(("part3/twice.txt".to_owned(), Some("twice".to_owned())));
+    expected.sort();
+    bench.copy_back(&layer).unwrap();
+    assert_eq!(tree(live), expected);
+}
+
+#[test]
+fn a_second_name_made_among_many_files_refuses_the_whole_change() {
+    let (layer, bench, copy) = {
+        let bench = crowd();
+        let (layer, copy) = bench.stage();
+        (layer, bench, copy)
+    };
+    let before = tree(bench.live.path());
+    write(&copy, "ordinary.txt", "ordinary");
+    fs::hard_link(copy.join("part0/file0.txt"), copy.join("part4/second.txt")).unwrap();
+    let stopped = bench.copy_back(&layer).unwrap_err();
+    assert!(matches!(stopped.hold, Hold::UnsafeEntry(_)), "{stopped:?}");
+    assert_eq!(tree(bench.live.path()), before);
+}
+
+#[test]
+fn many_files_share_one_byte_limit() {
+    let bench = crowd();
+    let held: u64 = tree(bench.live.path())
+        .iter()
+        .filter_map(|(_, text)| text.as_ref())
+        .map(|text| text.len() as u64)
+        .sum();
+    let budget = |bytes| Budget {
+        bytes,
+        ..Budget::default()
+    };
+    bench.try_stage(budget(held)).unwrap();
+    let hold = bench.try_stage(budget(held - 1)).err().unwrap();
+    assert!(matches!(hold, Hold::OverBudget(Limit::Bytes)), "{hold:?}");
+}
+
 /// Runs the system's own tool for access rules on `path`.
 fn icacls(path: &Path, change: &[&str]) {
     let tool = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32/icacls.exe");

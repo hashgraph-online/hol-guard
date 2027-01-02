@@ -2,14 +2,14 @@
 use super::change_set::{folded, survey, Meter, Tree};
 use super::stale::{self, Held};
 use super::{git_data, Hold, Result, Withhold};
-use crate::bound_fs::{identity, Directory, Identity};
+use crate::bound_fs::{copy_digested, identity, Directory, Identity};
 use crate::windows::publish_changes::{aliased, linked};
+use crate::windows::tree_files::{self, Bytes};
 use guard_runtime_windows_process::{create_owner_only_directory, is_single_link_handle};
-use guard_undo_journal::Budget;
+use guard_undo_journal::{Budget, Limit};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
-use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -223,10 +223,11 @@ fn copy_root(
 ) -> Result<(Tree, BTreeSet<String>)> {
     let mut tree = Tree::default();
     let mut left_out = BTreeSet::new();
+    let mut files = Vec::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(directory) = pending.pop() {
-        for name in source
-            .entries(&directory, meter.entries_left())
+        for (name, metadata) in source
+            .listed(&directory, meter.entries_left())
             .map_err(|error| meter.weigh(error))?
         {
             let child = match directory == Path::new(".") {
@@ -237,7 +238,6 @@ fn copy_root(
                 continue;
             }
             meter.entry()?;
-            let metadata = source.metadata(&child)?;
             // A name the copy could not hold under the same spelling.
             if aliased(&name) {
                 return Err(Hold::NotLayerable);
@@ -247,43 +247,56 @@ fn copy_root(
                 left_out.insert(folded(&child));
                 continue;
             }
-            let target = copy.join(&child);
             if metadata.is_dir() {
-                std::fs::create_dir(&target)?;
+                std::fs::create_dir(copy.join(&child))?;
                 tree.directory(child.clone())?;
                 pending.push(child);
             } else if metadata.is_file() {
-                // A name that is left out costs no bytes, whatever its size.
-                let mut single = true;
-                let mut fits = Ok(());
-                let read = source
-                    .read_held(&child, meter.bytes_left(), |handle| {
-                        single = is_single_link_handle(handle)?;
-                        if single {
-                            fits = meter.fits(metadata.len());
-                        }
-                        Ok(single && fits.is_ok())
-                    })
-                    .map_err(|error| meter.weigh(error))?;
-                if !single {
-                    left_out.insert(folded(&child));
-                    continue;
-                }
-                fits?;
-                let file = read.ok_or(Hold::NotLayerable)?;
-                meter.bytes(file.bytes.len())?;
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?
-                    .write_all(&file.bytes)?;
-                tree.file(child, file)?;
+                files.push(child);
             } else {
                 return Err(Hold::NotLayerable);
             }
         }
     }
+    let bytes = meter.bytes();
+    let copied = tree_files::each(&files, |file| {
+        meter.in_time()?;
+        copy_file(&source, file, &copy.join(file), &bytes, meter)
+    })?;
+    meter.spend(bytes);
+    source.verify()?;
+    for (file, copied) in files.into_iter().zip(copied) {
+        match copied {
+            Some((len, digest)) => tree.file(file, len, digest)?,
+            None => {
+                left_out.insert(folded(&file));
+            }
+        }
+    }
     Ok((tree, left_out))
+}
+
+/// The size and digest of what was copied, or `None` for a file with a second
+/// name, which is left out and costs no bytes, whatever its size.
+fn copy_file(
+    source: &Directory,
+    path: &Path,
+    target: &Path,
+    bytes: &Bytes,
+    meter: &Meter,
+) -> Result<Option<(u64, String)>> {
+    let weigh = |error| meter.weigh(error);
+    let mut file = source.open_below(path).map_err(weigh)?;
+    if !is_single_link_handle(&file).map_err(weigh)? {
+        return Ok(None);
+    }
+    let len = file.metadata()?.len();
+    let size = usize::try_from(len)
+        .ok()
+        .filter(|size| bytes.take(*size))
+        .ok_or(Hold::OverBudget(Limit::Bytes))?;
+    let digest = copy_digested(&mut file, size, target).map_err(weigh)?;
+    Ok(Some((len, digest)))
 }
 
 #[cfg(test)]

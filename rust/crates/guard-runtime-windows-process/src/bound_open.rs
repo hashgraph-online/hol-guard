@@ -19,7 +19,7 @@ use winapi::um::winnt::{
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE, GENERIC_READ,
 };
 
-use super::private_files::open_raw_with_flags;
+use super::private_files::{open_directory_bound, open_raw_with_flags};
 
 // Symlinks, junctions, and mount points set the name-surrogate bit. Other
 // reparse points, such as OneDrive and Cloud Files placeholders, leave the
@@ -322,13 +322,57 @@ pub fn open_bound_executable_file(canonical_path: &Path) -> io::Result<std::fs::
     open_bound_file(canonical_path, false, FILE_SHARE_READ)
 }
 
+/// Names below a folder that is already held. Nothing above that folder can
+/// be renamed or replaced while it is, so only what lies below it is opened.
+impl super::PrivateDirectoryBinding {
+    /// [`open_bound_executable_file`] for a file below this folder.
+    pub fn open_executable_below(&self, relative: &Path) -> io::Result<std::fs::File> {
+        only_names(relative)?;
+        open_components(self.path().to_owned(), relative, false, FILE_SHARE_READ)
+    }
+
+    /// Hold every folder from below this one down to `relative`, none of them
+    /// a link, as the folder itself is held. `.` adds none.
+    pub fn hold_directories_below(&self, relative: &Path) -> io::Result<Vec<std::fs::File>> {
+        let mut current = self.path().to_owned();
+        let mut held = Vec::new();
+        if relative != Path::new(".") {
+            only_names(relative)?;
+            for name in relative.components() {
+                current.push(name);
+                held.push(open_directory_bound(&current, false, false)?);
+            }
+        }
+        Ok(held)
+    }
+}
+
+fn only_names(relative: &Path) -> io::Result<()> {
+    let mut components = relative.components().peekable();
+    if components.peek().is_some() && components.all(|part| matches!(part, Component::Normal(_))) {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "path must name something below the held folder",
+    ))
+}
+
 fn open_bound_file(
     canonical_path: &Path,
     single_link: bool,
     leaf_share: DWORD,
 ) -> io::Result<std::fs::File> {
-    let mut components = canonical_path.components().peekable();
-    let mut current = PathBuf::new();
+    open_components(PathBuf::new(), canonical_path, single_link, leaf_share)
+}
+
+fn open_components(
+    mut current: PathBuf,
+    path: &Path,
+    single_link: bool,
+    leaf_share: DWORD,
+) -> io::Result<std::fs::File> {
+    let mut components = path.components().peekable();
     let mut ancestors = Vec::new();
     while let Some(component) = components.next() {
         match component {

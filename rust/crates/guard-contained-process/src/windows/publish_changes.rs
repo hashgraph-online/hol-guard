@@ -22,6 +22,7 @@
 //! and its own step stops the publish with an error and is never overwritten,
 //! but steps already applied are not undone: the workspace is never left with
 //! a half-written file, though a batch can be left partly applied.
+use super::tree_files::{self, Bytes};
 use crate::bound_fs::{self, identity, Directory};
 use std::collections::BTreeMap;
 use std::io;
@@ -60,10 +61,9 @@ pub(super) struct Manifest {
 struct Walk<'a> {
     withhold: &'a dyn Fn(&Path) -> bool,
     max_entries: usize,
-    max_bytes: usize,
     entries: usize,
-    bytes: usize,
     nodes: BTreeMap<PathBuf, Node>,
+    files: Vec<PathBuf>,
 }
 
 pub(super) fn capture(
@@ -85,12 +85,22 @@ fn survey(
     let mut walk = Walk {
         withhold,
         max_entries: writes.max_entries,
-        max_bytes: writes.max_bytes,
         entries: 0,
-        bytes: 0,
         nodes: BTreeMap::new(),
+        files: Vec::new(),
     };
     walk.visit(&root, Path::new("."))?;
+    let bytes = Bytes::new(0, writes.max_bytes);
+    let read = tree_files::each(&walk.files, |file| {
+        match tree_files::digest(&root, file, &bytes) {
+            Ok(Some((size, digest))) => Ok(Node::File { size, digest }),
+            Ok(None) => Err(exceeded()),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => Err(exceeded()),
+            Err(error) => Err(error),
+        }
+    })?;
+    root.verify()?;
+    walk.nodes.extend(walk.files.into_iter().zip(read));
     Ok(walk.nodes)
 }
 
@@ -123,7 +133,7 @@ pub(super) fn aliased(name: &std::ffi::OsStr) -> bool {
 impl Walk<'_> {
     fn visit(&mut self, root: &Directory, relative: &Path) -> io::Result<()> {
         let remaining = self.max_entries.saturating_sub(self.entries);
-        for name in root.entries(relative, remaining)? {
+        for (name, metadata) in root.listed(relative, remaining)? {
             let child = if relative == Path::new(".") {
                 PathBuf::from(&name)
             } else {
@@ -139,7 +149,6 @@ impl Walk<'_> {
             if self.entries > self.max_entries {
                 return Err(exceeded());
             }
-            let metadata = root.metadata(&child)?;
             if linked(&metadata) {
                 return Err(bound_fs::changed());
             }
@@ -147,22 +156,7 @@ impl Walk<'_> {
                 self.nodes.insert(child.clone(), Node::Directory);
                 self.visit(root, &child)?;
             } else if metadata.is_file() {
-                let left = self.max_bytes.saturating_sub(self.bytes);
-                let file = root.read(&child, left).map_err(|error| {
-                    if error.kind() == io::ErrorKind::InvalidData {
-                        exceeded()
-                    } else {
-                        error
-                    }
-                })?;
-                self.bytes += file.bytes.len();
-                self.nodes.insert(
-                    child,
-                    Node::File {
-                        size: file.bytes.len() as u64,
-                        digest: file.digest,
-                    },
-                );
+                self.files.push(child);
             } else {
                 return Err(bound_fs::changed());
             }
