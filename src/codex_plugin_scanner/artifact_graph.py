@@ -101,7 +101,10 @@ def _request(args: dict[str, object], *, deadline: float | None = None) -> dict[
         on_dispatch=mark_dispatched,
     )
     if response is None:
-        raise ArtifactGraphUnavailableError("The native scanner did not produce an artifact graph.")
+        raise ArtifactGraphUnavailableError(
+            "The native scanner did not produce an artifact graph. "
+            "Install the matching native Guard wheel or run hol-guard doctor --repair."
+        )
     if response == {"schema": _SCHEMA, "result": "output_limit"}:
         raise _GraphCapacityError("Native artifact graph output exceeds its bound.")
     if response.get("schema") != _SCHEMA or response.get("result") != args["operation"]:

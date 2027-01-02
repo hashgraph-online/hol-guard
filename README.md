@@ -256,6 +256,14 @@ uv sync --extra dev --extra cisco --group cisco-mcp --python 3.13
 uv run plugin-scanner scan . --cisco-skill-scan on --cisco-mcp-scan on
 ```
 
+Native scanner reports require the matching native HOL Guard wheel. If your
+platform receives the universal package from PyPI, run `hol-guard doctor --repair`
+to install the verified platform wheel before scanning.
+
+On a Linux x86_64 checkout with the repository's Rust/uv toolchain, musl target,
+`musl-tools`, `jq`, and Docker installed, build the matching native wheel and
+image together with `bash scripts/ci/build_container_image.sh -t hol-guard:local`.
+
 The published container includes the source-bound Linux native wheel. To build the
 image locally, place the matching Linux native wheel for the checkout in
 `native-dist/` (the release wheel build produces it), then run:

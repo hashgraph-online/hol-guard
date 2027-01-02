@@ -1,4 +1,7 @@
-use super::{project, public_capabilities, run, COMMAND, FEATURE};
+use super::{
+    id, project, public_capabilities, run, COMMAND, FEATURE, ID_LIMIT, INVALID, WIRE_LIMIT,
+};
+use serde_json::json;
 
 #[test]
 fn python_graph_and_public_caps_vectors_match() {
@@ -101,4 +104,15 @@ fn native_request_filters_present_and_prior_release_snapshots_together() {
     assert!(run(invalid).is_err());
     let bounded = run(&vec![b' '; 1024 * 1024 + 1]).unwrap();
     assert_eq!(bounded["result"], "input_limit");
+}
+
+#[test]
+fn identity_hash_keeps_its_canonical_ascii_byte_limit() {
+    // A large supplementary-plane string fits the UTF-8 command transport
+    // but not the independent canonical identity-hash budget.
+    let text = "😀".repeat(ID_LIMIT / 12 + 1);
+    let value = json!([text]);
+    assert!(serde_json::to_vec(&value).unwrap().len() < WIRE_LIMIT);
+    assert_eq!(id("package", value), Err(INVALID));
+    assert!(id("package", json!(["😀".repeat(128)])).is_ok());
 }

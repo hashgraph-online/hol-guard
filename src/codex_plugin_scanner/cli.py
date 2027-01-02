@@ -438,6 +438,7 @@ def _dispatch_scanner_command(
     parser: argparse.ArgumentParser,
 ) -> int:
     if args.command in {None, "scan", "lint", "submit"}:
+        from .artifact_graph import ArtifactGraphUnavailableError
         from .checks.manifest_native import NativeManifestValidationError
         from .contributor_review import NativeContributorReviewUnavailableError
         from .scanner_analyzer_availability import NativeAnalyzerAvailabilityError
@@ -448,6 +449,7 @@ def _dispatch_scanner_command(
         try:
             return dispatch[command](args)
         except (
+            ArtifactGraphUnavailableError,
             NativeManifestValidationError,
             NativeContributorReviewUnavailableError,
             NativeAnalyzerAvailabilityError,

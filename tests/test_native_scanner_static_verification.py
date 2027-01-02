@@ -151,3 +151,30 @@ def test_invalid_runtime_is_not_legacy(tmp_path: Path, monkeypatch: pytest.Monke
     actual = static.project_static_verification(tmp_path, include_manifest=True)
     assert [row.component for row in actual] == ["manifest", "marketplace"]
     assert all(not row.passed and row.classification == "unavailable" for row in actual)
+
+
+def test_marketplace_budget_scales_after_cold_probe(tmp_path, monkeypatch):
+    (tmp_path / "marketplace.json").write_text(
+        json.dumps({"name": "synthetic", "plugins": [{"source": "./entry"}] * 12}),
+        encoding="utf-8",
+    )
+    clock = [100.0]
+    calls = []
+
+    def chunk(_manifest, market, offset, _assets, _label, deadline):
+        assert len(market["plugins"]) == 1
+        assert offset == len(calls)
+        elapsed = 25.0 if not calls else 5.0
+        assert deadline >= clock[0] + elapsed
+        clock[0] += elapsed
+        calls.append(offset)
+        return [VerificationCase("marketplace", "plugins listed", True, "plugins found", "pass")]
+
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(static, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(static, "_MAX_ROWS", 1)
+    monkeypatch.setattr(static, "_project_chunk", chunk)
+    actual = static.project_static_verification(tmp_path, include_manifest=False)
+    assert calls == list(range(12))
+    assert actual == [VerificationCase("marketplace", "plugins listed", True, "plugins found", "pass")]

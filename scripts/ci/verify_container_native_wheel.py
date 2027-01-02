@@ -18,7 +18,10 @@ def verify(directory: Path, source: str, version: str) -> None:
         "x86_64": ("x86_64-unknown-linux-musl", "manylinux_2_17_x86_64"),
         "aarch64": ("aarch64-unknown-linux-musl", "manylinux_2_17_aarch64"),
     }
-    target, tag = arches[platform.machine()]
+    machine = platform.machine()
+    if machine not in arches:
+        raise ValueError(f"Container native wheel does not support architecture {machine}")
+    target, tag = arches[machine]
     wheels = list(directory.glob("*.whl"))
     if len(wheels) != 1 or wheels[0].name != f"hol_guard-{version}-py3-none-{tag}.whl":
         raise ValueError("Container requires exactly one matching Linux native wheel")

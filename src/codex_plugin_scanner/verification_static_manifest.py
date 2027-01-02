@@ -370,12 +370,21 @@ def project_static_verification(root: Path, *, include_manifest: bool) -> list[V
         # Each native receipt carries global plugin indices. Merge only the
         # rendered report messages in their original order; no Python verdict
         # engine or fallback is consulted.
-        deadline = time.monotonic() + 50.0
+        chunks = (len(plugins) + _MAX_ROWS - 1) // _MAX_ROWS
+        # One cold capability probe plus an execution budget for every chunk.
+        deadline = time.monotonic() + 20.0 + 5.0 * chunks
         combined: list[VerificationCase] | None = None
         issues: dict[str, list[str]] = {"discovery simulation": [], "policy metadata": []}
         for start in range(0, len(plugins), _MAX_ROWS):
             chunk = {**marketplace, "plugins": plugins[start : start + _MAX_ROWS]}
-            cases = _project_chunk(manifest if start == 0 else None, chunk, start, assets, label, deadline)
+            cases = _project_chunk(
+                manifest if start == 0 else None,
+                chunk,
+                start,
+                assets,
+                label,
+                min(deadline, time.monotonic() + 25.0),
+            )
             if cases is None:
                 return unavailable()
             if combined is None:

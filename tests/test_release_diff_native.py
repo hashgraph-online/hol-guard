@@ -99,6 +99,9 @@ def test_installed_release_diff_public_scan_matches_legacy(
         return json.loads(result_path.read_text(encoding="utf-8"))["releaseDiff"]
 
     expected = historical("cli")
+    if entrypoint == "action":
+        # The action report historically omits sourceRevision from its current envelope.
+        expected["current"]["sourceRevision"] = None
     actual = scan()
     assert actual == expected
     # JSON object equality alone misses field sequence changes in the reports.
