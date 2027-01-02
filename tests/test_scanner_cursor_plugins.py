@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from codex_plugin_scanner.ecosystems.cursor import CursorAdapter
 from codex_plugin_scanner.ecosystems.detect import detect_packages
 from codex_plugin_scanner.ecosystems.registry import resolve_ecosystem
@@ -252,6 +251,19 @@ def test_cursor_nested_plugins_scan_declared_rules_and_refuse_invalid_paths(
         return False
 
     monkeypatch.setattr(security, "_has_risky_approval_default", record_rule)
+
+    # Native scans carry the same declared instruction-surface flag in the
+    # request instead of invoking the retired current-runtime Python judge.
+    from codex_plugin_scanner.checks import security_scan_batch
+
+    original_request = security_scan_batch.request_for_file
+
+    def record_native_rule(path: Path, content: str, *, declared: bool, **kwargs):
+        if path.suffix == ".mdc":
+            seen_rules.append((path.as_posix(), declared))
+        return original_request(path, content, declared=declared, **kwargs)
+
+    monkeypatch.setattr(security_scan_batch, "request_for_file", record_native_rule)
     report = _report(tmp_path)
     assert "cursor" in report["universal"]["artifact"]["surfaces"]
     assert ("rules/local.mdc", True) in seen_rules

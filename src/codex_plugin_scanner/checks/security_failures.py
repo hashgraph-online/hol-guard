@@ -5,6 +5,10 @@ from __future__ import annotations
 from ..models import CheckResult, Finding, Severity
 
 
+class ScanBudgetExceededError(RuntimeError):
+    """Raised when analysis would be incomplete because a scan budget was exhausted."""
+
+
 class ScanInputUnreadableError(RuntimeError):
     """Raised when filesystem traversal cannot cover the requested input."""
 
