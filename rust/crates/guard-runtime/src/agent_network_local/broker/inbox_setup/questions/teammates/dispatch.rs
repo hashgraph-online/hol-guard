@@ -307,7 +307,10 @@ impl Dispatch<'_> {
             return Err(changed());
         }
         let digest = hex::encode(Sha256::digest(text.as_bytes()));
-        let kind = if reply {
+        let review = conversation.as_deref() == Some(review::REVIEW);
+        let kind = if review {
+            Some(review::REVIEW.into())
+        } else if reply {
             fact_task.map(str::to_owned)
         } else {
             Some(question_kind(text, peer).ok_or_else(changed)?.to_owned())
@@ -337,7 +340,9 @@ impl Dispatch<'_> {
             }
             e.packet.clone()
         } else {
-            let (class, package, doc) = if reply {
+            let (class, package, doc) = if review {
+                (review::REVIEW, request.into(), String::from("review"))
+            } else if reply {
                 (
                     "peer-answer-v1",
                     format!("answer-{request}"),

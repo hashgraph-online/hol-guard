@@ -94,21 +94,35 @@ impl Dispatch<'_> {
                     let _lock = read();
                     let state = core::load(home);
                     let active = Endpoint::current(&state, &profiles::scope(owner), grant)?;
+                    let access = active
+                        .teammate_access
+                        .iter()
+                        .find(|a| a.allowed && a.handle == handle)
+                        .ok_or_else(changed)?;
+                    let queued = active
+                        .exchanges
+                        .iter()
+                        .find(|e| !e.finished && e.handle == handle && e.packet == *packet)
+                        .ok_or_else(changed)?;
+                    if let Some(task) = queued.kind.as_deref().filter(|_| queued.reply) {
+                        let current = Dispatch {
+                            endpoint: active,
+                            ..*self
+                        };
+                        let value = current.fact(&access.slot, task);
+                        if !access.written_replies
+                            || queued.digest != hex::encode(Sha256::digest(value.as_bytes()))
+                        {
+                            return Err(changed());
+                        }
+                    }
                     if active.network != endpoint.network
-                        || !active
-                            .teammate_access
-                            .iter()
-                            .any(|a| a.allowed && a.handle == handle)
                         || packet.network_id != active.network
                         || packet.sender_key_id != state.device_key_id
                         || packet.epoch != epoch
                         || packet.recipient_key_id != peer.key_id
                         || mls_lifecycle::restore_group(&state, &active.network)?.current_epoch()
                             != epoch
-                        || !active
-                            .exchanges
-                            .iter()
-                            .any(|e| !e.finished && e.handle == handle && e.packet == *packet)
                         || !state.context_proposals.iter().any(|p| {
                             p.package.package_id == handle
                                 && p.state == "quarantined"
@@ -134,7 +148,7 @@ impl Dispatch<'_> {
         let entry = &mut active.exchanges[index];
         entry.submitted = true;
         let response = json!({"state":status,"request_id":entry.request});
-        if entry.reply || entry.kind.as_deref() == Some(writing::READY) {
+        if entry.reply || matches!(entry.kind.as_deref(), Some(writing::READY | review::REVIEW)) {
             active.complete_exchange(index, &status);
         }
         audit_event(&mut state, "peer_message", &packet.message_id, &status);

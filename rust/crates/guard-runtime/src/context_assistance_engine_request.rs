@@ -44,6 +44,12 @@ pub(crate) enum Request {
         inbox: Option<thread::ask::InboxChoice>,
     },
     #[cfg(feature = "agent_network_mls")]
+    ReleaseAppMessage {
+        network_id: String,
+        thread_id: String,
+        review_id: String,
+    },
+    #[cfg(feature = "agent_network_mls")]
     StopClusterAsk {
         network_id: String,
     },

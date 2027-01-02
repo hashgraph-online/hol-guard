@@ -67,6 +67,7 @@ impl Service {
             | WorkspaceRequest::StartClusterThread { .. }
             | WorkspaceRequest::GrantClusterProjects { .. }
             | WorkspaceRequest::AllowClusterAsk { .. }
+            | WorkspaceRequest::ReleaseAppMessage { .. }
             | WorkspaceRequest::SaveClusterReply { .. }
             | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }

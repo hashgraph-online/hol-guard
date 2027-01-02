@@ -55,10 +55,23 @@ fn record_local_context(
         .as_ref()
         .and_then(|s| s.relay_envelope_digest.as_ref());
     let incomplete = content_key.is_none() || envelope.is_none();
-    if (agents::private_peer(&package) || package.disclosure_class == "owner-question-v1")
+    if (agents::private_peer(&package)
+        || matches!(
+            package.disclosure_class.as_str(),
+            "owner-question-v1" | "peer-review-v1"
+        ))
         && (incomplete || relay_receipt.is_none())
     {
         return (403, json!({"error":"question_envelope_required"}), false);
+    }
+    if matches!(
+        package.disclosure_class.as_str(),
+        "peer-review-v1" | "peer-release-v1"
+    ) && relay_receipt
+        .as_ref()
+        .is_none_or(|r| r.same_owner_sender.is_none())
+    {
+        return (403, json!({"error":"review_owner_required"}), false);
     }
     if package.disclosure_class == "work-request-v1" && incomplete {
         return (403, json!({"error":"work_envelope_required"}), false);
@@ -184,43 +197,9 @@ fn load_current_context(home: &Path) -> Result<State, (u16, Value)> {
     Ok(state)
 }
 
-pub(crate) fn list_context(home: &Path) -> (u16, Value) {
-    if let Err(answer) = gate(home) {
-        return answer;
-    }
-    let _state_lock = NETWORK_STATE_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let state = match load_current_context(home) {
-        Ok(state) => state,
-        Err(answer) => return answer,
-    };
-    let items: Vec<_> = state
-        .context_proposals
-        .iter()
-        .filter(|p| !agents::private_peer(&p.package))
-        .map(proposal_metadata)
-        .collect();
-    (200, json!({"items":items,"plaintext":false}))
-}
-
-pub(super) fn proposal_metadata(proposal: &ContextProposal) -> Value {
-    let package = &proposal.package;
-    json!({
-        "package":{
-            "package_id":package.package_id,"source_digest":package.source_digest,
-            "revision":package.revision,"disclosure_class":package.disclosure_class,
-            "expires_at":package.expires_at,
-        },
-        "state":proposal.state,
-        "cigar_scope_id":proposal.cigar_scope_id,
-        "contains_local_evidence":proposal.content_key.is_some(),
-        "verified_source":proposal.verified_source.as_ref().map(|source| json!({
-            "network_id":source.network_id,"sender_key_id":source.sender_key_id,
-            "ciphertext_digest":source.ciphertext_digest,
-        })),
-    })
-}
+mod list;
+pub(crate) use list::list_context;
+pub(super) use list::proposal_metadata;
 
 /// Stage one authenticated peer proposal and its MLS receive state together.
 /// The local caller has already passed the Cluster gate. The result is a

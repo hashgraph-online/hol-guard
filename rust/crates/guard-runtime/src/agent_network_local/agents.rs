@@ -6,7 +6,7 @@ use super::*;
 pub(super) fn private_peer(package: &AgentNetworkContextPackageV1) -> bool {
     matches!(
         package.disclosure_class.as_str(),
-        "cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1"
+        "cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1" | "peer-release-v1"
     )
 }
 

@@ -57,11 +57,24 @@ impl Engine {
         if !self.answers_from(scope_id) {
             return Ok(());
         }
-        if let Ok(Some(choice)) = saved(&self.home) {
+        self.end_previous_questions(runtime, saved(&self.home).ok().flatten().as_ref())
+    }
+
+    fn end_previous_questions(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        previous: Option<&Consent>,
+    ) -> Result<(), RuntimeError> {
+        if let Some(choice) = previous {
             return self.end_app_question(runtime, &choice.network);
         }
-        // An unreadable choice could cover any active app question.
-        let networks: Vec<_> = self.threads.keys().cloned().collect();
+        // Stop can erase the choice before it manages to cancel transport.
+        let networks: Vec<_> = self
+            .threads
+            .iter()
+            .filter(|(_, t)| t.from_app && !t.ended())
+            .map(|(id, _)| id.clone())
+            .collect();
         let mut result = Ok(());
         for network in networks {
             result = result.and(self.end_app_question(runtime, &network));
@@ -145,10 +158,8 @@ impl Engine {
         consent: Consent,
     ) -> Result<Value, RuntimeError> {
         let before = saved(&self.home)?;
-        if let Some(previous) = before.as_ref().filter(|c| **c != consent) {
-            self.end_app_question(runtime, &previous.network)?;
-        } else if before.is_none() {
-            self.end_app_question(runtime, &consent.network)?;
+        if before.as_ref() != Some(&consent) {
+            self.end_previous_questions(runtime, before.as_ref())?;
         }
         save(&self.home, Some(&consent))?;
         self.ask_withheld = false;

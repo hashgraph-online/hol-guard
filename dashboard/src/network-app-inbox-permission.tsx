@@ -15,7 +15,7 @@ function Allow({ network, device, epoch, route, project, reread }: Target) {
   const pending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
   const detail = "For one hour, any local app connected to Guard can send questions that name " + route.local_label
-    + " to that agent. Its provider can read them. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
+    + " to that agent. You review each question and reply in Clusters before the other app sees it. Its provider can read what you share. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
   async function save(proof?: ContextProof) {
     if (pending.current) return;
     const attempt = new AbortController();

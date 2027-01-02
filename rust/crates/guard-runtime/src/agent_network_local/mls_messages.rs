@@ -9,7 +9,7 @@ pub(crate) fn encrypt(home: &Path, body: &Value) -> (u16, Value) {
     // Only the invitation and inbox paths may author peer protocol documents.
     if matches!(
         body["context_documents"]["disclosure_class"].as_str(),
-        Some("cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1")
+        Some("cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1" | "peer-review-v1")
     ) {
         return (403, json!({"error":"network_peer_permission_required"}));
     }
@@ -45,7 +45,10 @@ fn encryption_input(body: &Value) -> Result<EncryptionInput, (u16, Value)> {
         let delivery: guard_contracts::AgentNetworkContextDeliveryV1 =
             serde_json::from_value(input.clone()).map_err(|_| invalid())?;
         if delivery.content_key.is_some()
-            || delivery.package.disclosure_class == "work-request-v1"
+            || matches!(
+                delivery.package.disclosure_class.as_str(),
+                "work-request-v1" | "peer-review-v1"
+            )
             || super::super::agents::private_peer(&delivery.package)
             || delivery.package.validate().is_err()
             || !super::super::context::context_is_current(&delivery.package, chrono::Utc::now())

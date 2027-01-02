@@ -93,7 +93,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }: Props) {
   const names = new Intl.ListFormat("en").format(routes.map(r => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   if (writing) {
-    detail = names + " can check progress, ask for help and exchange written questions and replies for one hour. Both providers can read what their agent receives. Other Cluster members have the group keys and could read a copy. Use a separate Cluster for private work. Guard does not attach files or send your chat history.";
+    detail = names + " can check progress, request help and share approved facts for one hour. Guard sends an encrypted copy of each written question and reply to the receiving agent’s owner for review. Both providers can read what their agent receives. Other Cluster members hold the group keys and could read a copy. Use a separate Cluster for private work.";
   } else if (coordinate) {
     const scope = retry?.introduce === false
       ? "Only tasks shared with both agents are included. "

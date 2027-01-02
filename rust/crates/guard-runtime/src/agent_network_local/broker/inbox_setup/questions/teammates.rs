@@ -3,6 +3,7 @@
 use super::super::Step;
 mod access;
 mod dispatch;
+mod review;
 mod writing;
 use super::*;
 use crate::agent_network_local::{
@@ -59,27 +60,17 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     let origin = dispatch::return_route(&action, &grant, endpoint)?;
     let mut peers = Vec::new();
     for proposal in &state.context_proposals {
-        let (Some(source), Some(receipt)) = (&proposal.verified_source, &proposal.relay_receipt)
-        else {
-            continue;
-        };
-        let package = &proposal.package;
-        if package.disclosure_class != "cluster-peer-v1"
-            || !is_uuid(&package.package_id)
-            || source.network_id != endpoint.network
-            || source.sender_key_id != endpoint.peer
-            || source.relay_envelope_digest.is_none()
-            || receipt.runtime_id != grant.runtime_id
-            // The signed introduction is the recipient's own dashboard approval
-            // only when the broker independently binds its sender to this account.
-            // Neither a CLI action nor an owner question can supply that binding.
-            || receipt.same_owner_sender.as_deref().is_none_or(|sender|
-                endpoint.address.strip_prefix("uaid:cluster:") != Some(sender))
-            || receipt.received_epoch != Some(group.current_epoch())
-            || !not_expired(&receipt.expires_at)
-        {
+        if !review::from_owner(
+            proposal,
+            endpoint,
+            &grant,
+            group.current_epoch(),
+            "cluster-peer-v1",
+        ) {
             continue;
         }
+        let package = &proposal.package;
+        let source = proposal.verified_source.as_ref().ok_or_else(changed)?;
         // The invitation pins the owner's key. Only accept a dedicated,
         // authenticated introduction addressed to this endpoint.
         let (200, preview) =
@@ -338,27 +329,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     route.submit(&exchange.packet)?;
                     return Ok(json!({"state":"waiting"}));
                 }
-                let route = round_inbox::Route {
-                    key_id: peer.key_id.clone(),
-                    uaid: peer.address.clone(),
-                    local_label: peer.name.clone(),
-                };
-                let answer = round_inbox::answer(
-                    home,
-                    &endpoint.network,
-                    group.current_epoch(),
-                    &route,
-                    &exchange.packet.message_id,
-                    "peer-answer-v1",
-                )
-                .map_err(|_| changed())?;
-                return match answer {
-                    None => Ok(json!({"state":"waiting"})),
-                    Some(round_inbox::Answer::Reply(text)) => {
-                        dispatch::answer(exchange, &peer, &text)
-                    }
-                    _ => Err(changed()),
-                };
+                return route.read_answer(&state, exchange, expiry, || drop(lock));
             }
             Step::ReceiveTeammate { handle: target }
             | Step::ReplyToTeammate { handle: target, .. }
@@ -414,6 +385,17 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         if kind == "collaborate" {
                             let (task, message) =
                                 task.and_then(|s| s.split_once(':')).ok_or_else(changed)?;
+                            match route.review(&state, "question", id, task, message)? {
+                                review::Decision::Allow => {}
+                                review::Decision::Decline => {
+                                    drop(lock);
+                                    return route.send(id, "declined", expiry, None);
+                                }
+                                review::Decision::Pending(ticket, body) => {
+                                    drop(lock);
+                                    return route.request_review(&ticket, &body, expiry);
+                                }
+                            }
                             if let Step::ReplyToTeammate { text, .. } = &action {
                                 drop(lock);
                                 writing::check_outgoing(text)?;

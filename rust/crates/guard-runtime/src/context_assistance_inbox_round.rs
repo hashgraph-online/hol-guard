@@ -8,6 +8,9 @@ use crate::agent_network_local::{
 use std::path::Path;
 use std::time::Duration;
 
+#[path = "context_assistance_message_review.rs"]
+mod message_review;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
@@ -51,6 +54,7 @@ pub(super) struct Round {
     revisions: Vec<String>,
     until: chrono::DateTime<chrono::Utc>,
     pending: Option<Delivery>,
+    review: Option<message_review::Review>,
     stopping: bool,
     brief_unavailable: bool,
     next_check: Instant,
@@ -148,6 +152,7 @@ impl Round {
                 .unwrap_or_else(|| chrono::Utc::now() + chrono::TimeDelta::hours(1)),
             plan,
             pending: None,
+            review: None,
             stopping: false,
             brief_unavailable: false,
             next_check: Instant::now(),
@@ -186,30 +191,6 @@ impl Round {
             }
         }
         Ok(())
-    }
-
-    pub(super) fn describe(&self, view: &mut Value, saving: bool) {
-        if let Some(action) = self.plan.project_brief {
-            view["project_brief"] = json!(action);
-            view["brief_unavailable"] = json!(self.brief_unavailable);
-        }
-        if saving {
-            view["inbox_selection"] = json!({
-                "scope":self.owner, "epoch":self.plan.epoch, "routes":self.plan.routes
-            });
-        }
-        view["inbox_names"] = json!(self
-            .plan
-            .routes
-            .iter()
-            .map(|r| &r.local_label)
-            .collect::<Vec<_>>());
-        if !saving && view["next"].is_string() {
-            view["inbox_until"] = json!(self.until.to_rfc3339());
-            if let Some(p) = &self.pending {
-                view["relayed"] = json!(p.delivered);
-            }
-        }
     }
 }
 
@@ -377,7 +358,7 @@ impl Engine {
         if !planned {
             return Ok(());
         }
-        let round = t.inbox.as_ref().ok_or(RuntimeError::ScopeDenied)?;
+        let round = t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?;
         let Some(route) = round.plan.routes.get(i) else {
             // Reserve a local process only after the slower scheduled agents finish.
             #[cfg(unix)]
@@ -417,6 +398,9 @@ impl Engine {
                     }
                     return Ok(());
                 };
+                if t.from_app && !round.reviewed(true, &reply) {
+                    return Ok(());
+                }
                 t.replies.push(reply);
                 match t.save_and_wake(&self.home, network, false, &mut self.agents) {
                     Ok(()) => t.inbox.as_mut().ok_or(RuntimeError::ScopeDenied)?.pending = None,
@@ -429,7 +413,12 @@ impl Engine {
                 return Ok(());
             }
         } else {
+            if t.from_app && !round.reviewed(false, &t.message) {
+                return Ok(());
+            }
             let question = t.inbox_prompt()?;
+            let round = t.inbox.as_ref().ok_or(RuntimeError::ScopeDenied)?;
+            let route = round.plan.routes.get(i).ok_or(RuntimeError::ScopeDenied)?;
             let envelope = round_inbox::question(
                 &self.home,
                 network,

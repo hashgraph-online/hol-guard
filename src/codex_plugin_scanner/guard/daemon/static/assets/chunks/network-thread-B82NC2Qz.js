@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BltW26aQ.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-hC-5045I.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
-import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-hC-5045I.js";
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-DlwHoWKl.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-Drd2daLM.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, N as submitAgentNetworkHookEffect, O as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-Drd2daLM.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -252,6 +252,7 @@ function Earlier({ message, replies }) {
   ] });
 }
 function conversationStatus(thread, inbox) {
+  if (thread.message_review && !thread.ended) return "Waiting for your review";
   if (!thread.next) {
     if (thread.participants.length === 1) return name(thread.participants[0]) + " replied";
     return "Everyone replied";
@@ -267,6 +268,80 @@ function conversationStatus(thread, inbox) {
   ] });
   if (thread.requested) return next + " is working on a reply";
   return "Waiting for " + next;
+}
+function AppMessageReview({ network, id, review, agent }) {
+  const [gate, setGate] = reactExports.useState(null);
+  const [pending, setPending] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState(null);
+  const [released, setReleased] = reactExports.useState(false);
+  const current = reactExports.useRef(false);
+  reactExports.useEffect(() => {
+    current.current = true;
+    return () => {
+      current.current = false;
+    };
+  }, []);
+  const label = review.answer ? "Share reply with requesting app" : "Send question to " + agent;
+  async function release(proof) {
+    if (pending || released) return;
+    setPending(true);
+    setError(null);
+    try {
+      if (!proof) {
+        const config = (await fetchSettings()).settings.approval_gate;
+        if (!current.current) return;
+        if (config?.enabled) {
+          setGate(config);
+          return;
+        }
+      }
+      await ask("workspace-grant", {
+        action: "release_app_message",
+        network_id: network,
+        thread_id: id,
+        review_id: review.id
+      }, proof);
+      setReleased(true);
+      setGate(null);
+    } catch {
+      setError("Guard couldn’t confirm this message. Check that the conversation is still open.");
+    } finally {
+      setPending(false);
+    }
+  }
+  if (released) return /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Approved. Waiting for delivery." });
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3 rounded-lg bg-surface-1 p-4 text-sm", children: [
+    review.answer && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { children: [
+        "Reply from ",
+        agent
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { dir: "auto", className: "whitespace-pre-wrap break-words", children: review.text })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+      review.answer ? "Your app" : agent,
+      " may act on instructions in this message using connected tools. Only share it if you trust the contents."
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending, onClick: () => void release(), children: label }),
+    !gate && error && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: error }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsSaveProofModal,
+      {
+        open: !!gate,
+        mode: "verify-save",
+        gate,
+        title: label,
+        detail: "This applies to this message only.",
+        confirmLabel: "Allow once",
+        pending,
+        error,
+        onCancel: () => {
+          if (!pending) setGate(null);
+        },
+        onConfirm: (proof) => void release(proof)
+      }
+    )
+  ] });
 }
 function Transcript({
   thread,
@@ -333,7 +408,20 @@ function Transcript({
       waiting && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-hidden": "true", className: "size-2 shrink-0 rounded-full bg-brand-blue motion-safe:animate-pulse" }),
       conversationStatus(thread, inbox)
     ] }),
-    waiting && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 text-sm", children: [
+    waiting && thread.message_review && /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        AppMessageReview,
+        {
+          network,
+          id: thread.thread_id,
+          review: thread.message_review,
+          agent: inbox || waiting
+        },
+        thread.message_review.id
+      ),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", disabled: busy, onClick: () => void stop(), children: "End conversation" })
+    ] }),
+    waiting && !thread.message_review && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3 text-sm", children: [
       inbox && thread.inbox_until ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
           "Keep Guard open until ",
@@ -648,7 +736,7 @@ function PermissionForm({ network, epoch, project, routes, pairKey }) {
   const names = new Intl.ListFormat("en").format(routes.map((r) => r.local_label));
   let detail = names + " can ask how work is going for one hour. Guard only passes a progress check and a short status, like “Working” or “Done”.";
   if (writing) {
-    detail = names + " can check progress, ask for help and exchange written questions and replies for one hour. Both providers can read what their agent receives. Other Cluster members have the group keys and could read a copy. Use a separate Cluster for private work. Guard does not attach files or send your chat history.";
+    detail = names + " can check progress, request help and share approved facts for one hour. Guard sends an encrypted copy of each written question and reply to the receiving agent’s owner for review. Both providers can read what their agent receives. Other Cluster members hold the group keys and could read a copy. Use a separate Cluster for private work.";
   } else if (coordinate) {
     const scope2 = retry?.introduce === false ? "Only tasks shared with both agents are included. " : "They can ask if the other agent is available for a new task. Guard shares a task reference only. ";
     detail = names + " can check progress, ask for help and request a review for one hour. " + scope2 + "No chat text or files are sent.";
@@ -840,7 +928,7 @@ function Allow({ network, device, epoch, route, project, reread }) {
   const [error, setError] = reactExports.useState("");
   const pending = reactExports.useRef(null);
   reactExports.useLayoutEffect(() => () => pending.current?.abort(), []);
-  const detail = "For one hour, any local app connected to Guard can send questions that name " + route.local_label + " to that agent. Its provider can read them. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
+  const detail = "For one hour, any local app connected to Guard can send questions that name " + route.local_label + " to that agent. You review each question and reply in Clusters before the other app sees it. Its provider can read what you share. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
   async function save(proof) {
     if (pending.current) return;
     const attempt = new AbortController();
@@ -924,7 +1012,7 @@ function AppInboxPermission({ network, device, epoch, peers, senders, setup, pro
     ] })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DlwHoWKl.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function ProjectChoice({ label, senders, selected, onChange }) {
   if (!senders.length) return null;
   if (selected && senders.length === 1) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -1249,7 +1337,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DlwHoWKl.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
