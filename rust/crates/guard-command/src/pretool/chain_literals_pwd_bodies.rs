@@ -151,7 +151,9 @@ pub(in super::super) fn may_steer(stage: &[(usize, usize)], skip: usize, chars: 
 /// Whether a step is `export NAME=VALUE...` that sets only the names it
 /// spells, none of them `kept`: each name is ordinary or `KUBECONFIG`, and no
 /// value holds text the shell still expands, which an older `sh` would split
-/// into more settings.
+/// into more settings. A cluster file may be named from `$HOME`: the home pass
+/// writes that only for a home that is one plain word, and the file is trusted
+/// only once it is written.
 pub(in super::super) fn exports_plainly(
     stage: &[(usize, usize)],
     chars: &[char],
@@ -167,7 +169,25 @@ pub(in super::super) fn exports_plainly(
                 name != kept
                     && super::super::identifier(name)
                     && (name == "KUBECONFIG" || super::super::ordinary_name(name))
-                    && !value.contains(['$', '`', '*', '?', '[', '{', '<', '>', '\\'])
+                    && !(if name == "KUBECONFIG" {
+                        below_home(value)
+                    } else {
+                        value
+                    })
+                    .contains(['$', '`', '*', '?', '[', '{', '<', '>', '\\'])
             })
         })
+}
+
+/// The rest of a value that starts with `$HOME/` or `${HOME}/`, in double
+/// quotes or bare; any other value unchanged.
+fn below_home(value: &str) -> &str {
+    let inner = value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(value);
+    ["$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|home| inner.strip_prefix(home))
+        .unwrap_or(value)
 }
