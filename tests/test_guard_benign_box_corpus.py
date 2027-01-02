@@ -11,8 +11,8 @@ The test fails on one unless ``BOX_KNOWN_GAPS`` names the case, and fails on a n
 longer fails, so the list only shrinks.
 
 Set ``HOL_GUARD_BOX_CORPUS_REPORT`` to a path to keep the differential. The report holds case ids,
-exit statuses, verdicts and, for a failed contained run, the reason code Guard printed and the name of
-the check that refused it. It never holds a command or its output.
+exit statuses, verdicts and, for a failed contained run, the reason code and fixed refusal site Guard
+printed, plus the check recorded for that run. It never holds a command or its output.
 
 The gate fixture's ``node``, ``bun`` and virtual-environment interpreters are stand-in shell scripts
 that exit 0. Guard admits a contained test runner only on a native runtime, so it refuses those
@@ -57,6 +57,47 @@ _TIMEOUT_SECONDS = 120
 # Guard's reason codes have at least one underscore, which keeps a tool's own "usage:" or "error:"
 # line out of the report.
 _REASON_CODE = re.compile(r"^([a-z][a-z0-9]*(?:_[a-z0-9]+)+): ", re.MULTILINE)
+# Retain only the native printer's fixed refusal site; never its prose or command output.
+_AUTHORIZATION_CAUSES = frozenset(
+    {
+        "cd_authorize",
+        "cd_receipt_mismatch",
+        "cli_publisher_unavailable",
+        "directory_authorize",
+        "directory_receipt_not_contained",
+        "first_authorize",
+        "grant_action_unexpected",
+        "nested_tool_receipt",
+        "node_probe_not_allowed",
+        "node_probe_receipt_missing",
+        "output_log_open",
+        "output_nested",
+        "path_not_text",
+        "peeled_authorize",
+        "peeled_no_receipt",
+        "plain_receipt_mismatch",
+        "readonly_command_unread",
+        "readonly_eval_route",
+        "readonly_kind_differs",
+        "readonly_no_backend",
+        "readonly_package_script",
+        "readonly_package_unresolved",
+        "readonly_receipt_missing",
+        "readonly_route_differs",
+        "receipt_not_boxed",
+        "request_digest_or_workspace",
+        "request_file_shape",
+        "request_no_parent",
+        "request_unreadable",
+        "workspace_not_a_folder",
+        "worktree_chain_authorize",
+        "wrapper_no_receipt",
+        "wrapper_projected_authorize",
+        "wrapper_refused_unmatched",
+        "written_chain_authorize",
+    }
+)
+_AUTHORIZATION_REASON = "contained_run_authorization_failed"
 # Refusals of a runtime that is not a native executable, or of a package runner the fixture does not
 # install, raised before the box starts.
 STAND_IN_REFUSALS = frozenset(
@@ -108,8 +149,8 @@ def _routed_command(result: dict[str, object]) -> str | None:
     return command if isinstance(command, str) and command else None
 
 
-def _run(command: str, cwd: Path) -> tuple[int, str | None]:
-    """Exit status and, when Guard printed one, the first reason code on standard error."""
+def _run(command: str, cwd: Path) -> tuple[int, str | None, str | None]:
+    """Exit status, first reason code and a fixed authorization refusal site, if printed."""
     try:
         completed = subprocess.run(
             ["/bin/bash", "-c", command],
@@ -121,8 +162,10 @@ def _run(command: str, cwd: Path) -> tuple[int, str | None]:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return -1, None
-    return completed.returncode, reason_code(completed.stderr.decode("utf-8", "replace"))
+        return -1, None, None
+    stderr = completed.stderr.decode("utf-8", "replace")
+    reason = reason_code(stderr)
+    return completed.returncode, reason, authorization_cause(stderr, reason)
 
 
 def _checkout_roots(cwd: Path) -> list[Path]:
@@ -173,6 +216,21 @@ def pristine(cwd: Path) -> Iterator[object]:
 def reason_code(stderr: str) -> str | None:
     match = _REASON_CODE.search(stderr)
     return match.group(1) if match else None
+
+
+def authorization_cause(stderr: str, reason: str | None) -> str | None:
+    if reason != _AUTHORIZATION_REASON:
+        return None
+    match = _REASON_CODE.search(stderr)
+    if match is None or match.group(1) != reason:
+        return None
+    # The native printer emits the reason line immediately before Cause.
+    # A later unrelated "Cause:" line or any unlisted string is ignored.
+    following = stderr[match.end() :].splitlines()
+    if len(following) < 2 or not following[1].startswith("Cause: "):
+        return None
+    cause = following[1].removeprefix("Cause: ")
+    return cause if cause in _AUTHORIZATION_CAUSES else None
 
 
 def last_event(guard_home: Path) -> int:
@@ -237,20 +295,23 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
             result, _approvals = _review(case, fixture, worker)
             routed = _routed_command(result)
             before = last_event(fixture.guard_home)
-            box, reason = _run(routed, cwd) if routed else (None, None)
+            box, reason, cause = _run(routed, cwd) if routed else (None, None, None)
             # The host twin starts from the same fixture the box run did.
             fixture_state.restore()
-            host, _ = _run(command, cwd)
+            host, _, _ = _run(command, cwd)
         row = {"id": case.case_id, "box_exit": box, "host_exit": host, "verdict": verdict(box, host, reason)}
         if box not in (None, 0) and reason:
             row["box_reason"] = reason
             if row["verdict"] == "box-failed" and (check := refusing_check(fixture.guard_home, before)):
                 row["box_check"] = check
+        if box not in (None, 0) and cause:
+            row["box_cause"] = cause
         rows.append(row)
     summary = {
         "cases": len(rows),
         "verdicts": dict(sorted(Counter(row["verdict"] for row in rows).items())),
         "box_reasons": dict(sorted(Counter(row["box_reason"] for row in rows if "box_reason" in row).items())),
+        "box_causes": dict(sorted(Counter(row["box_cause"] for row in rows if "box_cause" in row).items())),
         "rows": rows,
     }
     report = os.environ.get("HOL_GUARD_BOX_CORPUS_REPORT")
@@ -260,8 +321,13 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
         str(row["id"]): (row["box_exit"], row.get("box_reason")) for row in rows if row["verdict"] == "box-failed"
     }
     unexpected = unexpected_failures(failed)
+    causes = {
+        str(row["id"]): row["box_cause"]
+        for row in rows
+        if str(row["id"]) in unexpected and "box_cause" in row
+    }
     checks = {str(row["id"]): row["box_check"] for row in rows if row["id"] in unexpected and "box_check" in row}
-    assert unexpected == {}, (checks, summary["verdicts"])
+    assert unexpected == {}, {"verdicts": summary["verdicts"], "authorization_causes": causes, "checks": checks}
     assert sorted(set(BOX_KNOWN_GAPS) - set(failed)) == [], "known box gaps that pass now"
 
 
@@ -339,3 +405,57 @@ def test_each_side_starts_from_the_same_fixture(tmp_path: Path) -> None:
         assert notes.read_text(encoding="utf-8") == "notes\n"
         assert _run("rm notes.md", checkout / "docs")[0] == 0
     assert notes.read_text(encoding="utf-8") == "notes\n"
+
+
+@pytest.mark.parametrize(
+    ("stderr", "expected"),
+    [
+        ("contained_run_authorization_failed: refusal\nCause: first_authorize\n", "first_authorize"),
+        ("warning\ncontained_run_authorization_failed: refusal\r\nCause: cd_authorize\r\n", "cd_authorize"),
+        ("contained_run_authorization_failed: refusal\nCause: readonly_receipt_missing\n", "readonly_receipt_missing"),
+        ("contained_run_authorization_failed: refusal\nCause: written_chain_authorize\n", "written_chain_authorize"),
+        ("contained_run_authorization_failed: refusal\nCause: node_probe_not_allowed\n", "node_probe_not_allowed"),
+        ("contained_run_authorization_failed: refusal\nCause: /private/path\n", None),
+        ("contained_run_authorization_failed: refusal\nCause: unknown_site\n", None),
+        ("contained_run_authorization_failed: refusal\nother text\nCause: first_authorize\n", None),
+        ("other_reason: refusal\nCause: first_authorize\n", None),
+    ],
+)
+def test_authorization_cause_is_fixed_and_adjacent(stderr: str, expected: str | None) -> None:
+    assert authorization_cause(stderr, reason_code(stderr)) == expected
+
+
+def test_authorization_cause_allowlist_matches_native_sites() -> None:
+    root = Path(__file__).resolve().parents[1]
+    native = root / "rust/crates/guard-runtime/src"
+    source = (native / "contained_workspace_sink_causes.rs").read_text(encoding="utf-8")
+    sites = set(re.findall(r'\(\s*"([a-z_]+)"\s*,', source.split("/// The sentence for", 1)[0]))
+    for path in native.glob("contained_*.rs"):
+        if path.name.endswith("_tests.rs") or path.name == "contained_workspace_sink_causes.rs":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for arg in re.findall(r"Failure::unauthorized_at\(\s*([^,)]+)", source):
+            arg = arg.strip()
+            if arg == "site":
+                # The request reader chooses between two fixed refusal sites.
+                assert path.name == "contained_workspace_sink_request.rs"
+                sites.update(re.findall(r'\bsite\s*=\s*"([a-z_]+)"', source))
+            elif arg == "NOT_BOXED":
+                # The Windows sink and its read-only child share this fixed constant.
+                assert path.name in {
+                    "contained_workspace_sink_windows.rs",
+                    "contained_workspace_sink_windows_readonly.rs",
+                }
+                windows = (native / "contained_workspace_sink_windows.rs").read_text(encoding="utf-8")
+                sites.update(re.findall(r'const NOT_BOXED: &str = "([a-z_]+)"', windows))
+            else:
+                assert re.fullmatch(r'"[a-z_]+"', arg), (path.name, arg)
+                sites.add(arg[1:-1])
+    assert sites == _AUTHORIZATION_CAUSES
+
+
+def test_run_keeps_only_a_fixed_authorization_cause(tmp_path: Path) -> None:
+    command = "printf '%s\\n' 'contained_run_authorization_failed: refusal' 'Cause: first_authorize' >&2; exit 126"
+    assert _run(command, tmp_path) == (126, _AUTHORIZATION_REASON, "first_authorize")
+    command = "printf '%s\\n' 'contained_run_authorization_failed: refusal' 'Cause: /private/path' >&2; exit 126"
+    assert _run(command, tmp_path) == (126, _AUTHORIZATION_REASON, None)
