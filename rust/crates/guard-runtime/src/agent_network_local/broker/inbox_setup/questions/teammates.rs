@@ -2,6 +2,7 @@
 //! a normal question or another member's introduction grants no authority.
 use super::super::Step;
 mod dispatch;
+mod writing;
 use super::*;
 use crate::agent_network_local::{
     context_documents::{self, Introduction},
@@ -42,6 +43,8 @@ pub(super) struct Access {
     expiry: String,
     allowed: bool,
     #[serde(default)]
+    written_replies: bool,
+    #[serde(default)]
     slot: String,
 }
 
@@ -69,6 +72,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
     if let Step::SetTeammateAccess {
         handle,
         allow: false,
+        ..
     } = &action
     {
         owner.verify(home)?;
@@ -112,6 +116,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     handle: handle.clone(),
                     expiry: invite.package.expires_at.clone(),
                     allowed: false,
+                    written_replies: false,
                     slot: String::new(),
                 });
             }
@@ -180,8 +185,11 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             serde_json::from_str(doc["text"].as_str().ok_or_else(changed)?)
                 .map_err(|_| changed())?;
         let namespace = context_documents::workspace_source(&endpoint.network, &package.package_id);
-        peer.task_introductions = doc["id"]
-            == context_documents::document_id(&namespace, "permission-with-introductions");
+        let writing_offered = peer.task_coordination
+            && doc["id"] == context_documents::document_id(&namespace, "permission-with-writing");
+        peer.task_introductions = writing_offered
+            || doc["id"]
+                == context_documents::document_id(&namespace, "permission-with-introductions");
         if !not_expired(&package.expires_at)
             || !is_uuid(&peer.link)
             || !(peer.can_ask || peer.can_receive)
@@ -213,16 +221,24 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             .teammate_access
             .iter()
             .find(|entry| entry.handle == *handle);
+        // A pre-upgrade acceptance never implies consent to receive prose.
+        peer.written_replies =
+            writing_offered && access.is_some_and(|a| a.allowed && a.written_replies);
         if let Step::SetTeammateAccess {
             handle: target,
             allow,
+            written_replies,
         } = &action
         {
             if target != handle {
                 continue;
             }
             // A stopped introduction cannot be reactivated by an old routine.
-            if *allow && access.is_some_and(|entry| !entry.allowed) {
+            if (*allow && *written_replies != writing_offered)
+                || access.is_some_and(|entry| {
+                    !entry.allowed || entry.written_replies != *written_replies
+                })
+            {
                 return Err(changed());
             }
             let mut updated = endpoint.clone();
@@ -236,6 +252,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 handle: handle.clone(),
                 expiry: expiry.clone(),
                 allowed: *allow,
+                written_replies: *written_replies,
                 slot,
             });
             let mut next = state;
@@ -248,6 +265,8 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             peers.push(json!({
                 "handle":handle, "name":peer.name, "project":peer.project,
                 "status_only":!peer.task_coordination,
+                "writing_offered":writing_offered,
+                "can_write":peer.written_replies,
                 "can_introduce_tasks":peer.task_introductions && peer.task_coordination,
                 "expires_at":expiry, "can_ask":enabled && peer.can_ask,
                 "can_receive":enabled && peer.can_receive,
@@ -268,6 +287,21 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
             epoch,
         };
         match &action {
+            Step::TeammateBrief {
+                handle: target,
+                project,
+                task,
+                text,
+            } if target == handle && peer.can_receive && project == &peer.project => {
+                let Some(text) = text else {
+                    return Ok(json!({"state":"local", "approved_brief":route.brief(&slot,task)?}));
+                };
+                let (updated, result) = route.save_brief(slot, task, expiry, text)?;
+                let mut next = state;
+                next.inbox_endpoint = Some(updated);
+                core::save(home, &next).map_err(|_| changed())?;
+                return Ok(result);
+            }
             Step::ResolveTeammateTask {
                 handle: target,
                 project,
@@ -290,13 +324,21 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 project,
                 request_id,
                 text,
+                message,
                 ..
             } if target == handle && peer.can_ask => {
                 if project != &peer.project {
                     return Err((409, json!({"error":"peer_project_changed"})));
                 }
                 drop(lock);
-                return route.ask(request_id, text, task.as_deref(), expiry, origin);
+                return route.ask(
+                    request_id,
+                    text,
+                    message.as_deref(),
+                    task.as_deref(),
+                    expiry,
+                    origin,
+                );
             }
             Step::PendingTeammateQuestions { .. } if peer.can_ask => {
                 for e in &endpoint.exchanges {
@@ -364,9 +406,9 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                     return Ok(json!({"state":"waiting"}));
                 }
                 let route = round_inbox::Route {
-                    key_id: peer.key_id,
-                    uaid: peer.address,
-                    local_label: peer.name,
+                    key_id: peer.key_id.clone(),
+                    uaid: peer.address.clone(),
+                    local_label: peer.name.clone(),
                 };
                 let answer = round_inbox::answer(
                     home,
@@ -380,7 +422,7 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                 return match answer {
                     None => Ok(json!({"state":"waiting"})),
                     Some(round_inbox::Answer::Reply(text)) => {
-                        dispatch::answer(exchange, peer.task_coordination, &text)
+                        dispatch::answer(exchange, &peer, &text)
                     }
                     _ => Err(changed()),
                 };
@@ -422,6 +464,20 @@ pub(in crate::agent_network_local::broker::inbox_setup) fn process(
                         let (kind, task) = question
                             .split_once(':')
                             .map_or(("status", None), |(k, t)| (k, Some(t)));
+                        if kind == "collaborate" {
+                            let (task, message) =
+                                task.and_then(|s| s.split_once(':')).ok_or_else(changed)?;
+                            if let Step::ReplyToTeammate { text, .. } = &action {
+                                drop(lock);
+                                writing::check_outgoing(text)?;
+                                return route.send(id, text, expiry, None);
+                            }
+                            return Ok(json!({
+                                "state":"peer_question", "question_id":id, "question":kind,
+                                "project":peer.project, "task":task, "expires_at":expiry,
+                                "untrusted_message":message, "approved_brief":route.brief(&slot,task)?
+                            }));
+                        }
                         if kind == "invite_help" {
                             if let Step::ReplyToTeammate { text, .. } = &action {
                                 if !dispatch::decision(kind, text) {

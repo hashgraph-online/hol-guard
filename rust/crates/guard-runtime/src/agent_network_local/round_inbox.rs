@@ -126,6 +126,7 @@ pub(crate) fn introductions(
     scope: &str,
     task_coordination: bool,
     task_introductions: bool,
+    written_replies: bool,
 ) -> Result<[AgentNetworkCiphertextEnvelopeV1; 2], RuntimeError> {
     if routes[0].local_label == routes[1].local_label
         || routes[0].key_id == routes[1].key_id
@@ -151,7 +152,9 @@ pub(crate) fn introductions(
         });
         // Older inboxes strictly decode the body. Bind the opt-in to the
         // authenticated document name so they retain their original access.
-        let permission = if task_introductions {
+        let permission = if written_replies {
+            "permission-with-writing"
+        } else if task_introductions {
             "permission-with-introductions"
         } else {
             "permission"

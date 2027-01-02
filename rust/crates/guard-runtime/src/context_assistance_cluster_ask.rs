@@ -128,7 +128,7 @@ fn digest(consent: &Consent, asker: &str, text: &str, continues: Option<&str>) -
 }
 
 /// Whether Guard's secret scan read all of the question and found nothing.
-fn clean(text: &str) -> bool {
+pub(crate) fn clean(text: &str) -> bool {
     let limit = Instant::now() + Duration::from_secs(2);
     let scan = guard_scanner::scan_text(text, true, false, text.len(), Some(limit));
     let read = !scan.budget_exhausted && scan.bytes_scanned == text.len();

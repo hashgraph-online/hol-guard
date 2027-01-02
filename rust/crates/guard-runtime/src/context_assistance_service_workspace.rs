@@ -242,6 +242,7 @@ impl Service {
             WorkspaceRequest::ConnectClusterPeers {
                 task_coordination,
                 task_introductions,
+                written_replies,
                 request_id,
                 scope_id,
                 network_id,
@@ -252,6 +253,7 @@ impl Service {
                     runtime,
                     task_coordination,
                     task_introductions,
+                    written_replies,
                     &request_id,
                     &scope_id,
                     &network_id,

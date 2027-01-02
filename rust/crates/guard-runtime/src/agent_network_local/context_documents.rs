@@ -43,6 +43,8 @@ pub(super) struct Introduction {
     pub(super) task_coordination: bool,
     #[serde(skip)]
     pub(super) task_introductions: bool,
+    #[serde(skip)]
+    pub(super) written_replies: bool,
     pub(super) link: String,
     pub(super) can_ask: bool,
     pub(super) can_receive: bool,

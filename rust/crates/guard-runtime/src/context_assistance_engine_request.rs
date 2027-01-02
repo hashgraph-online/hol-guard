@@ -101,6 +101,8 @@ pub(crate) enum Request {
         task_coordination: bool,
         #[serde(default)]
         task_introductions: bool,
+        #[serde(default)]
+        written_replies: bool,
         request_id: String,
         scope_id: String,
         network_id: String,

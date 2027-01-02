@@ -41,13 +41,21 @@ pub(super) fn status_value(value: &str) -> bool {
     )
 }
 
-// Accept a closed vocabulary in both directions. The receiver resolves
-// the opaque tag against its own approved CIGAR records.
+use super::writing::valid_message;
+
+// Only an explicitly approved writing invitation may carry a message.
 fn question_kind<'a>(text: &'a str, peer: &Introduction) -> Option<&'a str> {
     if text == "status" {
         return Some("status");
     }
     let (kind, tag) = text.split_once(':')?;
+    if kind == "collaborate" {
+        let (task, message) = tag.split_once(':')?;
+        return (peer.written_replies
+            && project_brief::shared_reference(task)
+            && valid_message(message))
+        .then_some(kind);
+    }
     // An introduction carries only an opaque task reference. A recipient
     // must never infer or disclose an existing note from this request.
     if kind == "invite_help" {
@@ -129,12 +137,15 @@ pub(super) fn return_route(
     })
 }
 
-// Return only known values and a parsed timestamp, never the peer's raw text.
-pub(super) fn answer(exchange: &Exchange, coordination: bool, text: &str) -> Reply {
+pub(super) fn answer(exchange: &Exchange, peer: &Introduction, text: &str) -> Reply {
     let kind = exchange.kind.as_deref().ok_or_else(changed)?;
+    if kind == "collaborate" && peer.written_replies && valid_message(text) {
+        return Ok(json!({"state":"answered", "request_id":exchange.request,
+            "question":kind, "untrusted_message":text}));
+    }
     let (answer, saved) = if kind == "status" {
         progress_reply(text).ok_or_else(changed)?
-    } else if coordination && decision(kind, text) {
+    } else if peer.task_coordination && decision(kind, text) {
         (text, None)
     } else {
         return Err(changed());
@@ -209,10 +220,17 @@ impl Dispatch<'_> {
         &self,
         request: &str,
         text: &str,
+        message: Option<&str>,
         task: Option<&str>,
         expiry: &str,
         origin: Option<String>,
     ) -> Reply {
+        if text == "collaborate" {
+            return self.write_question(request, message, task, expiry, origin);
+        }
+        if message.is_some() {
+            return Err(changed());
+        }
         if text == "invite_help" {
             let task = task.ok_or_else(changed)?;
             if task == request || task == self.handle || task == self.peer.link {
