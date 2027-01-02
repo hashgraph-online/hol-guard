@@ -114,6 +114,45 @@ fn a_copy_that_differs_is_replaced() {
 }
 
 #[test]
+fn a_copy_whose_page_cannot_be_marked_is_replaced() {
+    let (base, home, source) = fixture();
+    let files = served_dashboard_files(&source);
+    let kept = keep_dashboard(&home, &source).unwrap();
+    let page = kept.join(LAST_USE);
+
+    fs::set_permissions(&page, fs::Permissions::from_mode(0o400)).unwrap();
+    assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
+    let mode = fs::metadata(&page).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+
+    let elsewhere = base.path().join("index.html");
+    fs::rename(&page, &elsewhere).unwrap();
+    symlink(&elsewhere, &page).unwrap();
+    assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
+    assert!(fs::symlink_metadata(&page).unwrap().is_file());
+    assert!(elsewhere.is_file());
+    assert_eq!(served_dashboard_files(&kept), files);
+}
+
+#[test]
+fn a_busy_folder_still_hands_out_a_copy_in_place() {
+    let (_base, home, source) = fixture();
+    let kept = keep_dashboard(&home, &source).unwrap();
+    age(&kept.join(LAST_USE), IDLE_LIMIT * 2);
+    let turn = take_turn(&home.join(PRIVATE_ROOT_NAME)).unwrap();
+
+    assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
+    let used = fs::metadata(kept.join(LAST_USE)).unwrap().modified();
+    assert!(used.unwrap().elapsed().unwrap() < IDLE_LIMIT);
+
+    // Writing a new copy needs the turn.
+    fs::write(source.join("index.html"), "<head>next</head>").unwrap();
+    assert_eq!(keep_dashboard(&home, &source), None);
+    drop(turn);
+    assert!(keep_dashboard(&home, &source).is_some());
+}
+
+#[test]
 fn other_versions_are_removed_once_idle() {
     let (_base, home, source) = fixture();
     let first = keep_dashboard(&home, &source).unwrap();

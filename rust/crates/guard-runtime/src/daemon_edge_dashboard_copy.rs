@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::runtime_copy::{create_private_directory, private_root};
 use super::PrivateOpen;
 use crate::daemon_edge::reads::served_dashboard_files;
+use crate::resident_state::{is_lock_contention, pause_for_lock_contention};
 
 const PRIVATE_ROOT_NAME: &str = "dashboard-pages";
 const LOCK_NAME: &str = ".lock";
@@ -40,12 +41,16 @@ const IDLE_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 pub(crate) fn keep_dashboard(home: &Path, source: &Path) -> Option<PathBuf> {
     let files = served_dashboard_files(source)?;
     let root = private_root(home, PRIVATE_ROOT_NAME)?;
-    let _turn = take_turn(&root)?;
     let name = digest(&files);
     let kept = root.join(&name);
-    if holds(&kept, &files) {
-        mark_used(&kept).ok()?;
-    } else {
+    // A copy just marked as used is not idle, so no other launcher removes it.
+    let reusable = || holds(&kept, &files) && mark_used(&kept).is_ok();
+    let Some(_turn) = take_turn(&root) else {
+        // Another launcher is still busy here; a copy in place needs no turn.
+        return reusable().then_some(kept);
+    };
+    if !reusable() {
+        // It is missing, it differs, or its page cannot be marked as used.
         place(&root, &kept, &files).ok()?;
     }
     remove_idle(&root, &name);
@@ -63,13 +68,13 @@ fn take_turn(root: &Path) -> Option<File> {
         .open(root.join(LOCK_NAME))
         .ok()?;
     let deadline = Instant::now() + LOCK_LIMIT;
-    while fs2::FileExt::try_lock_exclusive(&lock).is_err() {
-        if Instant::now() >= deadline {
-            return None;
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&lock) {
+            Ok(()) => return Some(lock),
+            Err(error) if is_lock_contention(&error) && pause_for_lock_contention(deadline) => {}
+            Err(_) => return None,
         }
-        std::thread::sleep(Duration::from_millis(10));
     }
-    Some(lock)
 }
 
 fn mark_used(kept: &Path) -> io::Result<()> {
@@ -103,7 +108,7 @@ fn place(root: &Path, kept: &Path, files: &BTreeMap<String, Vec<u8>>) -> io::Res
     create_private_directory(&staged)?;
     let placed = write_files(&staged, files).and_then(|()| {
         if fs::symlink_metadata(kept).is_ok() {
-            // It differs from the launcher's files, or it is not a folder.
+            // It differs from the launcher's files, or it cannot be reused.
             fs::remove_dir_all(kept).or_else(|_| fs::remove_file(kept))?;
         }
         fs::rename(&staged, kept)
