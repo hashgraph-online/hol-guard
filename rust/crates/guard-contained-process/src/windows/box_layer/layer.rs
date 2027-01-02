@@ -261,7 +261,7 @@ fn copy_root(
     let bytes = meter.bytes();
     let copied = tree_files::each(&files, |file| {
         meter.in_time()?;
-        copy_file(&source, file, &copy.join(file), &bytes, meter)
+        copy_file(source, file, &copy.join(file), &bytes, meter)
     })?;
     meter.spend(bytes);
     source.verify()?;
