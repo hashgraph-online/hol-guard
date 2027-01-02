@@ -175,13 +175,18 @@ pub(super) fn kind(core: &[String]) -> Option<Kind> {
 }
 
 /// The runner words a package manager's own test script spells, read from
-/// the nearest manifest under `workspace`, and their kind: only a Node test
+/// the nearest manifest from `directory` up to `workspace`, and their kind: only a Node test
 /// or Vitest run, the runners such a script may name.
-pub(super) fn package_test(argv: &[String], workspace: &Path) -> Outcome<(Vec<String>, Kind)> {
+pub(super) fn package_test(
+    argv: &[String],
+    workspace: &Path,
+    directory: &Path,
+) -> Outcome<(Vec<String>, Kind)> {
     let workspace = path_text(workspace)?;
+    let directory = path_text(directory)?;
     let words = native(
         "package_test_command",
-        json!({ "command": argv, "workspace": workspace, "cwd": workspace }),
+        json!({ "command": argv, "workspace": workspace, "cwd": directory }),
     )?;
     let words = strings(words).ok_or_else(|| unavailable("invalid_reply"))?;
     match kind(&words) {

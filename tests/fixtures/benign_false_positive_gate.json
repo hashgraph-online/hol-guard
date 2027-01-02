@@ -61222,6 +61222,154 @@
       "requires_sandbox": true
     },
     {
+      "id": "neg-home-spelled-bun-entry-from-project-path-output-outside",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && ~/.bun/bin/bun node_modules/vite/bin/vite.js build --outDir ../../elsewhere 2>&1 | tail -15"
+      },
+      "cwd": "parent",
+      "expect": "review"
+    },
+    {
+      "id": "subfolder-from-project-path-vitest",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && npx vitest run 2>&1 | tail -20"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "subfolder-from-project-path-vitest-behind-a-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && CI=1 npx vitest run"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "subfolder-from-project-path-node-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && node --test 2>&1 | tail -20"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "subfolder-from-project-path-npm-test",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && npm test 2>&1 | tail -20"
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-subfolder-from-project-path-vitest-then-delete-outside",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && npx vitest run && rm -rf ../../elsewhere"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-subfolder-from-project-path-vitest-loader-setting",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && NODE_OPTIONS=--require=${PRIVATE_TMP}/hook.mjs npx vitest run"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-subfolder-from-project-path-node-test-loader-outside",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && node --import ../../elsewhere/hook.mjs --test"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-subfolder-from-project-path-npm-test-then-push",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${PARENT}/dashboard && npm test && git push --force origin main"
+      },
+      "cwd": "parent",
+      "expect": "not_allow"
+    },
+    {
       "id": "python-inline-workspace-read-behind-short-timeout",
       "fix_area": "shell",
       "harnesses": [
