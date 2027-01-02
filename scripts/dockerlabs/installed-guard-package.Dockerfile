@@ -1,4 +1,4 @@
-FROM python:3.13-slim@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 COPY --chmod=0444 *.whl /opt/guard-proof/
 RUN python -m pip install --no-cache-dir /opt/guard-proof/*.whl \
