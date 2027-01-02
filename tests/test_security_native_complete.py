@@ -100,3 +100,8 @@ def test_nested_functions_do_not_repeat_long_unicode_names_on_the_wire() -> None
     assert result["python_lines"] == [78]
     assert result["python_state"] == "parsed"
     assert not result["python_incomplete"]
+
+
+def test_arena_only_accepts_string_object_keys() -> None:
+    with pytest.raises(ValueError, match="Non-string parser observation key"):
+        python_facts.pack_facts({1: "first", "1": "second"})

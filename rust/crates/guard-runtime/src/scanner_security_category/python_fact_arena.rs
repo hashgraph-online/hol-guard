@@ -47,8 +47,14 @@ pub(super) fn decode(
     {
         return Err(INVALID);
     }
-    let mut remaining =
+    let budget =
         MAX_EXPANDED_STRINGS.min(source_chars.saturating_mul(512).saturating_add(1024 * 1024));
+    // Charge the original table as well as each owned expansion. Unreferenced
+    // entries cannot reserve arbitrary memory outside the source-derived bound.
+    let mut remaining = strings
+        .iter()
+        .try_fold(budget, |left, text| left.checked_sub(text.len()))
+        .ok_or(INVALID)?;
     let mut slots: Vec<Slot> = Vec::with_capacity(rows.len());
     for (kind, payload) in rows {
         let mut depth = 1;
@@ -122,6 +128,23 @@ mod tests {
             1
         )
         .is_err());
+    }
+
+    #[test]
+    fn charges_unused_strings_and_repeated_expansions() {
+        // Even though the scalar never reads an atom, the table is charged.
+        assert!(decode(
+            vec![("v".into(), json!(null))],
+            vec!["x".repeat(2 * 1024 * 1024)],
+            1,
+        )
+        .is_err());
+        let rows = vec![
+            ("s".into(), json!(0)),
+            ("s".into(), json!(0)),
+            ("a".into(), json!([0, 1])),
+        ];
+        assert!(decode(rows, vec!["x".repeat(400 * 1024)], 1).is_err());
     }
 
     #[test]

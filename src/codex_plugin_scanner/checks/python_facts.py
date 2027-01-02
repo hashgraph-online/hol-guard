@@ -187,7 +187,7 @@ class ParserFacts:
             identifier = self.ids[id(n)]
             args = n.args
             body = [n.body] if isinstance(n, ast.Lambda) else n.body
-            self.functions[identifier] = {
+            self.functions[str(identifier)] = {
                 "positional_only": [x.arg for x in args.posonlyargs],
                 "regular": [x.arg for x in args.args],
                 "keyword_only": [x.arg for x in args.kwonlyargs],
@@ -383,8 +383,6 @@ def pack_facts(value):
     string_ids = {}
 
     def intern(text):
-        if type(text) is int:
-            text = str(text)
         if not isinstance(text, str):
             raise ValueError("Non-string parser observation key")
         if text not in string_ids:
