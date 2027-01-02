@@ -32,7 +32,7 @@ _CATALOG_ID: Final = "command.mcp-pixel-firewall"
 _SERVER_NAME: Final = "browser"
 # The command line that starts pixel-firewall 0.1.0 in front of Playwright MCP.
 _LAUNCH_ARGS: Final = ("-y", "pixel-firewall", "mcp")
-# The 15 tools that open pages, act on them, run code, move files, save screenshots or return request headers.
+# Tools that act on pages, run code, expose request details, or can write files.
 _REVIEW_TOOLS: Final = (
     "browser_navigate",
     "browser_tabs",
@@ -49,13 +49,13 @@ _REVIEW_TOOLS: Final = (
     "browser_run_code_unsafe",
     "browser_network_request",
     "browser_take_screenshot",
-)
-# The 10 tools that only read the page or move the browser without acting on content. They keep Guard's usual handling.
-_INHERIT_TOOLS: Final = (
     "browser_snapshot",
     "browser_find",
     "browser_console_messages",
     "browser_network_requests",
+)
+# Remaining browser tools keep Guard's usual handling.
+_INHERIT_TOOLS: Final = (
     "browser_wait_for",
     "browser_navigate_back",
     "browser_hover",
@@ -156,12 +156,15 @@ def test_inert_until_local_admin_enables_the_contribution() -> None:
         assert apply_contributed_mcp_decision(_AuthorityStore(), _artifact(tool_name), "allow") is None
 
 
-def test_local_enable_makes_browser_evaluate_review_and_leaves_browser_snapshot_alone() -> None:
+def test_local_enable_reviews_browser_evaluate_and_snapshot_but_leaves_wait_for_alone() -> None:
     store = _local_admin_enabled()
     decision = apply_contributed_mcp_decision(store, _artifact("browser_evaluate"), "allow")
     assert decision is not None
     assert decision[:2] == ("review", "catalog-mcp-extension")
-    assert apply_contributed_mcp_decision(store, _artifact("browser_snapshot"), "allow") is None
+    snapshot = apply_contributed_mcp_decision(store, _artifact("browser_snapshot"), "allow")
+    assert snapshot is not None
+    assert snapshot[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(store, _artifact("browser_wait_for"), "allow") is None
 
 
 @pytest.mark.parametrize("tool_name", ("browser_evaluate", "browser_snapshot"))
@@ -169,3 +172,6 @@ def test_block_is_never_relaxed_after_local_enable(tool_name: str) -> None:
     """A block from the current policy may stay a block, but the contribution must not turn it into a review."""
     decision = apply_contributed_mcp_decision(_local_admin_enabled(), _artifact(tool_name), "block")
     assert decision is None or decision[0] == "block"
+    engaged = apply_contributed_mcp_decision(_local_admin_enabled(), _artifact(tool_name), "allow")
+    assert engaged is not None
+    assert engaged[:2] == ("review", "catalog-mcp-extension")
