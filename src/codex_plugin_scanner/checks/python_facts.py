@@ -230,7 +230,7 @@ class ParserFacts:
                 },
             )
         if isinstance(n, ast.If):
-            branch = {"test": self.node(n.test), "body": self.nodes(n.body)}
+            branch: dict[str, object] = {"test": self.node(n.test), "body": self.nodes(n.body)}
             alternative = self.nodes(n.orelse)
             tail = alternative[0] if len(alternative) == 1 and isinstance(alternative[0], IfChain) else alternative
             return IfChain(branch, tail)
