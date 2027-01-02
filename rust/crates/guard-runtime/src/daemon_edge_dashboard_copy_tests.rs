@@ -121,9 +121,14 @@ fn a_copy_whose_page_cannot_be_marked_is_replaced() {
     let page = kept.join(LAST_USE);
 
     fs::set_permissions(&page, fs::Permissions::from_mode(0o400)).unwrap();
+    // Root can write to a read-only page, so there it is marked and reused.
+    let expected = match OpenOptions::new().write(true).open(&page) {
+        Ok(_) => 0o400,
+        Err(_) => 0o600,
+    };
     assert_eq!(keep_dashboard(&home, &source), Some(kept.clone()));
     let mode = fs::metadata(&page).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
+    assert_eq!(mode, expected);
 
     let elsewhere = base.path().join("index.html");
     fs::rename(&page, &elsewhere).unwrap();
