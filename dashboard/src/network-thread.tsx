@@ -298,6 +298,7 @@ export default function OverviewConversation({
     return <p role="status" className="text-sm text-slate-600">Opening the conversation…</p>;
   return (
     <section aria-label="Group conversation" className="min-w-0 space-y-3 text-brand-dark [&_button]:scroll-my-24">
+      {!paused && !readFailed && delivery.direct}
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
       {thread && <Transcript thread={thread} network={network} busy={busy} stop={stop} followUp={followUp}
         shareAnswer={!busy && !gate && !loadingNote && !connecting && !writing && !readFailed ? shareAnswer : undefined} />}

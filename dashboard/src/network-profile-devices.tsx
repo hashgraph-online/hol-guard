@@ -61,13 +61,14 @@ Only on matched, atomically save the verified G with the original P, profile_id,
   return <div className="space-y-2 rounded-xl bg-surface-2 p-4">
     <h4 className="font-semibold">Connect a cloud agent as <bdi className="break-all">{label}</bdi></h4>
     <p>Paste these steps into a private chat. Your agent needs private storage it can open again in a new chat.</p>
-    <p>For Grok, use Main Bot. All Bots on that account share a computer and can access this inbox and its saved notes.</p>
+    <p>For Grok, check which account is selected before opening Main Bot. All Bots on that account share a computer and can access this inbox and its saved notes.</p>
     <CopyValue id="cloud-agent-setup" label="Setup steps" value={steps} />
     <p>When your agent shows a code, refresh devices below. If this page closed, open Clusters → Agents → Set up or manage profiles → Devices beside <bdi className="break-all">{label}</bdi>. Check the code before approving, then tell your agent to continue.</p>
     <p>Once your agent opens its inbox, choose Review a request → Find my cloud agent within ten minutes. Compare the latest code before inviting it.</p>
     <details>
       <summary className="cursor-pointer py-2 font-medium">Recover an existing connection</summary>
-      <p>Use the original private setup chat. If the settings are lost, choose Remove from Cluster for the old inbox in each Cluster, then unlink the old device here before reconnecting. Unlinking alone leaves Cluster access active.</p>
+      <p>Check the account first. Each account can have its own Main Bot. Open the original private setup chat.</p>
+      <p>If the settings are lost, choose Remove from Cluster for the old inbox in each Cluster, then unlink the old device here before reconnecting. Unlinking alone leaves Cluster access active.</p>
       <CopyValue id="cloud-agent-recovery" label="Recovery steps" value={recover} />
     </details>
     <InboxChecks profile={id} />
@@ -112,7 +113,7 @@ Only on idle with owner_questions true, send ${JSON.stringify({action:"check_own
 On any other error or unexpected result, stop and tell me privately only that the inbox needs attention. Keep notifications limited to the status.`;
   return <details className="w-full rounded-lg bg-surface-2 px-3 text-sm">
     <summary className="cursor-pointer py-3 font-medium">{summary}</summary>
-    <p>Paste these instructions into the private chat where you connected this agent. For Grok, use your main Bot.</p>
+    <p>Paste these instructions into the private chat where you connected this agent. For Grok, check the account before opening Main Bot.</p>
     <p>If your agent needs an update, open Agents → Set up or manage profiles → Devices beside its name, then Recover an existing connection.</p>
     <label className="mt-2 block">When to check
       <select className="mt-1 block min-h-11 w-full rounded-lg border bg-white px-2" value={repeat ? "repeat" : "once"} onChange={e => setRepeat(e.target.value === "repeat")}>
@@ -120,7 +121,9 @@ On any other error or unexpected result, stop and tell me privately only that th
         <option value="repeat">Set up regular checks</option>
       </select>
     </label>
-    <p className="mt-2">{repeat ? "Choose the timing in your agent’s app. Confirm or stop the schedule there. Runs may cost credits." : "Your agent can answer one question you marked for automatic reply."}</p>
+    <p className="mt-2">{repeat ? "Choose the timing in your agent’s app. Confirm or stop the schedule there. Runs may cost credits."
+      : peers ? "This checks once for invitations and questions. For later replies, check again or set up regular checks."
+      : "Your agent can answer one question you marked for automatic reply."}</p>
     <label className="mt-2 block"><input type="checkbox" checked={peers} onChange={e => setPeers(e.target.checked)} /> Let this agent ask and answer approved teammates</label>
     {peers && <p>Confirm the other agent’s name in each private chat. Say “Stop direct questions with…” there to end access early. Stopping won’t recall messages already sent.</p>}
     <label className="mt-2 block"><input type="checkbox" checked={briefs} onChange={e => setBriefs(e.target.checked)} /> Allow this inbox to keep and reuse selected project notes</label>
