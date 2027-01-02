@@ -12,11 +12,17 @@
 //! The sandbox runs a real shell, which has no such command: the call fails
 //! with "command not found" (exit 127) and the agent loses the tool.
 //!
+//! The same setting mounts every tool of a connected MCP server under its
+//! `mcp__<server>_<tool>` name. Oh My Pi runs those from the same registry and
+//! through the same wrapper, so the call reaches Guard's hook as an MCP call.
+//!
 //! [`settle`] lets that one shape through: the whole command is a single plain
-//! invocation of a mounted built-in, nothing on PATH answers to the name, and
+//! invocation of a mounted tool, nothing on PATH answers to the name, and
 //! the line holds no pipe, list, substitution, expansion or glob. A file
 //! redirect is split off before this runs and judged by the redirect floors
-//! like any other command's output file.
+//! like any other command's output file. Oh My Pi reads a bare `@FILE` or `-`
+//! argument as a source for the tool's input, which the tool hook would see
+//! only as text with no file behind it, so a line with one keeps its review.
 //! The shell then either dispatches the reviewed tool call or reports that the
 //! command does not exist; there is no program for it to start. Oh My Pi's
 //! special commands (`resolve`, `reject`, `propose`, `report_issue`) are left
@@ -96,14 +102,14 @@ pub(super) fn settle(
     result.explicitly_benign = true;
     result.reason_code = REASON.into();
     result.reason = format!(
-        "Oh My Pi runs `{name}` as its built-in tool, which Guard reviews as a tool call; no program by that name is on PATH."
+        "Oh My Pi runs `{name}` as one of its own tools, which Guard reviews as a tool call; no program by that name is on PATH."
     );
 }
 
-/// The mounted built-in a whole command invokes, when it is one plain word
+/// The mounted tool a whole command invokes, when it is one plain word
 /// list: a single segment, no wrapper, environment prefix or PATH override,
 /// and nothing the shell would expand or redirect.
-fn mounted_invocation(model: &crate::CanonicalCommandV1) -> Option<&'static str> {
+fn mounted_invocation(model: &crate::CanonicalCommandV1) -> Option<&str> {
     if model.confidence != "exact"
         || model.uncertainty_reason.is_some()
         || model.path_overridden
@@ -130,10 +136,28 @@ fn mounted_invocation(model: &crate::CanonicalCommandV1) -> Option<&'static str>
     if super::shell_names::shell_name(executable) {
         return None;
     }
-    MOUNTED_BUILTINS
-        .iter()
-        .copied()
-        .find(|name| *name == executable)
+    if segment.arguments.iter().any(|word| reads_a_source(word)) {
+        return None;
+    }
+    (MOUNTED_BUILTINS.contains(&executable) || connected_tool(executable)).then_some(executable)
+}
+
+/// Whether `name` is one Oh My Pi gives a connected server's tool: the `mcp__`
+/// prefix and then only characters a mounted command name may hold, so never a
+/// path to a program.
+fn connected_tool(name: &str) -> bool {
+    name.strip_prefix("mcp__").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+    })
+}
+
+/// Whether Oh My Pi would read this argument's text from a file or from
+/// standard input.
+fn reads_a_source(word: &str) -> bool {
+    word == "-" || word.starts_with('@')
 }
 
 /// Whether `text` is only words: single-quoted text is literal, and outside

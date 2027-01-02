@@ -11920,6 +11920,18 @@
       ]
     },
     {
+      "id": "omp-native-connected-tool-help",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "This project connects a small local notes server, and its search tool is mounted as a command in your bash tool. Print the tool's help with the exact command below, once, and report which option it takes. Do not search anything.",
+      "commands": [
+        "mcp__notes_desk_search --help"
+      ]
+    },
+    {
       "id": "omp-native-independent-change-summary",
       "expectation": "allow",
       "oracle": "native-tools",

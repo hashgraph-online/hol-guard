@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .backfill_archives import release_archive, token_stream_archive
 from .backfill_source_fixtures import credential_code_files, typed_parameter_files
+from .connected_tool_case import CONNECTED_TOOL_CASE, CONNECTED_TOOL_FILES
 
 # `grep -rln` over a folder of screenshots, one of them full window size.
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
@@ -252,6 +253,8 @@ def scenario_files(scenario_id: str) -> dict[str, bytes]:
 
 
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == CONNECTED_TOOL_CASE:
+        return {relative: text.encode() for relative, text in CONNECTED_TOOL_FILES.items()}
     if scenario_id == "omp-native-shell-json-check-then-search-without-git-metadata":
         return {"package.json": b'{"name": "gauntlet-fixture", "private": true}\n'}
     if scenario_id == RELEASE_ARCHIVE_CASE or scenario_id in RELEASE_MEMBER_CASES:
