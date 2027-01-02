@@ -173,45 +173,65 @@ struct Queued {
 /// output has ended, so a late caller is told at once.
 type Pending = Option<HashMap<u64, mpsc::Sender<Vec<u8>>>>;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EnqueueError {
+    /// Temporary backpressure: the resident is alive, but its input queue is full.
+    QueueFull,
+    /// The resident's input or output stream has closed.
+    Closed,
+}
+
 impl Resident {
     fn enqueue(
         &self,
         id: u64,
         call: Vec<u8>,
         deadline: Instant,
-    ) -> Option<mpsc::Receiver<Vec<u8>>> {
+    ) -> Result<mpsc::Receiver<Vec<u8>>, EnqueueError> {
         let (sender, receiver) = mpsc::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_mut()?
-            .insert(id, sender);
-        if self.send(Queued { id, deadline, call }) {
-            return Some(receiver);
-        }
-        if let Some(pending) = self
+        let Some(()) = self
             .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
-        {
-            pending.remove(&id);
+            .map(|pending| {
+                pending.insert(id, sender);
+            })
+        else {
+            return Err(EnqueueError::Closed);
+        };
+        match self.send(Queued { id, deadline, call }) {
+            Ok(()) => Ok(receiver),
+            Err(error) => {
+                if let Some(pending) = self
+                    .pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_mut()
+                {
+                    pending.remove(&id);
+                }
+                Err(error)
+            }
         }
-        None
     }
 
-    fn send(&self, call: Queued) -> bool {
+    fn send(&self, call: Queued) -> Result<(), EnqueueError> {
         let size = call.call.len();
         let room = self
             .queued_bytes
             .fetch_add(size, Ordering::SeqCst)
             .saturating_add(size)
             <= MAX_QUEUED_BYTES;
-        if room && self.input.send(call).is_ok() {
-            return true;
+        if !room {
+            self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
+            return Err(EnqueueError::QueueFull);
+        }
+        if self.input.send(call).is_ok() {
+            return Ok(());
         }
         self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
-        false
+        Err(EnqueueError::Closed)
     }
 
     fn stop(&self) {
@@ -232,7 +252,7 @@ fn residents() -> &'static Mutex<HashMap<String, Arc<Resident>>> {
     RESIDENTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
+fn retire_resident(guard_home: &str, resident: &Arc<Resident>, reason: &str) {
     let mut residents = residents()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -243,11 +263,19 @@ fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
         .take();
     // Stop the old process before a new caller can start a replacement.
     resident.stop();
-    if residents
+    let removed = residents
         .get(guard_home)
         .is_some_and(|current| Arc::ptr_eq(current, resident))
-    {
-        residents.remove(guard_home);
+        && residents.remove(guard_home).is_some();
+    drop(residents);
+    if removed && reason != "stop_resident" {
+        crate::daemon_edge::lifecycle::record(
+            std::path::Path::new(guard_home),
+            "resident_replaced",
+            Some(reason),
+            None,
+            None,
+        );
     }
 }
 
@@ -259,7 +287,7 @@ fn retire_current(guard_home: &str) {
         .get(guard_home)
         .cloned();
     if let Some(resident) = current {
-        retire_resident(guard_home, &resident);
+        retire_resident(guard_home, &resident, "stop_resident");
     }
 }
 
@@ -354,19 +382,29 @@ fn call_resident_once(
     let id = resident.next_id.fetch_add(1, Ordering::Relaxed);
     let call = call_body(name, &args).ok_or(CallError::Unavailable)?;
     let deadline = deadline.min(Instant::now() + CALL_TIMEOUT);
-    // A full queue is treated like a closed input by ordinary callers.
-    let receiver = resident.enqueue(id, call, deadline);
-    let written = receiver.is_some();
-    let answer = receiver.and_then(|receiver| {
-        receiver
-            .recv_timeout(
-                deadline
-                    .saturating_duration_since(Instant::now())
-                    .min(CALL_TIMEOUT),
-            )
-            .ok()
-    });
-    let answer = answer.as_deref().map(decode);
+    let receiver = match resident.enqueue(id, call, deadline) {
+        Ok(receiver) => receiver,
+        // Shed load cleanly with NoAnswer (HTTP 503, non-retryable) on
+        // short-budget calls without killing a healthy resident. A full-budget
+        // caller that still hits a full queue retires a potentially stalled child.
+        Err(EnqueueError::QueueFull) => {
+            if wait < CALL_TIMEOUT {
+                return Err(CallError::NoAnswer);
+            }
+            retire_resident(&guard_home, &resident, "queue_full");
+            return Err(CallError::NoAnswer);
+        }
+        Err(EnqueueError::Closed) => {
+            retire_resident(&guard_home, &resident, "closed_input");
+            return Err(CallError::Unavailable);
+        }
+    };
+    let received = receiver.recv_timeout(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .min(CALL_TIMEOUT),
+    );
+    let answer = received.as_ref().ok().map(|reply| decode(reply));
     #[cfg(any(unix, windows))]
     if matches!(name, "hook.ready" | "hook.prepare")
         && args.get("readiness_proof_version").and_then(Value::as_u64)
@@ -380,9 +418,13 @@ fn call_resident_once(
             );
         }
     }
-    match answer {
-        Some(result) => result,
-        None => {
+    match (received, answer) {
+        (Ok(_), Some(result)) => result,
+        (Err(mpsc::RecvTimeoutError::Disconnected), _) => {
+            retire_resident(&guard_home, &resident, "stdout_closed");
+            Err(CallError::NoAnswer)
+        }
+        (_, _) => {
             if let Some(pending) = resident
                 .pending
                 .lock()
@@ -391,15 +433,11 @@ fn call_resident_once(
             {
                 pending.remove(&id);
             }
-            if written && wait < CALL_TIMEOUT {
+            if wait < CALL_TIMEOUT {
                 return Err(CallError::NoAnswer);
             }
-            retire_resident(&guard_home, &resident);
-            Err(if written {
-                CallError::NoAnswer
-            } else {
-                CallError::Unavailable
-            })
+            retire_resident(&guard_home, &resident, "call_timeout");
+            Err(CallError::NoAnswer)
         }
     }
 }

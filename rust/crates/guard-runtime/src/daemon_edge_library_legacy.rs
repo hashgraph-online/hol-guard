@@ -156,7 +156,7 @@ fn relay_input(
         if call.deadline <= Instant::now() {
             continue;
         }
-        if !replies.expect(call.id, call.deadline) || !library.send(call) {
+        if !replies.expect(call.id, call.deadline) || library.send(call).is_err() {
             return Err("library_relay_request_unavailable".to_owned());
         }
     }
