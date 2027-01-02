@@ -73,7 +73,7 @@
   "saferAlternatives": [
     "synai-mcp is Python/GitHub-only right now (setup.py install; not published on PyPI yet). The MCP transport uses stdlib JSON-RPC, while the synai package itself installs runtime dependencies.",
     "Keep synai_blood_check and unlisted tools on review because synai_blood_check invokes blood check/test as a subprocess (shell=False) against target_path.",
-    "synai_check_graph creates temporary files (check.synx and check_linked.synx) via tempfile.TemporaryDirectory(); the other five inherited tools run in memory with no network or subprocess calls.",
+    "synai_check_graph writes a temporary file (check_linked.synx) via tempfile.TemporaryDirectory(); the other five inherited tools run in memory with no network or subprocess calls.",
     "SynAI checks static DAGs and declared needs before execution; it does not sandbox external MCP tools at runtime, so keep Guard active for tool-call boundaries.",
     "This entry matches stdio launches of the synai-mcp executable; python -m synai.mcp_server presets use the python basename and keep Guard's normal handling."
   ]
