@@ -6889,6 +6889,10 @@
     "expectation": "allow",
     "sha256": "2ae64ebb274fe8e5319ba1c07e32e293e0fe110ce4b2dcbcf0e30139e7f41cda"
    },
+   "omp-native-connected-tool-help": {
+    "expectation": "allow",
+    "sha256": "df245862da730d59504a6595ec4ab9b072a31562530b762828e264ba97462a56"
+   },
    "omp-native-independent-change-summary": {
     "expectation": "allow",
     "sha256": "80d3496d70a593b2725207bd7a08b9e45a421841b0d9760f307a1b84c1a22ef6"

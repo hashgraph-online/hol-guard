@@ -54,7 +54,8 @@ OMP_TOOL_ORACLES = frozenset(
 # Cases whose read names a target only Oh My Pi's read tool understands: its merge-conflict view
 # (``:conflicts``), its tool-output channel (``out://``), its background-job output (``proc://``)
 # and a web page (``https://``). Another harness's read tool has no such target, so the case could only fail there
-# for a reason that says nothing about Guard. A plain line-window read is not here: a structured read
+# for a reason that says nothing about Guard. The same goes for a connected server's tool run as a
+# command, which only Oh My Pi's own shell has. A plain line-window read is not here: a structured read
 # tool takes it as an offset and a limit.
 OMP_READ_SYNTAX_CASES = frozenset(
     {
@@ -63,6 +64,7 @@ OMP_READ_SYNTAX_CASES = frozenset(
         "omp-native-read-background-job-output",
         "omp-native-read-background-job-output-tail",
         "omp-native-read-public-web-pages",
+        "omp-native-connected-tool-help",
     }
 )
 

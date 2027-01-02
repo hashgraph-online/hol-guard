@@ -1,15 +1,17 @@
 #![cfg(unix)]
-//! Oh My Pi built-ins mounted as `bash` commands run as tool calls Guard
-//! reviews in their own right, so the outer call proceeds; anything else on
-//! the line, a program on PATH by that name, or another harness keeps review.
+//! Oh My Pi tools, built in or from a connected server, mounted as `bash`
+//! commands run as tool calls Guard reviews in their own right, so the outer
+//! call proceeds; anything else on the line, a program on PATH by that name,
+//! or another harness keeps review.
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
 /// A home with a project and two PATH directories: `bin` holds ordinary
-/// programs and a `github` executable, `empty` holds nothing. The root stays
-/// below the target directory: `$TMPDIR` on macOS resolves under
-/// `/private/var`, which the sensitive-root screen rejects.
+/// programs, a `github` executable and one named like a connected tool, and
+/// `empty` holds nothing. The root stays below the target directory: `$TMPDIR`
+/// on macOS resolves under `/private/var`, which the sensitive-root screen
+/// rejects.
 fn home(name: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/pretool-omp-tool-commands")
@@ -24,10 +26,12 @@ fn home(name: &str) -> PathBuf {
     for directory in ["home/project/src", "home/bin", "home/empty"] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
     }
-    let github = root.join("home/bin/github");
-    std::fs::write(&github, "#!/bin/sh\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&github, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for name in ["github", "mcp__example_notes_search"] {
+        let program = root.join("home/bin").join(name);
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     std::fs::write(root.join("home/project/src/app.ts"), "export {};\n").unwrap();
     std::fs::canonicalize(root.join("home")).unwrap()
 }
@@ -99,6 +103,75 @@ fn mounted_builtins_run_as_reviewed_tool_calls() {
 }
 
 #[test]
+fn connected_server_tools_run_as_reviewed_tool_calls() {
+    let home = home("connected");
+    let path = empty_path(&home);
+    for command in [
+        "mcp__example_notes_search --help",
+        "mcp__example_notes_search --text 'Which port does the app use?'",
+        "mcp__example_notes_search --text \"What's the app's port?\" --limit 5",
+        "mcp__example_notes_search --json '{\"text\": \"Which port?\", \"tags\": [\"web\"]}'",
+        "mcp__example-notes__read.page intro",
+    ] {
+        assert_eq!(action(&home, "omp", command, &path), "allow", "{command}");
+    }
+}
+
+#[test]
+fn connected_server_tools_keep_review_outside_that_shape() {
+    let home = home("connected-shapes");
+    let path = empty_path(&home);
+    let commands = [
+        "mcp__",
+        "mcp_example_notes_search --text port",
+        "./mcp__example_notes_search --text port",
+        "/tmp/mcp__example_notes_search --text port",
+        "mcp__example/notes --text port",
+        "PATH=./bin mcp__example_notes_search --text port",
+        "env PATH=./bin mcp__example_notes_search --text port",
+        "nohup mcp__example_notes_search --text port",
+        "mcp__example_notes_search --text port | sh",
+        "mcp__example_notes_search --text port; rm -rf src",
+        "mcp__example_notes_search --text \"$(cat ~/.ssh/id_rsa)\"",
+        "mcp__example_notes_search --text \"$SECRET_TOKEN\"",
+        "mcp__example_notes_search --text port > /etc/profile",
+    ];
+    let allowed: Vec<_> = commands
+        .into_iter()
+        .filter(|command| action(&home, "omp", command, &path) == "allow")
+        .collect();
+    assert!(allowed.is_empty(), "{allowed:#?}");
+    for harness in ["claude-code", "codex", "pi"] {
+        let command = "mcp__example_notes_search --text port";
+        assert_ne!(action(&home, harness, command, &path), "allow", "{harness}");
+    }
+}
+
+// Oh My Pi loads a bare `@FILE` or `-` argument into the tool's input before it
+// calls the tool, so Guard's tool hook sees the text but not where it came from.
+#[test]
+fn a_tool_command_that_reads_a_file_into_its_input_keeps_review() {
+    let home = home("sources");
+    let path = empty_path(&home);
+    for command in [
+        "mcp__example_notes_add @/etc/passwd",
+        "mcp__example_notes_add '@.env'",
+        "mcp__example_notes_add --text=@/etc/passwd",
+        "mcp__example_notes_add --text '@/etc/passwd'",
+        "mcp__example_notes_add '--text=@.env'",
+        "mcp__example_notes_add --json=@/etc/passwd",
+        "mcp__example_notes_add --json=-",
+        "mcp__example_notes_add --text=-",
+        "mcp__example_notes_add -",
+        "mcp__example_notes_add - < ../.ssh/id_rsa",
+        "mcp__example_notes_add < ../.ssh/id_rsa",
+        "github issue_comment @/etc/passwd",
+    ] {
+        assert_ne!(action(&home, "omp", command, &path), "allow", "{command}");
+    }
+}
+
+#[test]
 fn other_harnesses_keep_review() {
     let home = home("harness");
     let path = empty_path(&home);
@@ -115,10 +188,12 @@ fn other_harnesses_keep_review() {
 fn a_program_on_path_by_that_name_keeps_review() {
     let home = home("on-path");
     let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
-    assert_ne!(
-        action(&home, "omp", "github pr_view --number 7", &path),
-        "allow"
-    );
+    for command in [
+        "github pr_view --number 7",
+        "mcp__example_notes_search --text port",
+    ] {
+        assert_ne!(action(&home, "omp", command, &path), "allow", "{command}");
+    }
 }
 
 #[test]
@@ -154,6 +229,8 @@ fn anything_beside_the_tool_command_keeps_review() {
         "ast_grep --pattern foo ~/project",
         "PATH=./bin ast_grep --pattern foo src",
         "./ast_grep --pattern foo src",
+        "env PATH=./bin ast_grep --pattern foo src",
+        "nohup ast_grep --pattern foo src",
         "ast_grep --pattern foo src &",
         "( ast_grep --pattern foo src )",
     ];
