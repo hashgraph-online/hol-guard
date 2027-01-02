@@ -1,22 +1,9 @@
 //! Conservative static documentation-vs-setting context classification.
 //! It accepts only preidentified scanner candidate spans and never executes text.
 use super::credential_name::regex_ascii_fold as fold;
-use super::python_word_table::WORD;
+use super::unicode_profile::word;
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}')
-}
-fn word(c: char) -> bool {
-    let n = c as u32;
-    WORD.binary_search_by(|(a, b)| {
-        if *b < n {
-            std::cmp::Ordering::Less
-        } else if *a > n {
-            std::cmp::Ordering::Greater
-        } else {
-            std::cmp::Ordering::Equal
-        }
-    })
-    .is_ok()
 }
 fn token_at(chars: &[char], index: usize, phrase: &str) -> Option<usize> {
     if index > 0 && word(chars[index - 1]) {

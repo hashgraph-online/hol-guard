@@ -1,16 +1,12 @@
 """Non-secret token expressions must not hide adjacent or embedded credentials."""
 
-import re
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.checks.security import (
-    SecretPattern,
-    _field_name_map_spans,
-    _first_hardcoded_secret_line,
-    _should_skip_secret_match,
-)
+from tests.native_security_scan_support import first_hardcoded_secret_line as _first_hardcoded_secret_line
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 FIELD_MAP = """const SUFFIX_BY_FIELD: Record<Field, string> = {
   publicationUrl: "PUBLICATION_URL",
@@ -317,20 +313,15 @@ def test_provider_secret_is_not_exempted_by_a_generated_token_line():
 
 
 @pytest.mark.parametrize(
-    ("path", "content", "pattern"),
+    ("path", "content"),
     [
-        ("src/config.ts", FIELD_MAP + '\nconst password = "actual-pass-937";', r'Token: "(.+)"'),
-        ("README.md", 'TOKEN="$(openssl rand -hex 32)"\npassword="actual-pass-937"', r'TOKEN="(.+)"'),
+        ("src/config.ts", FIELD_MAP + '\nconst password = "actual-pass-937";'),
+        ("README.md", 'TOKEN="$(openssl rand -hex 32)"\npassword="actual-pass-937"'),
     ],
 )
-def test_future_broader_detector_cannot_cross_an_exempted_region(path, content, pattern):
-    """Require full containment even if a future generic detector spans multiple lines."""
-    detector = SecretPattern(re.compile(pattern, re.DOTALL), kind="generic", value_group=1)
-    match = detector.pattern.search(content)
-    assert match is not None
-    assert not _should_skip_secret_match(
-        Path(path), content, detector, match, field_name_spans=_field_name_map_spans(Path(path), content)
-    )
+def test_future_broader_detector_cannot_cross_an_exempted_region(path, content):
+    """Retain an adjacent real finding; native unit tests also exercise broad synthetic spans."""
+    assert _first_hardcoded_secret_line(Path(path), content) is not None
 
 
 def _test_assignment(*parts: str) -> str:

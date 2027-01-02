@@ -212,7 +212,36 @@ def exchange_launch(
     # bounded_input also enforces the caller's deadline on the reply.
     if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
         return None, False
-    prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8")
+    frame = dict(launch)
+    scanner_bytes = b""
+    command = frame.get("command")
+    if isinstance(command, list) and len(command) == 3 and command[1:] == ["scanner-security-file", "--stdin"]:
+        source = frame.get("input_text")
+        if not isinstance(source, str) or not source.isascii() or not 0 < len(source) <= 32 * 1024 * 1024:
+            return None, False
+        # The source travels as the second, exact-length frame, not as an
+        # unbounded enlargement of the general launcher control object.
+        scanner_bytes = source.encode("ascii")
+        frame["input_text"] = ""
+        # A fresh message-authentication key binds this one local pipe frame
+        # without emitting a stable digest of potentially sensitive source bytes.
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+            binding_key = os.urandom(32)
+            binding_nonce = os.urandom(12)
+            # GMAC: empty plaintext, exact source bytes as associated data.
+            # Fresh 256-bit key and nonce for every pipe.
+            binding_tag = AESGCM(binding_key).encrypt(binding_nonce, b"", scanner_bytes)
+        except (OSError, ValueError, ImportError):
+            return None, False
+        frame["scanner_input"] = {
+            "bytes": len(scanner_bytes),
+            "binding_key": binding_key.hex(),
+            "binding_nonce": binding_nonce.hex(),
+            "binding_tag": binding_tag.hex(),
+        }
+    prefix = (json.dumps(frame)[:-1]).encode("utf-8")
     if (stop_event is not None and stop_event.is_set()) or time.monotonic() >= deadline:
         return None, False
     options = popen_options()
@@ -278,7 +307,12 @@ def exchange_launch(
             _reap_launcher(process, graceful_seconds=0.0)
             reader.join(timeout=1.0)
             return None, False
-        if not write_to_pipe(write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor):
+        header_written = write_to_pipe(write, b"\n", deadline=deadline, stop_event=stop_event, descriptor=descriptor)
+        payload_written = not scanner_bytes or (
+            header_written
+            and write_to_pipe(write, scanner_bytes, deadline=deadline, stop_event=stop_event, descriptor=descriptor)
+        )
+        if not header_written or not payload_written:
             interrupted = True
             _close_stdin(process)
             hard_deadline = min(hard_deadline, time.monotonic() + ANSWER_GRACE_SECONDS)

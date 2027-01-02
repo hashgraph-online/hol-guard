@@ -41,9 +41,7 @@ fn marker_at(line: &[char], start: usize) -> Option<(char, usize, usize)> {
 // Generated from the supported historical Python's Unicode decimal category.
 // The scanner's list marker uses Python's \d, not all numeric characters.
 fn decimal(c: char) -> bool {
-    DECIMAL
-        .iter()
-        .any(|&(lo, hi)| (lo..=hi).contains(&(c as u32)))
+    super::unicode_profile::decimal(c, DECIMAL)
 }
 
 fn marker(line: &[char]) -> Option<(char, usize, usize)> {

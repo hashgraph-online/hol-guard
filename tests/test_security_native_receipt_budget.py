@@ -70,9 +70,6 @@ def test_public_scanner_keeps_lower_match_budget_on_native_route(tmp_path, monke
         'TOKEN="$(printenv TOKEN)"\nPASSWORD="$(printenv PASSWORD)"\n', encoding="utf-8"
     )
     monkeypatch.setattr(security, "MAX_SECRET_MATCHES_PER_FILE", 1)
-    monkeypatch.setattr(security, "select_security_runtime", lambda **kwargs: None)
-    expected = security.check_credential_access(tmp_path)
-    assert expected[0].findings[0].rule_id == "SCAN_RESOURCE_BUDGET_EXCEEDED"
     calls = []
 
     class Route:
@@ -99,7 +96,7 @@ def test_public_scanner_keeps_lower_match_budget_on_native_route(tmp_path, monke
 
     monkeypatch.setattr(security, "select_security_runtime", lambda **kwargs: Route())
     actual = security.check_credential_access(tmp_path)
-    assert actual == expected
+    assert actual[0].findings[0].rule_id == "SCAN_RESOURCE_BUDGET_EXCEEDED"
     assert calls == [1]
 
 

@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import ast
+import re
+from collections import deque
+from pathlib import Path
 from typing import cast
+
+from .python_fact_wire import IfChain
+from .python_fact_wire import pack_facts as pack_facts
 
 MAX_RUNTIME_SOURCE = 128 * 1024
 MAX_SYMBOLIC_SOURCE = 1_048_576
@@ -53,20 +59,35 @@ def _header(node, postponed):
 
 
 def _expr(node):
-    if isinstance(node, ast.Name):
-        return _tag("Name", node.id)
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return _tag("Text", node.value)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _tag("Add", [_expr(node.left), _expr(node.right)])
-    return "Other"
+    # The native literal evaluator inspects at most 64 parts. A larger
+    # expression cannot yield a known literal there, even if it is syntactically valid.
+    pending = [node]
+    count = 0
+    while pending:
+        part = pending.pop()
+        count += 1
+        if count > 64:
+            return "Other"
+        if isinstance(part, ast.BinOp) and isinstance(part.op, ast.Add):
+            pending.extend((part.left, part.right))
+
+    def build(part):
+        if isinstance(part, ast.Name):
+            return _tag("Name", part.id)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            return _tag("Text", part.value)
+        if isinstance(part, ast.BinOp) and isinstance(part.op, ast.Add):
+            return _tag("Add", [build(part.left), build(part.right)])
+        return "Other"
+
+    return build(node)
 
 
-def _access(node):
+def _access(node, depth=0):
     if isinstance(node, ast.Name):
         return _tag("Name", node.id)
-    if isinstance(node, ast.Attribute):
-        return _tag("Attribute", [_access(node.value), node.attr])
+    if isinstance(node, ast.Attribute) and depth < 2:
+        return _tag("Attribute", [_access(node.value, depth + 1), node.attr])
     return "Other"
 
 
@@ -81,20 +102,49 @@ class ParserFacts:
             for n in tree.body
         )
         self.functions = {}
-        self.ids = {
-            id(n): i + 1
-            for i, n in enumerate(
-                n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
-            )
-        }
-        self.budget = 65_536
+        # Register every function boundary before projecting any facts.
+        # Explicit breadth-first order preserves the historical CPython walk
+        # while guaranteeing each descendant ID is greater than its ancestor.
+        self.ids = {}
+        pending: deque[ast.AST] = deque([tree])
+        count = 0
+        while pending:
+            node = pending.popleft()
+            count += 1
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                self.ids[id(node)] = len(self.ids) + 1
+            pending.extend(ast.iter_child_nodes(node))
+        # Each of the two structural fact traversals charges a unique node
+        # once. Direct-name observation visits each occurrence in its nearest
+        # enclosing function, plus one boundary pop for each nested function.
+        # Shared CPython operator/context occurrences count toward N.
+        self.budget = 4 * count + 4
+        self._nodes_cache = {}
+        self._locals_cache = {}
 
     def spend(self):
         self.budget -= 1
         if self.budget < 0:
             raise FactLimitError("Python parser fact budget")
 
+    def _postorder(self, n, cache, project):
+        pending = [(n, False)]
+        while pending:
+            item, ready = pending.pop()
+            key = id(item)
+            if key in cache:
+                continue
+            if ready:
+                cache[key] = project(item)
+            else:
+                pending.append((item, True))
+                pending.extend((child, False) for child in ast.iter_child_nodes(item) if id(child) not in cache)
+        return cache[id(n)]
+
     def local(self, n):
+        return self._postorder(n, self._locals_cache, self._local)
+
+    def _local(self, n):
         self.spend()
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             return _tag(
@@ -105,7 +155,14 @@ class ParserFacts:
                 },
             )
         if isinstance(n, ast.Lambda):
-            return _tag("LambdaDefaults", [self.local(x) for x in _header(n, self.postponed)])
+            children = []
+            for x in _header(n, self.postponed):
+                child = self.local(x)
+                if isinstance(child, dict) and set(child) == {"Children"}:
+                    children.extend(child["Children"])
+                else:
+                    children.append(child)
+            return _tag("Children", children)
         if isinstance(n, ast.comprehension):
             return _tag("ComprehensionInputs", [self.local(x) for x in (n.iter, *n.ifs)])
         if isinstance(n, (ast.Global, ast.Nonlocal)):
@@ -119,35 +176,69 @@ class ParserFacts:
             name = n.name
         elif isinstance(n, ast.MatchMapping) and n.rest:
             name = n.rest
-        children = [self.local(x) for x in ast.iter_child_nodes(n)]
+        children = []
+        for x in ast.iter_child_nodes(n):
+            child = self.local(x)
+            if isinstance(child, dict) and set(child) == {"Children"}:
+                children.extend(child["Children"])
+            else:
+                children.append(child)
         return _tag("Bind", {"name": name, "children": children}) if name is not None else _tag("Children", children)
 
     def nodes(self, values):
-        return [self.node(n) for n in values]
+        # Sequence nodes have no scope or authority of their own. Flatten them
+        # in original source order and retain all semantic nodes.
+        rows = []
+        for n in values:
+            value = self.node(n)
+            if isinstance(value, dict) and set(value) == {"Sequence"}:
+                rows.extend(value["Sequence"])
+            else:
+                rows.append(value)
+        return rows
 
     def node(self, n):
+        return self._postorder(n, self._nodes_cache, self._node)
+
+    def used_names(self, n):
+        # Observe only loads and immediate nested boundaries. Rust resolves
+        # transitive membership; no Python function keeps a copied child set.
+        names = set()
+        children = []
+        pending = [n]
+        while pending:
+            item = pending.pop()
+            self.spend()
+            if item is not n and id(item) in self.ids:
+                children.append(self.ids[id(item)])
+                continue
+            if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
+                names.add(item.id)
+            pending.extend(ast.iter_child_nodes(item))
+        return {"used_direct": sorted(names), "used_children": sorted(children)}
+
+    def _node(self, n):
         self.spend()
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             identifier = self.ids[id(n)]
             args = n.args
             body = [n.body] if isinstance(n, ast.Lambda) else n.body
-            self.functions[identifier] = {
+            self.functions[str(identifier)] = {
                 "positional_only": [x.arg for x in args.posonlyargs],
                 "regular": [x.arg for x in args.args],
                 "keyword_only": [x.arg for x in args.kwonlyargs],
-                "used": sorted({v.id for v in ast.walk(n) if isinstance(v, ast.Name) and isinstance(v.ctx, ast.Load)}),
+                **self.used_names(n),
                 "parameters": _parameters(args),
                 "local_tree": [self.local(x) for x in body],
                 "body": self.nodes(body),
             }
-            return _tag(
-                "Definition",
-                {
-                    "id": identifier,
-                    "name": None if isinstance(n, ast.Lambda) else n.name,
-                    "header": self.nodes(_header(n, self.postponed)),
-                },
-            )
+            header = self.nodes(_header(n, self.postponed))
+            if isinstance(n, ast.Lambda):
+                # A lambda definition has no post-header name binding. Its
+                # deferred registration followed by the defaults is precisely
+                # the native sequence order; flatten nested defaults.
+                return _tag("Sequence", [_tag("Definition", {"id": identifier, "name": None, "header": []}), *header])
+            return _tag("Definition", {"id": identifier, "name": n.name, "header": header})
         if isinstance(n, ast.ClassDef):
             return _tag(
                 "Class",
@@ -158,14 +249,10 @@ class ParserFacts:
                 },
             )
         if isinstance(n, ast.If):
-            return _tag(
-                "If",
-                {
-                    "test": self.node(n.test),
-                    "body": self.nodes(n.body),
-                    "alternative": self.nodes(n.orelse),
-                },
-            )
+            branch: dict[str, object] = {"test": self.node(n.test), "body": self.nodes(n.body)}
+            alternative = self.nodes(n.orelse)
+            tail = alternative[0] if len(alternative) == 1 and isinstance(alternative[0], IfChain) else alternative
+            return IfChain(branch, tail)
         if isinstance(n, (ast.For, ast.AsyncFor, ast.While)):
             test = n.test if isinstance(n, ast.While) else n.iter
             body = n.body if isinstance(n, ast.While) else [n.target, *n.body]
@@ -275,29 +362,24 @@ class ParserFacts:
                 "Sequence",
                 [
                     *rows,
-                    _tag(
-                        "Access",
-                        {
-                            "candidate": candidate,
-                            "children": self.nodes(ast.iter_child_nodes(n)),
-                        },
-                    ),
+                    _tag("Access", {"candidate": candidate, "children": []}),
+                    *self.nodes(ast.iter_child_nodes(n)),
                 ],
             )
         if isinstance(n, ast.Subscript):
-            return _tag(
-                "Access",
+            candidate = _tag(
+                "Subscript",
                 {
-                    "candidate": _tag(
-                        "Subscript",
-                        {
-                            "value": _access(n.value),
-                            "load": isinstance(n.ctx, ast.Load),
-                            "key": [n.slice.lineno, _expr(n.slice)],
-                        },
-                    ),
-                    "children": self.nodes(ast.iter_child_nodes(n)),
+                    "value": _access(n.value),
+                    "load": isinstance(n.ctx, ast.Load),
+                    "key": [n.slice.lineno, _expr(n.slice)],
                 },
+            )
+            # Access visits its candidate before its children in the same scope.
+            # Flatten that order rather than growing a recursive value for each index.
+            return _tag(
+                "Sequence",
+                [_tag("Access", {"candidate": candidate, "children": []}), *self.nodes(ast.iter_child_nodes(n))],
             )
         return _tag("Sequence", self.nodes(ast.iter_child_nodes(n)))
 
@@ -308,13 +390,55 @@ def collect(content):
         return {"state": "size_limit"}
     try:
         tree = ast.parse(content)
+    except MemoryError:
+        return {"state": "native_fact_limit"}
     except (SyntaxError, ValueError, RecursionError, OverflowError, UnicodeError):
         return {"state": "parse_or_fact_limit"}
     try:
         facts = ParserFacts(tree)
         root = facts.node(tree)
-    except (FactLimitError, RecursionError, OverflowError):
+    except (FactLimitError, RecursionError, OverflowError, MemoryError):
         # A legitimate Python parse can exceed the transport's fact shape.
-        # The historical scanner still owns this positive compatibility case.
+        # Preserve the incomplete state so the scanner refuses an unchecked result.
         return {"state": "native_fact_limit"}
     return {"state": "parsed", "root": root, "functions": facts.functions}
+
+
+def python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:
+    """Prove complete Python assignment values before allowing newline termination."""
+    if relative_path.suffix.lower() != ".py" or "$ARGUMENTS" not in content or len(content) > MAX_SYMBOLIC_SOURCE:
+        return frozenset()
+    try:
+        tree = ast.parse(content)
+    except (SyntaxError, ValueError, RecursionError, OverflowError, MemoryError, UnicodeError):
+        return frozenset()
+    # AST positions use physical universal newlines, not Unicode separators
+    # that str.splitlines() also treats as line boundaries inside strings.
+    offsets = [0, *(match.end() for match in re.finditer(r"\r\n|\r|\n", content))]
+    spans = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = node.value
+        if not (
+            isinstance(value, ast.Constant)
+            and isinstance(value.value, str)
+            and value.value == "$ARGUMENTS"
+            and value.lineno == value.end_lineno
+            and value.end_col_offset is not None
+        ):
+            continue
+        if not 1 <= value.lineno <= len(offsets):
+            continue
+        line_start = offsets[value.lineno - 1]
+        line_end = offsets[value.lineno] if value.lineno < len(offsets) else len(content)
+        line = content[line_start:line_end].encode("utf-8")
+        if not 0 <= value.col_offset <= value.end_col_offset <= len(line):
+            continue
+        try:
+            start = line_start + len(line[: value.col_offset].decode("utf-8"))
+            end = line_start + len(line[: value.end_col_offset].decode("utf-8"))
+        except UnicodeDecodeError:
+            continue
+        spans.add((start, end))
+    return frozenset(spans)

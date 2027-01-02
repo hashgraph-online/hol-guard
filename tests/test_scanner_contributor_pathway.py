@@ -3,8 +3,6 @@
 from pathlib import Path
 
 import pytest
-
-from codex_plugin_scanner.checks.security import _first_hardcoded_secret_line
 from codex_plugin_scanner.checks.skill_curl_context import (
     _parse_fence_boundary,
     is_read_only_curl,
@@ -13,6 +11,10 @@ from codex_plugin_scanner.checks.skill_curl_context import (
 from codex_plugin_scanner.checks.skill_security import _local_skill_instruction_findings
 from codex_plugin_scanner.models import ScanResult, build_severity_counts
 from codex_plugin_scanner.reporting import should_fail_for_severity
+
+from tests.native_security_scan_support import first_hardcoded_secret_line as _first_hardcoded_secret_line
+
+pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 
 @pytest.mark.parametrize("query", ["page=2", "limit=100", "offset=0", "per_page=50", "format=json", "format=csv"])

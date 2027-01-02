@@ -81,7 +81,7 @@ fn deferred_lookups_from_joined_branches_keep_lexical_imports() {
         positional_only: vec![],
         regular: vec![],
         keyword_only: vec![],
-        used: BTreeSet::new(),
+        used: BTreeSet::new().into(),
         locals: BTreeSet::new(),
         body,
     };

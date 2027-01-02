@@ -48,6 +48,7 @@ def test_ordered_staging_matches_reference(monkeypatch):
         security_scan_batch, "request_for_file", lambda path, text, declared, max_matches: text.encode("ascii")
     )
     monkeypatch.setattr(security_scan_batch, "batch_results", lambda call, raw, rows: [raw] * len(rows))
+    monkeypatch.setattr(security_scan_batch, "file_result", lambda call, raw, source: raw)
 
     class Route:
         def call(self, raw, **kwargs):
@@ -71,7 +72,7 @@ def test_ordered_staging_matches_reference(monkeypatch):
         else:
             flush_reference()
             if _reference([row]) is None:
-                expected.append((source, None))
+                expected.append((source, source.encode("ascii")))
             else:
                 pending.append(row)
     flush_reference()
@@ -84,11 +85,34 @@ def test_ordered_staging_matches_reference(monkeypatch):
     assert [(row.text, result) for row, result in actual] == expected
 
 
-def test_positive_unicode_table_incompatibility_is_decided_before_dispatch(monkeypatch):
-    monkeypatch.setattr(security_wire.unicodedata, "unidata_version", "15.1.0")
-    assert security_wire.request_for_file(Path("fixture.py"), "x = 1", declared=False) is not None
-    assert security_wire.request_for_file(Path("fixture.py"), "é = 1", declared=False) is None
-    assert security_wire.request_for_file(Path("é.py"), "x = 1", declared=False) is None
-    monkeypatch.setattr(security_wire.unicodedata, "unidata_version", "15.0.0")
-    assert security_wire.request_for_file(Path("fixture.py"), "é = 1", declared=False) is not None
+def test_supported_unicode_profiles_preserve_non_ascii_sources(monkeypatch):
+    for version in ("13.0.0", "14.0.0", "15.0.0", "15.1.0", "16.0.0"):
+        monkeypatch.setattr(security_wire.unicodedata, "unidata_version", version)
+        wire = security_wire.request_for_file(Path("é.py"), "é = 1", declared=False)
+        assert wire is not None and json.loads(wire)["unicode_version"] == version
     assert security_wire.request_for_file(Path("fixture.py"), "\ud800", declared=False) is None
+
+
+def test_single_then_batch_dispatches_in_file_order(monkeypatch):
+    monkeypatch.setattr(security_wire, "MAX_WIRE", 240)
+    monkeypatch.setattr(
+        security_scan_batch, "request_for_file", lambda path, text, declared, max_matches: text.encode("ascii")
+    )
+    dispatched = []
+
+    class Route:
+        def call(self, raw, **_kwargs):
+            dispatched.append(raw)
+            return raw
+
+    monkeypatch.setattr(security_scan_batch, "batch_results", lambda call, raw, rows: [call(raw)] * len(rows))
+    monkeypatch.setattr(security_scan_batch, "file_result", lambda call, raw, source: call(raw))
+    scan = security_scan_batch.OrderedScan(Route())
+    a = security_scan_batch.FileObservation(Path("first"), "a")
+    b = security_scan_batch.FileObservation(Path("large"), "b" * 241)
+    c = security_scan_batch.FileObservation(Path("last"), "c")
+    assert scan.push(a) == []
+    assert scan.push(b) == [(a, _reference([(b"a", "a")]))]
+    assert scan.push(c) == [(b, b"b" * 241)]
+    assert scan.flush() == [(c, _reference([(b"c", "c")]))]
+    assert dispatched == [_reference([(b"a", "a")]), b"b" * 241, _reference([(b"c", "c")])]

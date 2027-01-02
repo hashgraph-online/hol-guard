@@ -1,12 +1,7 @@
 //! Exact, bounded table grammars for existing scanner metadata recognition.
-use super::python_word_table::WORD;
+use super::unicode_profile::word;
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
-}
-fn word(c: char) -> bool {
-    let v = c as u32;
-    let i = WORD.partition_point(|(_, b)| *b < v);
-    WORD.get(i).is_some_and(|(a, b)| *a <= v && v <= *b)
 }
 fn skip(cs: &[char], mut i: usize, p: impl Fn(char) -> bool) -> usize {
     while cs.get(i).is_some_and(|&c| p(c)) {

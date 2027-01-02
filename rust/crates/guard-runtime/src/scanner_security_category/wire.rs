@@ -1,23 +1,32 @@
 //! Request-bound, offline static scanner. File opening remains with the host.
 use super::{
     approval_context, credential_name,
+    python_arguments::UsedNames,
     python_engine::{self, Function, Node},
     python_locals::{local_names, LocalNode},
     secret_scan, shell_reads,
+    unicode_profile::{self, Profile},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 pub(crate) const FEATURE: &str = "native-scanner-security-category-v1";
 pub(crate) const COMMAND: &str = "scanner-security-category";
+pub(crate) const COMPLETE_FEATURE: &str = "native-scanner-security-complete-v2";
+pub(crate) const LARGE_COMMAND: &str = "scanner-security-file";
 pub(crate) const MAX_WIRE: usize = 6 * 1024 * 1024;
+pub(crate) const MAX_SINGLE_WIRE: usize = 32 * 1024 * 1024;
 const BATCH_SCHEMA: &str = "guard.scanner-security-batch.v1";
 const MAX_BATCH: usize = 64;
 const MAX_MATCHES: usize = 10_000;
 const BATCH_RESULT_LIMIT: usize = 2 * 1024 * 1024;
 const SCHEMA: &str = "guard.scanner-security-category.v1";
+const COMPLETE_SCHEMA: &str = "guard.scanner-security-category.v2";
 const INVALID: &str = "invalid scanner security category request";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,11 +40,34 @@ struct FunctionWire {
     body: Vec<Node>,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatFunctionWire {
+    positional_only: Vec<String>,
+    regular: Vec<String>,
+    keyword_only: Vec<String>,
+    used_direct: Vec<String>,
+    used_children: Vec<usize>,
+    parameters: Vec<String>,
+    local_tree: Vec<LocalNode>,
+    body: Vec<Node>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatFacts {
+    state: String,
+    root: Node,
+    functions: BTreeMap<String, FlatFunctionWire>,
+}
+#[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 enum PythonFacts {
     NotApplicable,
     SizeLimit,
     ParseOrFactLimit,
+    FlatParsed {
+        arena: Vec<(String, Value)>,
+        strings: Vec<String>,
+    },
     Parsed {
         root: Node,
         functions: BTreeMap<String, FunctionWire>,
@@ -52,6 +84,8 @@ struct Workflow {
 #[serde(deny_unknown_fields)]
 struct Request {
     schema: String,
+    #[serde(default)]
+    unicode_version: Option<String>,
     source_base64: String,
     source_sha256: String,
     path_parts: Vec<String>,
@@ -68,23 +102,68 @@ struct Request {
 fn sha(v: &[u8]) -> String {
     format!("{:x}", Sha256::digest(v))
 }
-fn spans_valid(spans: &[(usize, usize)], n: usize, allow_empty: bool) -> bool {
-    spans.len() <= 65_536
+fn spans_valid(spans: &[(usize, usize)], n: usize, allow_empty: bool, max_spans: usize) -> bool {
+    spans.len() <= max_spans
         && spans
             .iter()
             .all(|(a, b)| (a < b || allow_empty && a == b) && *b <= n)
         && spans.windows(2).all(|p| p[0] <= p[1])
 }
-fn project_file(raw: &[u8]) -> Result<Value, String> {
-    if raw.len() > MAX_WIRE {
+fn project_file(raw: &[u8], max_wire: usize) -> Result<Value, String> {
+    if raw.len() > max_wire {
         return Err(INVALID.into());
     }
     let request: Request = serde_json::from_slice(raw).map_err(|_| INVALID)?;
-    if request.schema != SCHEMA
-        || request.source_base64.len() > 22_369_624
+    let profile = match (request.schema.as_str(), request.unicode_version.as_deref()) {
+        (SCHEMA, None) if max_wire == MAX_WIRE => Profile::U15,
+        (COMPLETE_SCHEMA, Some(version)) => Profile::from_version(version).ok_or(INVALID)?,
+        _ => return Err(INVALID.into()),
+    };
+    // Flat facts may represent legal deeply nested Python syntax. Their shallow
+    // wire is decoded on a private bounded stack so reconstruction, evaluation,
+    // and destruction cannot exhaust the default launcher stack.
+    if matches!(&request.python, PythonFacts::FlatParsed { .. }) {
+        if request.schema != COMPLETE_SCHEMA {
+            return Err(INVALID.into());
+        }
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, move || {
+                    unicode_profile::with_profile(profile, || project_request(raw, request))
+                })
+                .map_err(|_| INVALID)?
+                .join()
+                .map_err(|_| INVALID)?
+        });
+    }
+    unicode_profile::with_profile(profile, || project_request(raw, request))
+}
+fn function_id(raw: &str) -> Result<usize, &'static str> {
+    let id = raw.parse::<usize>().map_err(|_| INVALID)?;
+    if id == 0 || id.to_string() != raw {
+        return Err(INVALID);
+    }
+    Ok(id)
+}
+fn analyze_facts(
+    root: &Node,
+    functions: &BTreeMap<usize, Function>,
+    n: usize,
+) -> Result<(&'static str, BTreeSet<usize>, bool), &'static str> {
+    let r = python_engine::analyze(root, functions, |s| {
+        credential_name::credential_name(s, false)
+    });
+    if r.lines.iter().any(|i| *i == 0 || *i > n + 1) {
+        return Err(INVALID);
+    }
+    Ok(("parsed", r.lines, r.incomplete))
+}
+fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
+    if request.source_base64.len() > 22_369_624
         || request.path_parts.is_empty()
         || request.path_parts.len() > 256
-        || request.workflow.len() > 4096
+        || (request.schema == SCHEMA && request.workflow.len() > 4096)
         || request.max_matches > MAX_MATCHES
     {
         return Err(INVALID.into());
@@ -97,14 +176,45 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| INVALID)?;
     let n = text.chars().count();
-    if !spans_valid(&request.python_symbolic, n, false)
+    let complete = request.schema == COMPLETE_SCHEMA;
+    let symbolic_cap = if complete { n.min(1_048_576) } else { 65_536 };
+    if !spans_valid(&request.python_symbolic, n, false, symbolic_cap)
         || request
             .lexical_text_spans
             .as_ref()
-            .is_some_and(|s| !spans_valid(s, n, true))
+            .is_some_and(|s| !spans_valid(s, n, true, 65_536))
         || request.tsx_code_limit.is_some_and(|v| v > n)
     {
         return Err(INVALID.into());
+    }
+    if request.schema == COMPLETE_SCHEMA
+        && (request.lexical_text_spans.is_some() || request.tsx_code_limit.is_some())
+    {
+        return Err(INVALID.into());
+    }
+    if complete && !request.workflow.is_empty() {
+        let count = request.workflow.len();
+        let maximum = n.checked_add(count).ok_or(INVALID)?;
+        if n > 1_048_576
+            || count > n
+            || request
+                .workflow
+                .iter()
+                .try_fold(0usize, |sum, w| sum.checked_add(w.text.chars().count()))
+                .is_none_or(|sum| sum > maximum)
+            || request
+                .workflow
+                .iter()
+                .try_fold(0usize, |sum, w| sum.checked_add(w.file_line_starts.len()))
+                .is_none_or(|sum| sum > maximum)
+            || request
+                .workflow
+                .iter()
+                .try_fold(0usize, |sum, w| sum.checked_add(w.script_line_starts.len()))
+                .is_none_or(|sum| sum > maximum)
+        {
+            return Err(INVALID.into());
+        }
     }
     let parts = request
         .path_parts
@@ -112,6 +222,28 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
         .map(String::as_str)
         .collect::<Vec<_>>();
     let suffix = request.suffix.as_str();
+    let (native_limit, native_lexical) = if request.schema == COMPLETE_SCHEMA {
+        match suffix.to_lowercase().as_str() {
+            ".tsx" => match super::script_lex::code_before_tags(text) {
+                Some((limit, spans)) => (Some(limit), Some(spans)),
+                None => (None, None),
+            },
+            ".ts" | ".mts" | ".cts" => (None, super::script_lex::script_text_spans(text)),
+            _ => (None, None),
+        }
+    } else {
+        (None, None)
+    };
+    let lexical = if request.schema == COMPLETE_SCHEMA {
+        native_lexical.as_deref()
+    } else {
+        request.lexical_text_spans.as_deref()
+    };
+    let code_limit = if request.schema == COMPLETE_SCHEMA {
+        native_limit
+    } else {
+        request.tsx_code_limit
+    };
     let sources = request
         .workflow
         .iter()
@@ -134,35 +266,108 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
         PythonFacts::ParseOrFactLimit if applicable && n <= 128 * 1024 => {
             ("parse_or_fact_limit", BTreeSet::new(), true)
         }
-        PythonFacts::Parsed { root, functions }
-            if applicable && n <= 128 * 1024 && functions.len() <= 65_536 =>
-        {
-            let f = functions
+        PythonFacts::FlatParsed { arena, strings } if complete && applicable && n <= 128 * 1024 => {
+            let facts = super::python_fact_arena::decode(arena, strings, n)?;
+            let parsed: FlatFacts = serde_json::from_value(facts).map_err(|_| INVALID)?;
+            if parsed.state != "parsed"
+                || parsed.functions.len() > n
+                || parsed
+                    .functions
+                    .values()
+                    .try_fold(0usize, |sum, f| {
+                        sum.checked_add(f.used_direct.len())?
+                            .checked_add(f.used_children.len())
+                    })
+                    .is_none_or(|count| count > n)
+            {
+                return Err(INVALID.into());
+            }
+            let names = parsed
+                .functions
+                .values()
+                .flat_map(|f| f.used_direct.iter())
+                .collect::<BTreeSet<_>>();
+            if names.len() > n {
+                return Err(INVALID.into());
+            }
+            let used_map = Arc::new(
+                names
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, name)| (name.clone(), i))
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            let graph = parsed
+                .functions
+                .iter()
+                .map(|(raw_id, f)| {
+                    let id = function_id(raw_id)?;
+                    let names = f
+                        .used_direct
+                        .iter()
+                        .map(|name| {
+                            u32::try_from(*used_map.get(name).ok_or(INVALID)?).map_err(|_| INVALID)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok((
+                        id,
+                        super::python_used_graph::DirectNames {
+                            names,
+                            children: f.used_children.clone(),
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, &'static str>>()?;
+            let masks = super::python_used_graph::build(
+                &graph,
+                used_map.len().div_ceil(8),
+                used_map.len(),
+            )?;
+            let f = parsed
+                .functions
                 .into_iter()
                 .map(|(raw_id, x)| {
-                    let id = raw_id.parse::<usize>().map_err(|_| INVALID)?;
-                    if id == 0 || id.to_string() != raw_id {
-                        return Err(INVALID);
-                    }
+                    let id = function_id(&raw_id)?;
+                    let mask = masks.get(&id).ok_or(INVALID)?.clone();
                     Ok((
                         id,
                         Function {
                             positional_only: x.positional_only,
                             regular: x.regular,
                             keyword_only: x.keyword_only,
-                            used: x.used,
+                            used: UsedNames::Indexed {
+                                names: used_map.clone(),
+                                mask,
+                            },
+                            locals: local_names(x.parameters, &x.local_tree),
+                            body: x.body,
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, &'static str>>()?;
+            analyze_facts(&parsed.root, &f, n)?
+        }
+        PythonFacts::Parsed { root, functions }
+            if !complete && applicable && n <= 128 * 1024 && functions.len() <= 65_536 =>
+        {
+            let f = functions
+                .into_iter()
+                .map(|(raw_id, x)| {
+                    let id = function_id(&raw_id)?;
+                    Ok((
+                        id,
+                        Function {
+                            positional_only: x.positional_only,
+                            regular: x.regular,
+                            keyword_only: x.keyword_only,
+                            used: x.used.into(),
                             locals: local_names(x.parameters, &x.local_tree),
                             body: x.body,
                         },
                     ))
                 })
                 .collect::<Result<BTreeMap<_, _>, &str>>()?;
-            let r =
-                python_engine::analyze(&root, &f, |s| credential_name::credential_name(s, false));
-            if r.lines.iter().any(|i| *i == 0 || *i > n + 1) {
-                return Err(INVALID.into());
-            }
-            ("parsed", r.lines, r.incomplete)
+            analyze_facts(&root, &f, n)?
         }
         _ => return Err(INVALID.into()),
     };
@@ -180,8 +385,8 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
                 suffix,
                 python: &request.python_symbolic,
                 shell: &shell_spans,
-                lexical_text_spans: request.lexical_text_spans.as_deref(),
-                tsx_code_limit: request.tsx_code_limit,
+                lexical_text_spans: lexical,
+                tsx_code_limit: code_limit,
             },
             request.max_matches,
         )
@@ -215,7 +420,7 @@ fn project_file(raw: &[u8]) -> Result<Value, String> {
         python_lines
     };
     Ok(
-        json!({"schema":SCHEMA,"request_sha256":sha(raw),"body":{"literal":literal.flatten(),"literal_budget":literal.is_none()&&runtime_count<=request.max_matches,"runtime_budget":runtime_count>request.max_matches,"shell_findings":shell_findings,"python_state":python_state,"python_lines":python_lines,"python_incomplete":incomplete,"approval":approval}}),
+        json!({"schema":request.schema,"request_sha256":sha(raw),"body":{"literal":literal.flatten(),"literal_budget":literal.is_none()&&runtime_count<=request.max_matches,"runtime_budget":runtime_count>request.max_matches,"shell_findings":shell_findings,"python_state":python_state,"python_lines":python_lines,"python_incomplete":incomplete,"approval":approval}}),
     )
 }
 
@@ -234,7 +439,7 @@ pub(crate) fn project(raw: &[u8]) -> Result<Value, String> {
     // A malformed or truncated batch refuses, never replays a subset.
     let value: Value = serde_json::from_slice(raw).map_err(|_| INVALID)?;
     if value.get("schema").and_then(Value::as_str) != Some(BATCH_SCHEMA) {
-        return project_file(raw);
+        return project_file(raw, MAX_WIRE);
     }
     let batch: Batch = serde_json::from_slice(raw).map_err(|_| INVALID)?;
     if batch.schema != BATCH_SCHEMA || batch.requests.is_empty() || batch.requests.len() > MAX_BATCH
@@ -247,7 +452,7 @@ pub(crate) fn project(raw: &[u8]) -> Result<Value, String> {
         if !request.is_ascii() {
             return Err(INVALID.into());
         }
-        let answer = project_file(request.as_bytes())?;
+        let answer = project_file(request.as_bytes(), MAX_WIRE)?;
         response_bytes = response_bytes
             .checked_add(serde_json::to_vec(&answer).map_err(|_| INVALID)?.len() + 1)
             .ok_or(INVALID)?;
@@ -259,114 +464,12 @@ pub(crate) fn project(raw: &[u8]) -> Result<Value, String> {
     Ok(json!({"schema":BATCH_SCHEMA,"request_sha256":sha(raw),"results":results}))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn fixture(source: &str, suffix: &str) -> String {
-        serde_json::to_string(&json!({
-            "schema": SCHEMA, "source_base64": STANDARD.encode(source),
-            "source_sha256": sha(source.as_bytes()), "path_parts": ["fixture.txt"],
-            "suffix": suffix, "stem": "fixture", "declared": false, "max_matches": MAX_MATCHES,
-            "python": {"state":"not_applicable"}, "python_symbolic": [],
-            "lexical_text_spans": null, "tsx_code_limit": null, "workflow": []
-        }))
-        .unwrap()
-    }
-    #[test]
-    fn batch_binds_exact_inner_requests_and_never_returns_source_values() {
-        let first = fixture("token=\"synthetic-unlisted-value\"\n", ".txt");
-        let second = fixture("safe fixture\n", ".txt");
-        let wire =
-            serde_json::to_vec(&json!({"schema":BATCH_SCHEMA,"requests":[first,second]})).unwrap();
-        let response = project(&wire).unwrap();
-        assert_eq!(response["request_sha256"], sha(&wire));
-        assert_eq!(
-            response["results"][0]["request_sha256"],
-            sha(first.as_bytes())
-        );
-        assert_eq!(
-            response["results"][1]["request_sha256"],
-            sha(second.as_bytes())
-        );
-        assert_eq!(response["results"][0]["body"]["literal"], 1);
-        assert!(response["results"][1]["body"]["literal"].is_null());
-        assert!(!response.to_string().contains("synthetic-unlisted-value"));
-    }
-    #[test]
-    fn lower_host_budget_blocks_incomplete_results_without_raising_native_limit() {
-        let source = "token=\"your-api-token\"\n".repeat(4);
-        let mut request: Value = serde_json::from_str(&fixture(&source, ".md")).unwrap();
-        request["path_parts"] = json!(["README.md"]);
-        request["max_matches"] = json!(2);
-        let reply = project(request.to_string().as_bytes()).unwrap();
-        assert_eq!(reply["body"]["literal_budget"], true);
-        assert!(reply["body"]["literal"].is_null());
-        let source = "TOKEN=\"$(printenv TOKEN)\"\nPASSWORD=\"$(printenv PASSWORD)\"\n";
-        let mut request: Value = serde_json::from_str(&fixture(source, ".sh")).unwrap();
-        request["max_matches"] = json!(1);
-        let reply = project(request.to_string().as_bytes()).unwrap();
-        assert_eq!(reply["body"]["runtime_budget"], true);
-        assert!(reply["body"]["shell_findings"]
-            .as_array()
-            .unwrap()
-            .is_empty());
-        request["max_matches"] = json!(MAX_MATCHES + 1);
-        assert!(project(request.to_string().as_bytes()).is_err());
-    }
-    #[test]
-    fn parsed_function_ids_and_empty_quoted_text_are_accepted() {
-        let source = "import os\ndef read():\n    return os.getenv('FIXTURE_TOKEN')\nread()\n";
-        let mut request: Value = serde_json::from_str(&fixture(source, ".py")).unwrap();
-        request["path_parts"] = json!(["fixture.py"]);
-        request["python"] = json!({
-            "state": "parsed",
-            "root": {"Sequence": [
-                {"Import": ["os", ["os"]]},
-                {"Definition": {"id": 1, "name": "read", "header": []}},
-                {"Call": {"name": "read", "positional": [], "keywords": []}}
-            ]},
-            "functions": {"1": {
-                "positional_only": [], "regular": [], "keyword_only": [],
-                "used": ["os"], "parameters": [], "local_tree": [],
-                "body": [{"Access": {"candidate": {"Call": {
-                    "function": {"Attribute": [{"Name": "os"}, "getenv"]},
-                    "arguments": [[3, {"Text": "FIXTURE_TOKEN"}]], "keywords": []
-                }}, "children": []}}]
-            }}
-        });
-        let reply = project(request.to_string().as_bytes()).unwrap();
-        assert_eq!(reply["body"]["python_lines"], json!([3]));
-        assert_eq!(reply["body"]["python_incomplete"], false);
-        let function = request["python"]["functions"]["1"].clone();
-        request["python"]["functions"] = json!({"01": function});
-        assert!(project(request.to_string().as_bytes()).is_err());
-
-        let mut request: Value =
-            serde_json::from_str(&fixture("const label = \"\";", ".ts")).unwrap();
-        request["path_parts"] = json!(["fixture.ts"]);
-        request["lexical_text_spans"] = json!([[15, 15]]);
-        let reply = project(request.to_string().as_bytes()).unwrap();
-        assert!(reply["body"]["literal"].is_null());
-        request["lexical_text_spans"] = json!([[16, 15]]);
-        assert!(project(request.to_string().as_bytes()).is_err());
-    }
-
-    #[test]
-    fn malformed_batch_or_source_binding_refuses_entire_projection() {
-        let value = fixture("fixture\n", ".txt");
-        let mut bad: Value = serde_json::from_str(&value).unwrap();
-        bad["source_sha256"] = json!("0".repeat(64));
-        for requests in [
-            vec![],
-            vec![value.clone(), bad.to_string()],
-            vec![value.clone(); 65],
-        ] {
-            let request =
-                serde_json::to_vec(&json!({"schema":BATCH_SCHEMA,"requests":requests})).unwrap();
-            assert!(project(&request).is_err());
-        }
-        let invalid =
-            br#"{"schema":"guard.scanner-security-batch.v1","requests":[],"requests":[]}"#;
-        assert!(project(invalid).is_err());
-    }
+/// A dedicated bounded route for one complete large v2 file. Batch bounds
+/// remain unchanged; the caller does not replay a prior dispatched batch.
+pub(crate) fn project_large_file(raw: &[u8]) -> Result<Value, String> {
+    project_file(raw, MAX_SINGLE_WIRE)
 }
+
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod tests;

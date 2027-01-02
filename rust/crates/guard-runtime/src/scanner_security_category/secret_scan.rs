@@ -2,9 +2,9 @@
 use super::{
     credential_name::regex_ascii_fold,
     field_maps, literal_end, private_key_scan,
-    python_word_table::WORD,
     secret_candidates::{self, Candidate, Visit},
     secret_references, secret_value, test_values,
+    unicode_profile::word,
 };
 const DOCS: &[&str] = &[".md", ".mdx", ".markdown", ".rst", ".adoc", ".asciidoc"];
 const EXAMPLES: &[&str] = &[
@@ -35,11 +35,6 @@ const ILLUSTRATIVE: &[&str] = &["commands", "examples", "prompts", "rules", "ski
 const TEST: &[&str] = &["tests", "test", "__tests__", "fixtures", "fixture"];
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
-}
-fn word(c: char) -> bool {
-    let v = c as u32;
-    let i = WORD.partition_point(|(_, b)| *b < v);
-    WORD.get(i).is_some_and(|(a, b)| *a <= v && v <= *b)
 }
 fn test_filename(name: &str) -> bool {
     let n = name.chars().map(regex_ascii_fold).collect::<String>();
@@ -430,4 +425,32 @@ fn unicode_aws_payload_matches_historical_case_insensitive_pattern() {
             "{suffix}"
         );
     }
+}
+
+#[test]
+fn broader_detector_cannot_cross_a_bounded_exemption() {
+    let matched = Candidate {
+        detector: 5,
+        start: 2,
+        end: 8,
+        value_start: 3,
+        value_end: 7,
+    };
+    assert!(in_spans(&[(0, 9)], &matched));
+    let crossed = Candidate {
+        end: 12,
+        value_end: 11,
+        ..matched
+    };
+    assert!(!in_spans(&[(0, 9)], &crossed));
+    let source = "TOKEN=\"$(openssl rand -hex 32)\"\npassword=\"synthetic-unlisted-value\"";
+    let chars: Vec<char> = source.chars().collect();
+    let matched = Candidate {
+        detector: 5,
+        start: 0,
+        end: chars.len(),
+        value_start: 7,
+        value_end: chars.len() - 1,
+    };
+    assert!(!secret_references::generated_chars(&chars, &matched, ".md"));
 }

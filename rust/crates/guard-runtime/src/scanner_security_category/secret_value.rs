@@ -179,3 +179,27 @@ pub fn generic_example(v: &str) -> bool {
     ]
     .contains(&normalize(v).to_lowercase().as_str())
 }
+
+#[test]
+fn bracketed_placeholders_retain_exact_historical_boundaries() {
+    for input in [
+        "<password>",
+        "<your-token-here>",
+        "<path/to/file>",
+        "[redacted - call the reveal tool for appToken]",
+        "[key: value]",
+        "[sha256-of-file]",
+        "<YOUR_API_KEY>",
+    ] {
+        assert!(bracketed(input), "{input}");
+    }
+    for input in [
+        "[Xk9q2mZ7]",
+        "[hunter2hunter2]",
+        "[Xk9q-2mZ7]",
+        "<Prod_Db.Pass2024>",
+        "[unclosed",
+    ] {
+        assert!(!bracketed(input), "{input}");
+    }
+}

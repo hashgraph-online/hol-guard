@@ -2,7 +2,7 @@
 //! code is executed. The caller owns the original credential-shaped predicate.
 use super::{
     python_access::{key, matches, Access, Candidate},
-    python_arguments::{argument_literals, Argument, Parameters},
+    python_arguments::{argument_literals, Argument, Parameters, UsedNames},
     python_calls::DeferredCalls,
     python_literals::{literal_keys, Expr},
     python_scope::Scope,
@@ -11,6 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "python_scope_lifetime.rs"]
 mod lifetime;
 use lifetime::{branch, consume_deferred, finish, pin_deferred, Frame};
+#[path = "python_if_chain.rs"]
+mod if_chain;
+use if_chain::ChainCursor;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +64,12 @@ fn assign_values(state: &mut Scope, target: &str, values: BindingValues) {
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct IfBranch {
+    test: Box<Node>,
+    body: Vec<Node>,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Node {
     Sequence(Vec<Node>),
     Forget(String),
@@ -79,6 +88,10 @@ pub enum Node {
     If {
         test: Box<Node>,
         body: Vec<Node>,
+        alternative: Vec<Node>,
+    },
+    IfChain {
+        branches: Vec<IfBranch>,
         alternative: Vec<Node>,
     },
     Loop {
@@ -114,13 +127,11 @@ pub enum Node {
         children: Vec<Node>,
     },
 }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Function {
     pub positional_only: Vec<String>,
     pub regular: Vec<String>,
     pub keyword_only: Vec<String>,
-    pub used: BTreeSet<String>,
+    pub used: UsedNames,
     pub locals: BTreeSet<String>,
     pub body: Vec<Node>,
 }
@@ -132,6 +143,10 @@ enum Task<'a> {
     BindDefinition(&'a str, usize, usize),
     BindValues(&'a str, BindingValues, usize),
     Fork(&'a Node, usize),
+    VisitIfChain(ChainCursor<'a>),
+    ForkIfChain(ChainCursor<'a>),
+    CollectIfArm(ChainCursor<'a>, usize),
+    FinishIfChain(usize, usize, Scope),
     ClassBody(&'a str, &'a [Node], usize),
 }
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -142,62 +157,9 @@ pub struct Findings {
 fn push<'a>(stack: &mut Vec<Task<'a>>, nodes: &'a [Node], scope: usize) {
     stack.extend(nodes.iter().rev().map(|node| Task::Visit(node, scope)));
 }
-fn fact_budget(root: &Node, functions: &BTreeMap<usize, Function>) -> Option<usize> {
-    let mut todo = vec![root];
-    for definition in functions.values() {
-        todo.extend(definition.body.iter());
-    }
-    let mut count = 0usize;
-    while let Some(node) = todo.pop() {
-        count = count.checked_add(1)?;
-        match node {
-            Node::Sequence(nodes) | Node::Comprehension(nodes) => todo.extend(nodes),
-            Node::If {
-                test,
-                body,
-                alternative,
-            }
-            | Node::Loop {
-                test,
-                body,
-                alternative,
-                ..
-            } => {
-                todo.push(test);
-                todo.extend(body);
-                todo.extend(alternative);
-            }
-            Node::Try {
-                body,
-                handlers,
-                success,
-                final_body,
-            } => {
-                todo.extend(body);
-                todo.extend(handlers.iter().flatten());
-                todo.extend(success);
-                todo.extend(final_body);
-            }
-            Node::Definition { header, .. } => todo.extend(header),
-            Node::Class { header, body, .. } => {
-                todo.extend(header);
-                todo.extend(body);
-            }
-            Node::Access { children, .. } => todo.extend(children),
-            Node::Assignment { targets, rhs, .. } => {
-                todo.push(rhs);
-                for target in targets {
-                    match target {
-                        Target::Other(node) => todo.push(node),
-                        Target::Name(_) => count = count.checked_add(1)?,
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    count.checked_mul(65)?.checked_mul(8)?.checked_add(1)
-}
+#[path = "python_fact_budget.rs"]
+mod fact_budget;
+use fact_budget::fact_budget;
 
 pub fn analyze(
     root: &Node,
@@ -263,6 +225,14 @@ pub fn analyze(
                 if scopes[scope].state.join(&branches).is_none() {
                     out.incomplete = true;
                 }
+            }
+            Task::VisitIfChain(cursor) => cursor.visit(&mut stack, &mut out),
+            Task::ForkIfChain(cursor) => cursor.fork(&mut stack, &mut scopes, &mut out),
+            Task::CollectIfArm(cursor, arm) => cursor.collect(arm, &mut stack, &mut scopes),
+            Task::FinishIfChain(root, active, mut accumulated) => {
+                let state = std::mem::take(&mut scopes[active].state);
+                accumulated.merge_branch(&state);
+                scopes[root].state.replace_bindings(accumulated);
             }
             Task::Fork(node, scope) => {
                 let first = branch(&mut scopes, scope);
@@ -342,6 +312,20 @@ pub fn analyze(
                         }
                     }
                     stack.push(Task::Visit(rhs, scope));
+                }
+                Node::IfChain {
+                    branches,
+                    alternative,
+                } => {
+                    if branches.is_empty() {
+                        out.incomplete = true;
+                    } else {
+                        stack.push(Task::VisitIfChain(ChainCursor::new(
+                            branches,
+                            alternative,
+                            scope,
+                        )));
+                    }
                 }
                 Node::If { test, .. } | Node::Loop { test, .. } => {
                     stack.push(Task::Fork(node, scope));

@@ -35,10 +35,12 @@ use crate::hook_process_spawn::{
     settle_quarantine, LaunchExtras,
 };
 
+#[path = "hook_launch_input.rs"]
+mod launch_input;
+use launch_input::{read_line, ScannerInput};
+
 pub(crate) const SINK_FEATURE: &str = "contained-cli-command-v1";
 pub(crate) const COMMAND: &str = "hook-launch";
-/// Input text rides in the request, so the request may be large.
-const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 /// How long a failed containment is retried before the launcher exits.
 const QUARANTINE_SETTLE_WINDOW: Duration = Duration::from_millis(1500);
 
@@ -57,6 +59,8 @@ enum Request {
         command: Vec<String>,
         #[serde(default)]
         input_text: String,
+        #[serde(default)]
+        scanner_input: Option<ScannerInput>,
         cwd: String,
         environment: BTreeMap<String, String>,
         // Whole milliseconds: the workspace parses JSON with arbitrary-precision
@@ -126,26 +130,6 @@ enum Request {
     },
 }
 
-/// One request line: everything up to the first newline.
-fn read_line(reader: &mut impl Read) -> Result<Vec<u8>, String> {
-    let mut line = Vec::new();
-    let mut byte = [0u8; 1];
-    loop {
-        match reader.read(&mut byte) {
-            Ok(0) => break,
-            Ok(_) if byte[0] == b'\n' => break,
-            Ok(_) => {
-                if line.len() >= MAX_REQUEST_BYTES {
-                    return Err("hook_launch_request_too_large".to_owned());
-                }
-                line.push(byte[0]);
-            }
-            Err(_) => return Err("hook_launch_request_unreadable".to_owned()),
-        }
-    }
-    Ok(line)
-}
-
 pub(crate) fn run_command(mut reader: impl Read + Send + 'static) -> Result<Vec<u8>, String> {
     // The caller reads this launcher's output to its end. `Command` always
     // creates a child with handle inheritance on, so a detached process the
@@ -154,8 +138,9 @@ pub(crate) fn run_command(mut reader: impl Read + Send + 'static) -> Result<Vec<
     #[cfg(windows)]
     guard_runtime_windows_process::disinherit_standard_handles();
     let line = read_line(&mut reader)?;
-    let request: Request =
+    let mut request: Request =
         serde_json::from_slice(&line).map_err(|_| "hook_launch_request_invalid".to_owned())?;
+    launch_input::read_scanner_payload(&mut reader, &mut request)?;
     if let Request::HoldJob {
         process_id,
         allow_breakaway,
@@ -298,6 +283,7 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
         Request::Launch {
             command,
             input_text,
+            scanner_input: _,
             cwd,
             environment,
             timeout_millis,

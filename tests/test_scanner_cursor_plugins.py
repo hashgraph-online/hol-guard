@@ -235,7 +235,6 @@ def test_cursor_reports_filesystem_inspection_error_as_unchecked(
 def test_cursor_nested_plugins_scan_declared_rules_and_refuse_invalid_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from codex_plugin_scanner.checks import security
 
     _write(
         tmp_path,
@@ -245,15 +244,6 @@ def test_cursor_nested_plugins_scan_declared_rules_and_refuse_invalid_paths(
     _write(tmp_path, "plugins/weather/rules/local.mdc", "Local forecast instructions.")
     seen_rules: list[tuple[str, bool]] = []
 
-    def record_rule(path: Path, content: str, *, declared: bool) -> bool:
-        if path.suffix == ".mdc":
-            seen_rules.append((path.as_posix(), declared))
-        return False
-
-    monkeypatch.setattr(security, "_has_risky_approval_default", record_rule)
-
-    # Native scans carry the same declared instruction-surface flag in the
-    # request instead of invoking the retired current-runtime Python judge.
     from codex_plugin_scanner.checks import security_scan_batch
 
     original_request = security_scan_batch.request_for_file

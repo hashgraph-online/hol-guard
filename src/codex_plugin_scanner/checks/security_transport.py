@@ -7,13 +7,13 @@ from dataclasses import dataclass
 
 from codex_plugin_scanner.guard import native_runtime as native
 from codex_plugin_scanner.guard.native_process_stop_scope import native_process_stop_requested
-from codex_plugin_scanner.guard.native_runtime_absence import native_runtime_hostless
 from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeIdentity
 
-from .security_wire import MAX_WIRE, SecurityProjectionError
+from .security_wire import MAX_SINGLE_WIRE, MAX_WIRE, SecurityProjectionError
 
-FEATURE = "native-scanner-security-category-v1"
+FEATURE = "native-scanner-security-complete-v2"
 COMMAND = "scanner-security-category"
+LARGE_COMMAND = "scanner-security-file"
 
 
 def _time(deadline):
@@ -48,7 +48,7 @@ class Runtime:
             raise SecurityProjectionError("Native security scanner identity changed")
 
     def call(self, wire: bytes, *, deadline: float) -> bytes:
-        if len(wire) > MAX_WIRE:
+        if len(wire) > MAX_SINGLE_WIRE:
             raise SecurityProjectionError("Native security scanner request too large")
         self.verify(deadline)
         remaining = deadline - time.monotonic()
@@ -57,7 +57,7 @@ class Runtime:
         try:
             output = native._run_native_process(
                 self.identity.path,
-                (COMMAND, "--stdin"),
+                (LARGE_COMMAND if len(wire) > MAX_WIRE else COMMAND, "--stdin"),
                 input_text=wire.decode("ascii"),
                 timeout_seconds=remaining,
                 output_limit=2 * 1024 * 1024,
@@ -73,10 +73,8 @@ class Runtime:
         return result
 
 
-def select(*, deadline: float) -> Runtime | None:
-    """None means verified prior capability or positively hostless source tree."""
-    _time(deadline)
-    hostless = native_runtime_hostless()
+def select(*, deadline: float) -> Runtime:
+    """Choose the verified native scanner; never replay in Python."""
     _time(deadline)
     selected = native.native_runtime_status(deadline_monotonic=deadline)
     _time(deadline)
@@ -92,13 +90,12 @@ def select(*, deadline: float) -> Runtime | None:
                 raise SecurityProjectionError("Native security scanner selection failed")
             if FEATURE in helper.capabilities.features:
                 return Runtime(helper.identity, True)
-            return None
+            raise SecurityProjectionError("Native complete security scanner is unavailable")
         candidate = native._bundled_runtime_candidate()
         _time(deadline)
         if selected.manifest is not None and selected.identity.path == candidate:
-            return None
-        # A positively absent bundled helper permits the already-verified
-        # previous-runtime compatibility path; a rejected candidate does not.
+            raise SecurityProjectionError("Native complete security scanner is unavailable")
+        # Missing or rejected bundled native authority is an incomplete scan.
         try:
             candidate.lstat()
         except FileNotFoundError:
@@ -106,19 +103,10 @@ def select(*, deadline: float) -> Runtime | None:
                 candidate.with_name("runtime-manifest.json").lstat()
             except FileNotFoundError:
                 _time(deadline)
-                return None
+                raise SecurityProjectionError("Native complete security scanner is unavailable") from None
             except OSError as exc:
                 raise SecurityProjectionError("Native security scanner manifest unreadable") from exc
         except OSError as exc:
             raise SecurityProjectionError("Native security scanner helper unreadable") from exc
         raise SecurityProjectionError("Native security scanner helper could not be verified")
-    if (
-        not selected.available
-        and selected.identity is None
-        and selected.mode != "force"
-        and hostless
-        and native_runtime_hostless()
-    ):
-        _time(deadline)
-        return None
     raise SecurityProjectionError("Native security scanner selection failed")

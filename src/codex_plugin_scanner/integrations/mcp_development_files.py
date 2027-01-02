@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from ..checks.security_test_values import is_test_surface
+from ..checks.test_surface import is_test_surface
 from ..path_support import read_text_file_within_root
 
 # Folders that configure a repository host, a CI service or the author's own agent.

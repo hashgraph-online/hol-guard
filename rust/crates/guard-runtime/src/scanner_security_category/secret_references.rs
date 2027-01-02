@@ -1,13 +1,8 @@
 //! Static recognition of existing tightly scoped nonliteral value forms.
 use super::secret_candidates::Candidate;
-use super::{literal_end, python_word_table::WORD};
+use super::{literal_end, unicode_profile::word};
 fn ws(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
-}
-fn word(c: char) -> bool {
-    let v = c as u32;
-    let i = WORD.partition_point(|(_, b)| *b < v);
-    WORD.get(i).is_some_and(|(a, b)| *a <= v && v <= *b)
 }
 fn hz(c: char) -> bool {
     matches!(c, ' ' | '\t')
@@ -107,7 +102,7 @@ pub fn symbolic_chars(
     if !(marker || shell(suffix) || docs(suffix) && option) {
         return false;
     }
-    let proven = python_spans.contains(&(start - 1, end + 1));
+    let proven = python_spans.binary_search(&(start - 1, end + 1)).is_ok();
     if suffix == ".py" {
         return proven;
     }

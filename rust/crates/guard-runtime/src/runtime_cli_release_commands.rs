@@ -45,6 +45,32 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         }
         return Some(Ok(()));
     }
+    if args
+        .first()
+        .is_some_and(|command| command == crate::scanner_security_category::wire::LARGE_COMMAND)
+    {
+        use std::io::Read;
+        let result = match args {
+            [_, flag] if flag == "--stdin" => {
+                let mut bytes = Vec::new();
+                std::io::stdin()
+                    .take(crate::scanner_security_category::wire::MAX_SINGLE_WIRE as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "scanner_security_file_unreadable".to_owned())
+                    .and_then(|_| {
+                        write_json(&crate::scanner_security_category::wire::project_large_file(
+                            &bytes,
+                        )?)
+                    })
+            }
+            _ => Err("scanner_security_file_invalid".into()),
+        };
+        if let Err(code) = result {
+            crate::runtime_output::stderr_line(format_args!("{code}"));
+            std::process::exit(2);
+        }
+        return Some(Ok(()));
+    }
     let project: Projection = match args {
         [command, flag]
             if command == crate::scanner_security_category::wire::COMMAND && flag == "--stdin" =>
