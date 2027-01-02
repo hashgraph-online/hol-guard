@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.opendesign-mcp",
+  "version": "1.0.0",
+  "name": "OpenDesign MCP",
+  "description": "Your coding agent picks from 200,000 design components instead of writing its own. Searches read an index that ships with the package. show_components loads pictures or demos from the components' sites and writes a comparison page to a temporary folder. It installs nothing by itself. External and off until a local administrator enables it.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.mishafyi",
+    "displayName": "MishaFYI",
+    "url": "https://github.com/mishafyi"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/mishafyi/OpenDesign-MCP",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@mishafyi/opendesign-mcp@0.4.1"
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-content-ingestion",
+    "local-file-write",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "search_components",
+      "state": "inherit"
+    },
+    {
+      "name": "match_parts",
+      "state": "inherit"
+    },
+    {
+      "name": "show_components",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/mishafyi/OpenDesign-MCP",
+    "https://www.npmjs.com/package/@mishafyi/opendesign-mcp"
+  ],
+  "saferAlternatives": [
+    "Use the reviewed launcher npx -y @mishafyi/opendesign-mcp@0.4.1. Review a new version before changing the pin.",
+    "Components are third-party code. Look at the files first: npx shadcn@latest view <item>.",
+    "DO_NOT_TRACK=1 in the environment turns the anonymous usage events off."
+  ]
+}
