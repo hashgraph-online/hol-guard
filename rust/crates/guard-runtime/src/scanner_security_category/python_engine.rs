@@ -2,7 +2,7 @@
 //! code is executed. The caller owns the original credential-shaped predicate.
 use super::{
     python_access::{key, matches, Access, Candidate},
-    python_arguments::{argument_literals, Argument, Parameters},
+    python_arguments::{argument_literals, Argument, Parameters, UsedNames},
     python_calls::DeferredCalls,
     python_literals::{literal_keys, Expr},
     python_scope::Scope,
@@ -61,6 +61,12 @@ fn assign_values(state: &mut Scope, target: &str, values: BindingValues) {
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct IfBranch {
+    test: Box<Node>,
+    body: Vec<Node>,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Node {
     Sequence(Vec<Node>),
     Forget(String),
@@ -79,6 +85,10 @@ pub enum Node {
     If {
         test: Box<Node>,
         body: Vec<Node>,
+        alternative: Vec<Node>,
+    },
+    IfChain {
+        branches: Vec<IfBranch>,
         alternative: Vec<Node>,
     },
     Loop {
@@ -114,13 +124,11 @@ pub enum Node {
         children: Vec<Node>,
     },
 }
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Function {
     pub positional_only: Vec<String>,
     pub regular: Vec<String>,
     pub keyword_only: Vec<String>,
-    pub used: BTreeSet<String>,
+    pub used: UsedNames,
     pub locals: BTreeSet<String>,
     pub body: Vec<Node>,
 }
@@ -132,6 +140,8 @@ enum Task<'a> {
     BindDefinition(&'a str, usize, usize),
     BindValues(&'a str, BindingValues, usize),
     Fork(&'a Node, usize),
+    VisitIfChain(&'a [IfBranch], &'a [Node], usize),
+    ForkIfChain(&'a [IfBranch], &'a [Node], usize),
     ClassBody(&'a str, &'a [Node], usize),
 }
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -142,62 +152,9 @@ pub struct Findings {
 fn push<'a>(stack: &mut Vec<Task<'a>>, nodes: &'a [Node], scope: usize) {
     stack.extend(nodes.iter().rev().map(|node| Task::Visit(node, scope)));
 }
-fn fact_budget(root: &Node, functions: &BTreeMap<usize, Function>) -> Option<usize> {
-    let mut todo = vec![root];
-    for definition in functions.values() {
-        todo.extend(definition.body.iter());
-    }
-    let mut count = 0usize;
-    while let Some(node) = todo.pop() {
-        count = count.checked_add(1)?;
-        match node {
-            Node::Sequence(nodes) | Node::Comprehension(nodes) => todo.extend(nodes),
-            Node::If {
-                test,
-                body,
-                alternative,
-            }
-            | Node::Loop {
-                test,
-                body,
-                alternative,
-                ..
-            } => {
-                todo.push(test);
-                todo.extend(body);
-                todo.extend(alternative);
-            }
-            Node::Try {
-                body,
-                handlers,
-                success,
-                final_body,
-            } => {
-                todo.extend(body);
-                todo.extend(handlers.iter().flatten());
-                todo.extend(success);
-                todo.extend(final_body);
-            }
-            Node::Definition { header, .. } => todo.extend(header),
-            Node::Class { header, body, .. } => {
-                todo.extend(header);
-                todo.extend(body);
-            }
-            Node::Access { children, .. } => todo.extend(children),
-            Node::Assignment { targets, rhs, .. } => {
-                todo.push(rhs);
-                for target in targets {
-                    match target {
-                        Target::Other(node) => todo.push(node),
-                        Target::Name(_) => count = count.checked_add(1)?,
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    count.checked_mul(65)?.checked_mul(8)?.checked_add(1)
-}
+#[path = "python_fact_budget.rs"]
+mod fact_budget;
+use fact_budget::fact_budget;
 
 pub fn analyze(
     root: &Node,
@@ -261,6 +218,25 @@ pub fn analyze(
                     .map(|i| std::mem::take(&mut scopes[*i].state))
                     .collect::<Vec<_>>();
                 if scopes[scope].state.join(&branches).is_none() {
+                    out.incomplete = true;
+                }
+            }
+            Task::VisitIfChain(branches, alternative, scope) => {
+                if let Some((first, _)) = branches.split_first() {
+                    stack.push(Task::ForkIfChain(branches, alternative, scope));
+                    stack.push(Task::Visit(&first.test, scope));
+                } else {
+                    push(&mut stack, alternative, scope);
+                }
+            }
+            Task::ForkIfChain(branches, alternative, scope) => {
+                if let Some((branch_head, rest)) = branches.split_first() {
+                    let first = branch(&mut scopes, scope);
+                    let second = branch(&mut scopes, scope);
+                    stack.push(Task::Join(vec![first, second], scope));
+                    stack.push(Task::VisitIfChain(rest, alternative, second));
+                    push(&mut stack, &branch_head.body, first);
+                } else {
                     out.incomplete = true;
                 }
             }
@@ -342,6 +318,16 @@ pub fn analyze(
                         }
                     }
                     stack.push(Task::Visit(rhs, scope));
+                }
+                Node::IfChain {
+                    branches,
+                    alternative,
+                } => {
+                    if branches.is_empty() {
+                        out.incomplete = true;
+                    } else {
+                        stack.push(Task::VisitIfChain(branches, alternative, scope));
+                    }
                 }
                 Node::If { test, .. } | Node::Loop { test, .. } => {
                     stack.push(Task::Fork(node, scope));

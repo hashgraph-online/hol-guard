@@ -105,3 +105,33 @@ def test_nested_functions_do_not_repeat_long_unicode_names_on_the_wire() -> None
 def test_arena_only_accepts_string_object_keys() -> None:
     with pytest.raises(ValueError, match="Non-string parser observation key"):
         python_facts.pack_facts({1: "first", "1": "second"})
+
+
+def test_long_elif_chain_preserves_later_credential_read() -> None:
+    content = "import os\nif x: pass\n" + "elif x: pass\n" * 1000 + "os.getenv('SYNTHETIC_TOKEN')\n"
+    result = receipt(Path("fixture.py"), content)
+    assert result["python_lines"] == [1003]
+    assert not result["python_incomplete"]
+
+
+@pytest.mark.parametrize("depth,long_names", [(200, False), (200, True), (1000, False)])
+def test_nested_lambda_observations_use_shared_membership(depth: int, long_names: bool) -> None:
+    names = (
+        [f"值{index}_" + "字" * 900 for index in range(100)]
+        if long_names
+        else [chr(0x4E00 + index) for index in range(2000)]
+    )
+    content = "import os\nf=" + "lambda: " * depth + "(" + ",".join(names) + ")\nos.getenv('SYNTHETIC_TOKEN')\n"
+    # CPython releases differ in accepted parser depth. Keep the coverage
+    # assertion for the actual parser observations, never synthesize a parse.
+    state = python_facts.collect(content)["state"]
+    if state == "parse_or_fact_limit":
+        result = receipt(Path("fixture.py"), content)
+        assert result["python_state"] == state and result["python_incomplete"]
+        return
+    assert state == "parsed"
+    wire = security_wire.request_for_file(Path("fixture.py"), content, declared=False)
+    assert wire is not None and len(wire) < 2 * 1024 * 1024
+    result = receipt(Path("fixture.py"), content)
+    assert result["python_lines"] == [3]
+    assert not result["python_incomplete"]

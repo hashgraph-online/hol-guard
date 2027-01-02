@@ -1,6 +1,7 @@
 //! Request-bound, offline static scanner. File opening remains with the host.
 use super::{
     approval_context, credential_name,
+    python_arguments::UsedNames,
     python_engine::{self, Function, Node},
     python_locals::{local_names, LocalNode},
     secret_scan, shell_reads,
@@ -10,7 +11,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 pub(crate) const FEATURE: &str = "native-scanner-security-category-v1";
 pub(crate) const COMMAND: &str = "scanner-security-category";
 pub(crate) const COMPLETE_FEATURE: &str = "native-scanner-security-complete-v2";
@@ -36,6 +40,24 @@ struct FunctionWire {
     body: Vec<Node>,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatFunctionWire {
+    positional_only: Vec<String>,
+    regular: Vec<String>,
+    keyword_only: Vec<String>,
+    used_index: usize,
+    parameters: Vec<String>,
+    local_tree: Vec<LocalNode>,
+    body: Vec<Node>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatFacts {
+    state: String,
+    root: Node,
+    functions: BTreeMap<String, FlatFunctionWire>,
+}
+#[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 enum PythonFacts {
     NotApplicable,
@@ -44,6 +66,8 @@ enum PythonFacts {
     FlatParsed {
         arena: Vec<(String, Value)>,
         strings: Vec<String>,
+        used_names: Vec<String>,
+        used_masks: Vec<String>,
     },
     Parsed {
         root: Node,
@@ -115,6 +139,26 @@ fn project_file(raw: &[u8], max_wire: usize) -> Result<Value, String> {
         });
     }
     unicode_profile::with_profile(profile, || project_request(raw, request))
+}
+fn function_id(raw: &str) -> Result<usize, &'static str> {
+    let id = raw.parse::<usize>().map_err(|_| INVALID)?;
+    if id == 0 || id.to_string() != raw {
+        return Err(INVALID);
+    }
+    Ok(id)
+}
+fn analyze_facts(
+    root: &Node,
+    functions: &BTreeMap<usize, Function>,
+    n: usize,
+) -> Result<(&'static str, BTreeSet<usize>, bool), &'static str> {
+    let r = python_engine::analyze(root, functions, |s| {
+        credential_name::credential_name(s, false)
+    });
+    if r.lines.iter().any(|i| *i == 0 || *i > n + 1) {
+        return Err(INVALID);
+    }
+    Ok(("parsed", r.lines, r.incomplete))
 }
 fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
     if request.source_base64.len() > 22_369_624
@@ -215,20 +259,7 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
     shell_spans.sort_unstable();
     let applicable = matches!(suffix.to_lowercase().as_str(), ".py" | ".pyw")
         && (text.contains("getenv") || text.contains("environ"));
-    let python = match request.python {
-        PythonFacts::FlatParsed { arena, strings } if complete && applicable && n <= 128 * 1024 => {
-            let facts = super::python_fact_arena::decode(arena, strings, n)?;
-            let parsed: PythonFacts = serde_json::from_value(facts).map_err(|_| INVALID)?;
-            if !matches!(&parsed, PythonFacts::Parsed { .. }) {
-                return Err(INVALID.into());
-            }
-            parsed
-        }
-        PythonFacts::FlatParsed { .. } => return Err(INVALID.into()),
-        PythonFacts::Parsed { .. } if complete => return Err(INVALID.into()),
-        ordinary => ordinary,
-    };
-    let (python_state, python_lines, incomplete) = match python {
+    let (python_state, python_lines, incomplete) = match request.python {
         PythonFacts::NotApplicable if !applicable => ("not_applicable", BTreeSet::new(), false),
         PythonFacts::SizeLimit if applicable && n > 128 * 1024 => {
             ("size_limit", BTreeSet::new(), true)
@@ -236,37 +267,95 @@ fn project_request(raw: &[u8], request: Request) -> Result<Value, String> {
         PythonFacts::ParseOrFactLimit if applicable && n <= 128 * 1024 => {
             ("parse_or_fact_limit", BTreeSet::new(), true)
         }
-        PythonFacts::Parsed { root, functions }
-            if applicable
-                && n <= 128 * 1024
-                && functions.len() <= if complete { n } else { 65_536 } =>
-        {
-            let f = functions
+        PythonFacts::FlatParsed {
+            arena,
+            strings,
+            used_names,
+            used_masks,
+        } if complete && applicable && n <= 128 * 1024 => {
+            let facts = super::python_fact_arena::decode(arena, strings, n)?;
+            let parsed: FlatFacts = serde_json::from_value(facts).map_err(|_| INVALID)?;
+            if parsed.state != "parsed"
+                || parsed.functions.len() > n
+                || used_names.len() > n
+                || used_masks.len() > parsed.functions.len()
+                || used_names.windows(2).any(|p| p[0] >= p[1])
+            {
+                return Err(INVALID.into());
+            }
+            let mut remaining = n.saturating_mul(64).saturating_add(1024 * 1024);
+            for name in &used_names {
+                remaining = remaining.checked_sub(name.len()).ok_or(INVALID)?;
+            }
+            let width = used_names.len().div_ceil(8);
+            let used_map = Arc::new(
+                used_names
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, name)| (name, i))
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            let mut masks = Vec::with_capacity(used_masks.len());
+            let mut mask_budget = MAX_SINGLE_WIRE;
+            for encoded in used_masks {
+                let mask = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
+                mask_budget = mask_budget.checked_sub(mask.len()).ok_or(INVALID)?;
+                if mask.len() != width
+                    || STANDARD.encode(&mask) != encoded
+                    || (used_map.len() % 8 != 0
+                        && mask
+                            .last()
+                            .is_some_and(|b| (*b >> (used_map.len() % 8)) != 0))
+                {
+                    return Err(INVALID.into());
+                }
+                masks.push(Arc::new(mask));
+            }
+            let f = parsed
+                .functions
                 .into_iter()
                 .map(|(raw_id, x)| {
-                    let id = raw_id.parse::<usize>().map_err(|_| INVALID)?;
-                    if id == 0 || id.to_string() != raw_id {
-                        return Err(INVALID);
-                    }
+                    let id = function_id(&raw_id)?;
+                    let mask = masks.get(x.used_index).ok_or(INVALID)?.clone();
                     Ok((
                         id,
                         Function {
                             positional_only: x.positional_only,
                             regular: x.regular,
                             keyword_only: x.keyword_only,
-                            used: x.used,
+                            used: UsedNames::Indexed {
+                                names: used_map.clone(),
+                                mask,
+                            },
                             locals: local_names(x.parameters, &x.local_tree),
                             body: x.body,
                         },
                     ))
                 })
                 .collect::<Result<BTreeMap<_, _>, &str>>()?;
-            let r =
-                python_engine::analyze(&root, &f, |s| credential_name::credential_name(s, false));
-            if r.lines.iter().any(|i| *i == 0 || *i > n + 1) {
-                return Err(INVALID.into());
-            }
-            ("parsed", r.lines, r.incomplete)
+            analyze_facts(&parsed.root, &f, n)?
+        }
+        PythonFacts::Parsed { root, functions }
+            if !complete && applicable && n <= 128 * 1024 && functions.len() <= 65_536 =>
+        {
+            let f = functions
+                .into_iter()
+                .map(|(raw_id, x)| {
+                    let id = function_id(&raw_id)?;
+                    Ok((
+                        id,
+                        Function {
+                            positional_only: x.positional_only,
+                            regular: x.regular,
+                            keyword_only: x.keyword_only,
+                            used: x.used.into(),
+                            locals: local_names(x.parameters, &x.local_tree),
+                            body: x.body,
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, &str>>()?;
+            analyze_facts(&root, &f, n)?
         }
         _ => return Err(INVALID.into()),
     };

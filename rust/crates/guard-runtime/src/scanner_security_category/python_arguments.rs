@@ -1,6 +1,39 @@
 //! Static argument fact binding; does not call a Python function.
 use super::python_literals::{literal_keys, Expr, Literals};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+pub trait NameMembership {
+    fn contains_name(&self, name: &str) -> bool;
+}
+impl NameMembership for BTreeSet<String> {
+    fn contains_name(&self, name: &str) -> bool {
+        self.contains(name)
+    }
+}
+pub enum UsedNames {
+    Direct(BTreeSet<String>),
+    Indexed {
+        names: Arc<BTreeMap<String, usize>>,
+        mask: Arc<Vec<u8>>,
+    },
+}
+impl From<BTreeSet<String>> for UsedNames {
+    fn from(names: BTreeSet<String>) -> Self {
+        Self::Direct(names)
+    }
+}
+impl NameMembership for UsedNames {
+    fn contains_name(&self, name: &str) -> bool {
+        match self {
+            Self::Direct(names) => names.contains(name),
+            Self::Indexed { names, mask } => names
+                .get(name)
+                .is_some_and(|&i| mask.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0)),
+        }
+    }
+}
 pub struct Parameters<'a> {
     pub positional_only: &'a [&'a str],
     pub regular: &'a [&'a str],
@@ -17,7 +50,7 @@ pub fn argument_literals(
     positional: &[Argument],
     keywords: &[(Option<String>, Expr)],
     literals: &Literals,
-    used: &BTreeSet<String>,
+    used: &impl NameMembership,
 ) -> Literals {
     let mut passed: BTreeMap<&str, &Expr> = BTreeMap::new();
     for (param, value) in params
@@ -45,7 +78,7 @@ pub fn argument_literals(
     passed
         .into_iter()
         .filter_map(|(name, value)| {
-            if !used.contains(name) {
+            if !used.contains_name(name) {
                 return None;
             }
             let keys = literal_keys(value, literals);
@@ -78,4 +111,19 @@ fn only_known_ordinary_arguments_bind_and_keywords_replace() {
             ("q".into(), BTreeSet::from(["second".into()]))
         ])
     );
+}
+
+#[test]
+fn indexed_membership_retains_exact_names_without_expansion() {
+    let names = Arc::new(BTreeMap::from([
+        ("a".into(), 0),
+        ("b".into(), 1),
+        ("later".into(), 8),
+    ]));
+    let mask = Arc::new(vec![1, 1]);
+    let used = UsedNames::Indexed { names, mask };
+    assert!(used.contains_name("a"));
+    assert!(used.contains_name("later"));
+    assert!(!used.contains_name("b"));
+    assert!(!used.contains_name("missing"));
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import base64
 import re
 from pathlib import Path
 from typing import cast
@@ -109,6 +110,7 @@ class ParserFacts:
         self.budget = 2 * sum(1 for _ in ast.walk(tree)) + 2
         self._nodes_cache = {}
         self._locals_cache = {}
+        self._used_cache = {}
 
     def spend(self):
         self.budget -= 1
@@ -181,6 +183,18 @@ class ParserFacts:
     def node(self, n):
         return self._postorder(n, self._nodes_cache, self._node)
 
+    def used_names(self, n):
+        def project(item):
+            children = [self._used_cache[id(child)] for child in ast.iter_child_nodes(item)]
+            present = [names for names in children if names]
+            if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
+                present.append(frozenset({item.id}))
+            if len(present) == 1:
+                return present[0]
+            return frozenset().union(*present)
+
+        return self._postorder(n, self._used_cache, project)
+
     def _node(self, n):
         self.spend()
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
@@ -191,7 +205,7 @@ class ParserFacts:
                 "positional_only": [x.arg for x in args.posonlyargs],
                 "regular": [x.arg for x in args.args],
                 "keyword_only": [x.arg for x in args.kwonlyargs],
-                "used": sorted({v.id for v in ast.walk(n) if isinstance(v, ast.Name) and isinstance(v.ctx, ast.Load)}),
+                "used": self.used_names(n),
                 "parameters": _parameters(args),
                 "local_tree": [self.local(x) for x in body],
                 "body": self.nodes(body),
@@ -214,14 +228,12 @@ class ParserFacts:
                 },
             )
         if isinstance(n, ast.If):
-            return _tag(
-                "If",
-                {
-                    "test": self.node(n.test),
-                    "body": self.nodes(n.body),
-                    "alternative": self.nodes(n.orelse),
-                },
-            )
+            branch = {"test": self.node(n.test), "body": self.nodes(n.body)}
+            alternative = self.nodes(n.orelse)
+            if len(alternative) == 1 and isinstance(alternative[0], dict) and "IfChain" in alternative[0]:
+                tail = alternative[0]["IfChain"]
+                return _tag("IfChain", {"branches": [branch, *tail["branches"]], "alternative": tail["alternative"]})
+            return _tag("IfChain", {"branches": [branch], "alternative": alternative})
         if isinstance(n, (ast.For, ast.AsyncFor, ast.While)):
             test = n.test if isinstance(n, ast.While) else n.iter
             body = n.body if isinstance(n, ast.While) else [n.target, *n.body]
@@ -381,6 +393,27 @@ def pack_facts(value):
     results = []
     strings = []
     string_ids = {}
+    # Intern transitive used-name observations as source-local bitsets.
+    if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
+        raise ValueError("Non-string parser observation key")
+    functions = value["functions"]
+    used_sets = dict.fromkeys(function["used"] for function in functions.values())
+    used_names = sorted(set().union(*used_sets))
+    name_ids = {name: index for index, name in enumerate(used_names)}
+    used_masks = []
+    mask_ids = {}
+    for names in used_sets:
+        mask = bytearray((len(used_names) + 7) // 8)
+        for name in names:
+            index = name_ids[name]
+            mask[index // 8] |= 1 << (index % 8)
+        mask_ids[names] = len(used_masks)
+        used_masks.append(base64.b64encode(mask).decode("ascii"))
+    projected = {
+        key: {**{k: v for k, v in function.items() if k != "used"}, "used_index": mask_ids[function["used"]]}
+        for key, function in functions.items()
+    }
+    value = {**value, "functions": projected}
 
     def intern(text):
         if not isinstance(text, str):
@@ -418,7 +451,13 @@ def pack_facts(value):
         results.append(row)
     if results != [len(rows) - 1]:
         raise ValueError("Invalid parser observation arena")
-    return {"state": "flat_parsed", "arena": rows, "strings": strings}
+    return {
+        "state": "flat_parsed",
+        "arena": rows,
+        "strings": strings,
+        "used_names": used_names,
+        "used_masks": used_masks,
+    }
 
 
 def python_symbolic_reference_spans(relative_path: Path, content: str) -> frozenset[tuple[int, int]]:

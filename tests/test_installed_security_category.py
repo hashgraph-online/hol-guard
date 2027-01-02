@@ -56,7 +56,7 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     for name, text in content.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
     marker = '\npassword="synthetic-unlisted-value"\n'
-    (tmp_path / "large.txt").write_text("a" * (16 * 1024 * 1024 - len(marker)) + marker, encoding="utf-8")
+    (tmp_path / "large.txt").write_bytes(("a" * (16 * 1024 * 1024 - len(marker)) + marker).encode("utf-8"))
     original = native_runtime._run_native_process
     calls = []
 

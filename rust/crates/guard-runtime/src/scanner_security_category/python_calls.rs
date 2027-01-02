@@ -1,5 +1,8 @@
 //! Bounded deferred call observations from static, normalized syntax facts.
-use super::python_scope::{Bindings, Scope};
+use super::{
+    python_arguments::NameMembership,
+    python_scope::{Bindings, Scope},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_CALL_STATES: usize = 16;
@@ -25,13 +28,13 @@ impl DeferredCalls {
         &mut self,
         id: usize,
         scope: &Scope,
-        names: &BTreeSet<String>,
+        names: &impl NameMembership,
         arguments: Bindings,
     ) {
         let subset = |bindings: &Bindings| {
             bindings
                 .iter()
-                .filter(|(name, _)| names.contains(*name))
+                .filter(|(name, _)| names.contains_name(name))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect()
         };
