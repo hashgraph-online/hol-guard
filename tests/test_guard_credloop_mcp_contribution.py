@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from codex_plugin_scanner.guard.runtime.extension_control_contract import ControlLayerKind, ControlState
 from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
@@ -10,6 +12,7 @@ from codex_plugin_scanner.guard.runtime.mcp_server_contribution import validate_
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
+from . import mcp_policy_catalog_fixture
 from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
 from .mcp_extension_driver import apply_contributed_mcp_decision, apply_local_mcp_extension_decision
 from .test_guard_local_mcp_grants import _enroll
@@ -47,6 +50,13 @@ def _call(name: str):
     return identity, artifact
 
 
+@pytest.fixture
+def _catalog_delivery(mcp_policy_delivery, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_policy_catalog_fixture, "_DELIVERY", [mcp_policy_delivery])
+    monkeypatch.setattr(mcp_policy_catalog_fixture, "_CATALOG_HOMES", {})
+
+
+@pytest.mark.usefixtures("_catalog_delivery")
 def test_credloop_reviews_only_after_local_enablement() -> None:
     disabled = _AuthorityStore()
     cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, _CATALOG_ID, ControlState.ENABLED),))
