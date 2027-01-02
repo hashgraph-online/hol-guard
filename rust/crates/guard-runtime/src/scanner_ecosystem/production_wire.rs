@@ -1,7 +1,7 @@
 //! Native-only scanner ecosystem request/receipt framing.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 pub const SCHEMA: &str = "guard.scanner-ecosystem.v1";
 pub const FEATURE: &str = "native-scanner-ecosystem-v1";
@@ -20,6 +20,44 @@ struct Request {
 fn fail() -> Value {
     json!({"schema":SCHEMA,"result":"unavailable"})
 }
+// These strings are byte-for-byte the values already captured in the
+// Codex raw manifest. Reference them rather than doubling the result budget
+// for very large fields. The host hydrates exactly these named strings.
+fn reuse_codex_manifest_strings(package: &mut Map<String, Value>, raw: &Value) {
+    fn take_same(fields: &mut Map<String, Value>, raw: &Value, names: &[&str]) -> Vec<String> {
+        let mut reused = Vec::new();
+        for name in names {
+            if fields
+                .get(*name)
+                .and_then(Value::as_str)
+                .is_some_and(|v| v.len() > 1024 && raw[*name].as_str() == Some(v))
+            {
+                fields.remove(*name);
+                reused.push((*name).to_owned());
+            }
+        }
+        reused
+    }
+    let fields = take_same(package, raw, &["name", "version"]);
+    let metadata = package
+        .get_mut("metadata")
+        .and_then(Value::as_object_mut)
+        .map(|metadata| {
+            take_same(
+                metadata,
+                raw,
+                &["description", "license", "homepage", "repository"],
+            )
+        })
+        .unwrap_or_default();
+    if !fields.is_empty() || !metadata.is_empty() {
+        package.insert(
+            "codex_manifest_reuse".into(),
+            json!({"fields": fields, "metadata": metadata}),
+        );
+    }
+}
+
 pub fn answer(bytes: &[u8]) -> Value {
     if bytes.len() > MAX_REQUEST {
         return fail();
@@ -64,7 +102,11 @@ pub fn answer(bytes: &[u8]) -> Value {
     };
     if let Some(package) = result.as_object_mut() {
         if package.contains_key("raw_manifest_json") {
-            package.remove("raw_manifest");
+            let raw = package.remove("raw_manifest");
+            if let Some(raw) = raw.filter(|_| body["op"] == "parse" && body["ecosystem"] == "codex")
+            {
+                reuse_codex_manifest_strings(package, &raw);
+            }
         }
         if package.contains_key("component_manifests_json") {
             package.remove("component_manifests");
@@ -93,6 +135,31 @@ pub fn answer(bytes: &[u8]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_codex_name_does_not_double_the_wire_budget() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let dir = root.join(".codex-plugin");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("plugin.json"),
+            json!({"name":"a".repeat(17*1024*1024)}).to_string(),
+        )
+        .unwrap();
+        let body = json!({"op":"parse","root":super::super::path_codec::encode(root.as_os_str()),"manifest":".codex-plugin/plugin.json","ecosystem":"codex","kind":"single-plugin"});
+        let frame = serde_json::to_vec(
+            &json!({"schema":SCHEMA,"body":STANDARD.encode(body.to_string()),"offset":0}),
+        )
+        .unwrap();
+        let reply = answer(&frame);
+        assert_eq!(reply["result"], "page");
+        assert!(reply["total"].as_u64().unwrap() < 18 * 1024 * 1024);
+        // The first page has the field reference rather than a second name.
+        let page = STANDARD.decode(reply["data"].as_str().unwrap()).unwrap();
+        let page = std::str::from_utf8(&page).unwrap();
+        assert!(page.contains(r#""codex_manifest_reuse":{"fields":["name"],"metadata":[]}"#));
+    }
+
     #[test]
     fn codex_wrapper_kind_is_bound_to_large_manifest_observation() {
         let temp = tempfile::tempdir().unwrap();

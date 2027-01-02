@@ -344,6 +344,36 @@ fn claude_with_walk(
 mod tests {
     use super::*;
     #[test]
+    fn cursor_only_reads_config_references_within_declaration_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let mut refs = vec![json!({"inline":{"command":"unrelated.json"}})];
+        fs::write(
+            root.join("unrelated.json"),
+            r#"{"mcpServers":{"unrelated":{}}}"#,
+        )
+        .unwrap();
+        for i in 0..129 {
+            let path = format!("config-{i}.json");
+            fs::write(root.join(&path), r#"{"mcpServers":{}}"#).unwrap();
+            refs.push(json!(path));
+        }
+        let manifest = json!({"name":"demo","mcpServers":refs});
+        let result = cursor(
+            &root,
+            &json!({"kind":"plugin"}),
+            &manifest,
+            false,
+            &manifest.to_string(),
+        )
+        .unwrap();
+        let files = result["components"]["mcp_files"].as_array().unwrap();
+        assert_eq!(files.len(), 127);
+        assert!(!files.contains(&json!("config-127.json")));
+        assert!(!files.contains(&json!("unrelated.json")));
+        assert_eq!(result["metadata"]["components_incomplete"], "true");
+    }
+    #[test]
     fn cursor_aggregate_budget_keeps_identity_and_checked_neighbor() {
         let temp = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(temp.path()).unwrap();
@@ -380,12 +410,18 @@ mod tests {
     fn claude_walks_each_declared_directory_once() {
         let temp = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(temp.path()).unwrap();
-        for name in ["reports/summary.md", "charts/caption.md"] {
+        for name in [
+            "reports/summary.md",
+            "charts/caption.md",
+            "commands/unused.md",
+            "direct/SKILL.md",
+            "direct/sub/unused.md",
+        ] {
             let path = root.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, "# fixture").unwrap();
         }
-        let raw = r#"{"commands":["./reports","./reports/.","./charts"]}"#;
+        let raw = r#"{"commands":["./reports","./reports/.","./charts"],"skills":"./direct"}"#;
         let manifest: Value = serde_json::from_str(raw).unwrap();
         let mut walked = Vec::new();
         let actual = claude_with_walk(
@@ -403,6 +439,21 @@ mod tests {
             actual["components"]["commands"],
             json!(["charts/caption.md", "reports/summary.md"])
         );
+        assert_eq!(actual["components"]["skills"], json!(["direct/SKILL.md"]));
         assert_eq!(walked, [root.join("reports"), root.join("charts")]);
+        walked.clear();
+        let market = claude_with_walk(
+            &root,
+            &json!({"kind":"marketplace"}),
+            &manifest,
+            raw,
+            |root, path| {
+                walked.push(path.to_owned());
+                walk::walk(root, path, "*", false)
+            },
+        )
+        .unwrap();
+        assert!(walked.is_empty());
+        assert!(market["components"].as_object().unwrap().is_empty());
     }
 }

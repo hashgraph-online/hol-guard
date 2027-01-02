@@ -1,6 +1,7 @@
 """Native scanner receipts preserve wrapper and adapter semantics."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ def test_large_codex_wrapper_uses_same_native_manifest_receipt(tmp_path: Path) -
     package = parse_adapter(PackageCandidate(Ecosystem.CODEX, "single-plugin", tmp_path, manifest))
     assert package.native_wrapper_kind == "compatible"
     assert package.raw_manifest["description"] == description
+    assert package.metadata["description"] == description
 
 
 @pytest.mark.parametrize(
@@ -47,3 +49,35 @@ def test_gemini_hook_events_keep_the_public_tuple_shape(tmp_path: Path) -> None:
     )
     package = parse_adapter(PackageCandidate(Ecosystem.GEMINI, "extension", tmp_path, manifest))
     assert package.component_manifests == ({"hooks": ("BeforeTool",)},)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission fixture")
+def test_cursor_unreadable_nested_directory_marks_whole_inventory_incomplete(tmp_path: Path) -> None:
+    manifest = tmp_path / ".cursor-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text('{"name":"demo","rules":"rules"}', encoding="utf-8")
+    rules = tmp_path / "rules"
+    denied = rules / "denied"
+    denied.mkdir(parents=True)
+    (rules / "local.mdc").write_text("fixture", encoding="utf-8")
+    (denied / "secret.mdc").write_text("fixture", encoding="utf-8")
+    denied.chmod(0)
+    try:
+        if os.access(denied, os.R_OK):
+            pytest.skip("host cannot enforce this filesystem permission")
+        package = parse_adapter(PackageCandidate(Ecosystem.CURSOR, "single-plugin", tmp_path, manifest))
+        assert package.metadata["components_incomplete"] == "true"
+        assert not package.components.get("rules")
+    finally:
+        denied.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="literal backslash filename is Unix-specific")
+def test_opencode_module_name_with_literal_backslash(tmp_path: Path) -> None:
+    manifest = tmp_path / "opencode.json"
+    manifest.write_text('{"name":"demo"}', encoding="utf-8")
+    module = tmp_path / ".opencode" / "plugin" / "literal\\.js"
+    module.parent.mkdir(parents=True)
+    module.write_text("// fixture", encoding="utf-8")
+    package = parse_adapter(PackageCandidate(Ecosystem.OPENCODE, "plugin", tmp_path, manifest))
+    assert ".opencode/plugin/literal\\.js" in package.components["plugin_modules"]

@@ -244,6 +244,28 @@ def _detect(root: Path, ecosystem: Ecosystem | None, *, dedupe: bool) -> list[Pa
     return result
 
 
+def _hydrate_codex_manifest_strings(answer: dict[str, object]) -> None:
+    if "codex_manifest_reuse" not in answer:
+        return
+    reuse = answer.pop("codex_manifest_reuse")
+    raw = answer.get("raw_manifest")
+    metadata = answer.get("metadata")
+    if not isinstance(reuse, dict) or reuse.keys() != {"fields", "metadata"}:
+        raise _fail()
+    if not isinstance(raw, dict) or not isinstance(metadata, dict):
+        raise _fail()
+    for target, keys, permitted in (
+        (answer, reuse["fields"], {"name", "version"}),
+        (metadata, reuse["metadata"], {"description", "license", "homepage", "repository"}),
+    ):
+        if not isinstance(keys, list):
+            raise _fail()
+        for key in keys:
+            if not isinstance(key, str) or key not in permitted or key in target or not isinstance(raw.get(key), str):
+                raise _fail()
+            target[key] = raw[key]
+
+
 def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     from .opencode import OpenCodePackage
 
@@ -303,6 +325,10 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
         raise NativeEcosystemUnavailableError("native_scanner_manifest_too_large")
     if "raw_manifest_json" in answer:
         answer["raw_manifest"] = json.loads(answer.pop("raw_manifest_json"))
+    if "codex_manifest_reuse" in answer:
+        if candidate.ecosystem is not Ecosystem.CODEX:
+            raise _fail()
+        _hydrate_codex_manifest_strings(answer)
     if "component_manifests_json" in answer:
         answer["component_manifests"] = json.loads(answer.pop("component_manifests_json"))
     answer["components"] = {k: tuple(v) for k, v in answer["components"].items()}
