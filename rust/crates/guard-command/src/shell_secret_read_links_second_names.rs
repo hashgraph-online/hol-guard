@@ -6,7 +6,7 @@
 //! many files the search may reach. Reading the few places credentials live
 //! then answers for a project whose package tree is too large to scan.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -30,38 +30,39 @@ fn absent(error: &std::io::Error) -> bool {
 }
 
 /// Whether `path` is a GnuPG lock: `pubring.kbx.lock` and `.#lk0x...` are two
-/// names of one file that holds a process number and a host name. A key that
-/// was also linked under such a name still counts under its own.
+/// names of one file that holds a process number and a host name. Both lie in
+/// one folder, so a lock with a name anywhere else is counted like a key.
 fn gnupg_lock(path: &Path) -> bool {
     path.components().any(|part| part.as_os_str() == ".gnupg")
         && path
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with(".#lk") || name.contains(".lock"))
+            .is_some_and(|name| name.starts_with(".#lk") || name.ends_with(".lock"))
 }
 
 /// How much one reading may take, shared by every thread that reads.
 struct Budget {
     entries: AtomicUsize,
     limit: usize,
-    started: Instant,
-    longest: Duration,
+    stop: Instant,
 }
 
 impl Budget {
-    fn new((limit, longest): (usize, Duration)) -> Self {
+    fn new(limit: usize, stop: Instant) -> Self {
         Self {
             entries: AtomicUsize::new(0),
             limit,
-            started: Instant::now(),
-            longest,
+            stop,
         }
+    }
+
+    fn late(&self) -> bool {
+        Instant::now() >= self.stop
     }
 
     /// Counts one more entry, and whether that is one too many.
     fn spent(&self) -> bool {
-        self.entries.fetch_add(1, Ordering::Relaxed) >= self.limit
-            || self.started.elapsed() > self.longest
+        self.entries.fetch_add(1, Ordering::Relaxed) >= self.limit || self.late()
     }
 }
 
@@ -87,22 +88,28 @@ pub(crate) struct LinkedCredentials {
 impl LinkedCredentials {
     /// Those the home folder's own files and stores name.
     pub(crate) fn in_home(home: &Path) -> Self {
+        Self::in_home_until(home, None)
+    }
+
+    /// The same, with no walk going on past `stop`.
+    fn in_home_until(home: &Path, stop: Option<Instant>) -> Self {
+        let budget = || {
+            let own = Instant::now() + MAX_WALK;
+            Budget::new(MAX_ENTRIES, stop.map_or(own, |stop| own.min(stop)))
+        };
         let mut found = Self::default();
         for file in home_files(home) {
-            found.add(&file, Some(home));
+            if let Some((key, _)) = found.add(&file, Some(home)) {
+                found.found.insert(key);
+            }
         }
         // The home folder's own files are listed, not only looked up: some,
         // such as `identity.p12`, are known by their extension. That listing
         // has its own budget, so a crowded store cannot use it up.
         let top = vec![(home.to_path_buf(), 0)];
-        found.read(top, (MAX_ENTRIES, MAX_WALK), Some(home), |_| false);
+        found.read(top, &budget(), Some(home), |_| false);
         let stores = HOME_STORES.iter().map(|store| (home.join(store), 2));
-        found.read(
-            stores.collect(),
-            (MAX_ENTRIES, MAX_WALK),
-            Some(home),
-            |_| false,
-        );
+        found.read(stores.collect(), &budget(), Some(home), |_| false);
         found.home.clone_from(&found.found);
         found
     }
@@ -117,7 +124,8 @@ impl LinkedCredentials {
     ) -> Self {
         let mut found = Self::default();
         let folders = vec![(base.to_path_buf(), MAX_DEPTH)];
-        found.read(folders, (MAX_PROJECT_ENTRIES, MAX_WALK), home_dir, ordinary);
+        let budget = Budget::new(MAX_PROJECT_ENTRIES, Instant::now() + MAX_WALK);
+        found.read(folders, &budget, home_dir, ordinary);
         found
     }
 
@@ -150,14 +158,13 @@ impl LinkedCredentials {
     fn read(
         &mut self,
         folders: Vec<(PathBuf, usize)>,
-        budget: (usize, Duration),
+        budget: &Budget,
         home_dir: Option<&Path>,
         ordinary: fn(&str) -> bool,
     ) {
-        let budget = Budget::new(budget);
         let mut pending = std::collections::VecDeque::from(folders);
         while let Some((folder, deeper)) = pending.pop_front() {
-            if !self.list(&folder, deeper, &budget, home_dir, ordinary, |found| {
+            if !self.list(&folder, deeper, budget, home_dir, ordinary, |found| {
                 pending.push_back(found);
             }) {
                 return;
@@ -176,6 +183,10 @@ impl LinkedCredentials {
         ordinary: fn(&str) -> bool,
         mut below: impl FnMut((PathBuf, usize)),
     ) -> bool {
+        if budget.late() {
+            self.unfinished = true;
+            return false;
+        }
         let listing = match std::fs::read_dir(folder) {
             Ok(listing) => listing,
             Err(error) => {
@@ -187,6 +198,8 @@ impl LinkedCredentials {
         // rule can match is passed over without a `stat`.
         let probe = folder.join("x");
         let kept = classify_secret_path(&probe.to_string_lossy(), None, home_dir).is_some();
+        // How many names each lock has here, and how many it has in all.
+        let mut locks: HashMap<FileKey, (u64, u64)> = HashMap::new();
         for entry in listing {
             let Ok(entry) = entry else {
                 self.unfinished = true;
@@ -202,7 +215,10 @@ impl LinkedCredentials {
                 // A credential that is a symbolic link is the file it
                 // leads to, wherever that is kept.
                 Ok(kind) if !kind.is_dir() && (kept || !ordinary(&name)) => {
-                    self.add(&entry.path(), home_dir);
+                    if let Some((key, links)) = self.add(&entry.path(), home_dir) {
+                        // A symbolic link is not one of the file's names.
+                        locks.entry(key).or_insert((0, links)).0 += u64::from(kind.is_file());
+                    }
                 }
                 Ok(kind) if kind.is_dir() && deeper > 0 && !SKIPPED.contains(&name.as_ref()) => {
                     below((entry.path(), deeper - 1));
@@ -211,23 +227,27 @@ impl LinkedCredentials {
                 Err(_) => self.unfinished = true,
             }
         }
+        let elsewhere = locks.into_iter().filter(|(_, (here, all))| here < all);
+        self.found.extend(elsewhere.map(|(key, _)| key));
         true
     }
 
-    fn add(&mut self, path: &Path, home_dir: Option<&Path>) {
+    /// Counts the file at `path` when it is a credential with a second name.
+    /// A GnuPG lock is handed back with its link count instead.
+    fn add(&mut self, path: &Path, home_dir: Option<&Path>) -> Option<(FileKey, u64)> {
         let Some((key, links)) = identity(path, true) else {
             self.unfinished |= std::fs::metadata(path).is_err_and(|error| !absent(&error));
-            return;
+            return None;
         };
         // The link count comes first: one `stat` settles nearly every file.
-        if links < 2 {
-            return;
+        if links < 2 || classify_secret_path(&path.to_string_lossy(), None, home_dir).is_none() {
+            return None;
         }
-        if !gnupg_lock(path)
-            && classify_secret_path(&path.to_string_lossy(), None, home_dir).is_some()
-        {
-            self.found.insert(key);
+        if gnupg_lock(path) {
+            return Some((key, links));
         }
+        self.found.insert(key);
+        None
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -265,11 +285,16 @@ pub(crate) fn no_credential_has_a_second_name(
     home_dir: Option<&Path>,
     longest: Duration,
 ) -> bool {
-    let found = home_dir.map_or_else(LinkedCredentials::default, LinkedCredentials::in_home);
+    let budget = Budget::new(MAX_PROOF_ENTRIES, Instant::now() + longest);
+    if budget.late() {
+        return false;
+    }
+    let found = home_dir.map_or_else(LinkedCredentials::default, |home| {
+        LinkedCredentials::in_home_until(home, Some(budget.stop))
+    });
     if !found.is_empty() || found.unfinished {
         return false;
     }
-    let budget = Budget::new((MAX_PROOF_ENTRIES, longest));
     let mut level = vec![(cwd.to_path_buf(), MAX_DEPTH)];
     while !level.is_empty() {
         let Some(below) = read_level(&level, &budget, home_dir) else {
@@ -277,7 +302,7 @@ pub(crate) fn no_credential_has_a_second_name(
         };
         level = below;
     }
-    true
+    !budget.late()
 }
 
 /// Reads folders of one depth on a few threads, since most of the time goes
