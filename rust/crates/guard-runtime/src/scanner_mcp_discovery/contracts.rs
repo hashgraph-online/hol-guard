@@ -82,7 +82,7 @@ fn children<'a>(value: &'a Value, stack: &mut Vec<Piece<'a>>, sort_keys: bool) -
             if sort_keys {
                 entries.sort_by(|(a, _), (b, _)| {
                     guard_runtime_pyjson::escaped_code_points(a)
-                        .cmp(&guard_runtime_pyjson::escaped_code_points(b))
+                        .cmp(guard_runtime_pyjson::escaped_code_points(b))
                 });
             }
             stack.push(Piece::Delimiter('}'));
