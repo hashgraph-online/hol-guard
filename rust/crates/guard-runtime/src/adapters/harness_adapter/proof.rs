@@ -105,6 +105,16 @@ pub(crate) fn bind(ctx: &Ctx, manifest: &Map<String, Value>) -> Step<PyVal> {
 
 /// `verify_managed_install_proof`: `None` when the manifest carries no proof.
 pub(crate) fn verify(ctx: &Ctx, manifest: &Value) -> Option<bool> {
+    verify_or(ctx, manifest, |_| false)
+}
+
+/// [`verify`], where a changed file still passes when `intact` accepts it. A
+/// file Guard shares with the person changes without touching Guard's part.
+pub(super) fn verify_or(
+    ctx: &Ctx,
+    manifest: &Value,
+    intact: impl Fn(&Path) -> bool,
+) -> Option<bool> {
     let proof = manifest.get("protection_artifact_proof")?.as_object()?;
     if proof.get("schema_version").and_then(Value::as_str) != Some(SCHEMA) {
         return None;
@@ -119,7 +129,9 @@ pub(crate) fn verify(ctx: &Ctx, manifest: &Value) -> Option<bool> {
         };
         let path = allowed_file(ctx, artifact.get("path"));
         match (path, artifact.get("sha256").and_then(Value::as_str)) {
-            (Some(path), Some(expected)) => sha256(&path).as_deref() == Some(expected),
+            (Some(path), Some(expected)) => {
+                sha256(&path).as_deref() == Some(expected) || intact(&path)
+            }
             _ => false,
         }
     }))

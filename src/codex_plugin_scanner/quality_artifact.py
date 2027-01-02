@@ -16,7 +16,8 @@ from codex_plugin_scanner.universal_result import build_universal_result
 from codex_plugin_scanner.verification import VerificationResult, build_verification_payload
 from codex_plugin_scanner.version import __version__
 
-from .quality_artifact_verification import shareable_verification
+from .artifact_graph import ArtifactGraphUnavailableError
+from .quality_artifact_verification import QualityArtifactProjectionError, shareable_verification
 from .safe_output import write_text_atomic_no_follow
 
 DEFAULT_EXCLUSIONS = (".git/*", "*.pyc", "__pycache__/*", ".venv/*", "dist/*", "build/*")
@@ -61,15 +62,18 @@ def build_quality_artifact(
     raw_score: int | None = None,
 ) -> dict[str, object]:
     trust = serialize_scan_trust(scan_result)
-    universal = build_universal_result(
-        scan_result,
-        profile=profile,
-        policy_pass=policy.policy_pass,
-        verify_pass=verification.verify_pass,
-        raw_score=scan_result.score if raw_score is None else raw_score,
-        effective_score=scan_result.score,
-        verification=build_verification_payload(verification),
-    )
+    try:
+        universal = build_universal_result(
+            scan_result,
+            profile=profile,
+            policy_pass=policy.policy_pass,
+            verify_pass=verification.verify_pass,
+            raw_score=scan_result.score if raw_score is None else raw_score,
+            effective_score=scan_result.score,
+            verification=build_verification_payload(verification),
+        )
+    except ArtifactGraphUnavailableError as error:
+        raise QualityArtifactProjectionError(f"Submission artifact not written: {error}") from None
     return {
         "schema_version": "plugin-quality.v1",
         "tool_version": __version__,

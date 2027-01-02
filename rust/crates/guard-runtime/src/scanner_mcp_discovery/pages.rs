@@ -491,3 +491,7 @@ mod historical_tests;
 
 #[path = "page_state.rs"]
 mod page_state;
+
+#[cfg(test)]
+#[path = "retired_direct_completed_tests.rs"]
+mod retired_direct_completed_tests;

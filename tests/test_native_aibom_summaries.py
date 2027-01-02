@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from codex_plugin_scanner.guard import aibom_reporting, native_aibom_summaries, native_execution
 from codex_plugin_scanner.guard.inventory_contract_models import (
     GuardAgentInventoryDrift,
@@ -248,9 +249,39 @@ def test_matching_runtime_supplies_redaction_and_markdown_without_secrets(
 
 
 def test_older_runtime_uses_bound_v1_and_preserves_the_export(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import native_aibom_presentation as display
+
     recorded, sent = _install(monkeypatch, lambda result: None)
+    calls = []
+
+    def native(feature, command, wire, **options):
+        assert feature == display._FEATURE and command == "aibom-report-display"
+        assert options["allow_bundled_helper"] and options["reject_duplicate_reply_keys"]
+        operation = json.loads(wire)["operation"]
+        calls.append(operation["kind"])
+        if operation["kind"] == "redaction":
+            assert operation["observations"][0]["items"] == [[False, True]]
+            result = {
+                "rawValuesIncluded": False,
+                "redactedFields": ["launch_command"],
+                "symlinkItems": 1,
+                "snapshots": 1,
+            }
+        elif operation["kind"] == "frame":
+            result = {"header": "heading\n", "footer": "ending\n"}
+        else:
+            assert operation["kind"] == "rows"
+            result = {"body": "| Example |  |  |  |  | yes |\n"}
+        return {
+            "schema": display._SCHEMA,
+            "request_sha256": hashlib.sha256(wire.encode("ascii")).hexdigest(),
+            "result": result,
+        }
+
+    monkeypatch.setattr(display, "runtime_answer", native)
     answer = _project(tmp_path)
-    assert answer.markdown is not None and "| Example |  |  |  |  | yes |" in answer.markdown
+    assert answer.markdown == "heading\n| Example |  |  |  |  | yes |\nending\n"
+    assert calls == ["redaction", "frame", "rows"]
     assert answer.redaction_report == {
         "rawValuesIncluded": False,
         "redactedFields": ["launch_command"],

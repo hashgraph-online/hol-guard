@@ -106,9 +106,8 @@ fn state_path(config: &str) -> Option<String> {
     Some(config.get("state_path")?.as_str()?.to_owned())
 }
 
-/// Guard's argv inside [`guarded`], for tests that compare it. Anything that
-/// is not exactly the guard is returned as it is.
-#[cfg(test)]
+/// Guard's argv inside [`guarded`]. Anything that is not exactly the guard is
+/// returned as it is.
 pub(crate) fn unguarded(argv: &[String]) -> &[String] {
     let command = argv.iter().position(|part| part == BRIDGE_COMMAND);
     command

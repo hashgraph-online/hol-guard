@@ -20,6 +20,7 @@ export function useTeamInboxes(
 ) {
   const [picked, setPicked] = useState<{ scope: string; routes: Address[] }>();
   const [sender, setSender] = useState<string>();
+  const [setupRevision, resetSetup] = useState(0);
   const scope = JSON.stringify([network, device, epoch]);
   const routes = picked?.routes ?? [];
   const active = routes.length > 0;
@@ -31,7 +32,7 @@ export function useTeamInboxes(
   const stale = active && (picked?.scope !== scope || !routes.every(current));
   const senders = all.filter(p => p.app === "dashboard" && !p.revoked);
   let sending = senders.find(p => p.scope_id === sender);
-  if (!sender && senders.length === 1) sending = senders[0];
+  if (sender === undefined && senders.length === 1) sending = senders[0];
   const plan = active && !stale && fresh && sending && epoch != null
     ? { epoch, sender_scope: sending.scope_id, routes } : undefined;
   const selected = stale ? [] : routes;
@@ -69,19 +70,21 @@ export function useTeamInboxes(
         {routes.length === 2 && <button type="button" className="min-h-11 underline" onClick={() => select([...routes].reverse())}>
           Ask {routes[1].local_label} first
         </button>}
-        {!senders.length && setup && <Suspense fallback={<p role="status">Opening setup…</p>}>
-          <p>Choose where Guard keeps your sent notes. No files are shared.</p>
-          <ProjectSetup app="dashboard" name="Guard" settings={setup.settings} refreshing={!setup.loaded}
-            ready={project => { setSender(project.scope_id); setup.refresh(); }} />
-        </Suspense>}
         {!senders.length && !setup && <p>Choose a sending project in Context to use linked agents.</p>}
-        {senders.length === 1 && sending && <details><summary className="cursor-pointer">Sending project</summary><bdi className="break-all">{sending.workspace}</bdi></details>}
+        {senders.length === 1 && sending && <p>Send from <bdi className="break-all">{sending.workspace}</bdi></p>}
         {senders.length > 0 && (!sending || senders.length > 1) && <label className="block">Send from
             <select className="mt-1 block w-full rounded-lg border bg-white p-2" value={sending?.scope_id ?? ""} onChange={e => setSender(e.target.value)}>
               <option value="">Choose a project</option>
               {senders.map(p => <option key={p.scope_id} value={p.scope_id}>{p.workspace}</option>)}
             </select>
           </label>}
+        {setup && <Suspense fallback={<p role="status">Opening setup…</p>}>
+          {!senders.length && <p>Choose where Guard keeps your sent notes. No files are shared.</p>}
+          <ProjectSetup key={JSON.stringify([scope, setupRevision])}
+            app="dashboard" name="Guard" settings={setup.settings} refreshing={!setup.loaded}
+            additional={senders.length > 0} onExpand={() => setSender("")}
+            ready={project => { setSender(project.scope_id); resetSetup(n => n + 1); setup.refresh(); }} />
+        </Suspense>}
         {!fresh && <p role="status">Use a fresh local session or deselect the open chat to continue.</p>}
         {pair.length === 2 && <PeerPermission key={pairKey} pairKey={pairKey}
           network={network} epoch={epoch} project={setup?.loaded ? sending : undefined} routes={pair} />}

@@ -148,4 +148,12 @@ def test_live_hook_verification_cache_reuses_healthy_proof_and_never_caches_fail
     # Explicit False result is never cached either.
     assert approvals._live_hook_verification(two_active, store) == {"claude-code": False}
     assert len(calls) == 4
+
+    # The expected hooks depend on the workspace: the healthy answer is still
+    # cached for the first install, and another workspace is asked again.
+    moved = [{**installs[0], "workspace": "/workspace/app"}]
+    assert approvals._live_hook_verification(installs, store) == {"claude-code": True}
+    assert len(calls) == 4
+    assert approvals._live_hook_verification(moved, store) == {"claude-code": False}
+    assert len(calls) == 5
     clear_runtime_health_probe_caches()
