@@ -27,7 +27,7 @@ def admit_policy(mcp_policy_delivery, monkeypatch):
     monkeypatch.setattr(mcp_policy_catalog_fixture, "_CATALOG_HOMES", {})
 
 
-def _call(args: tuple[str, ...], tool: str):
+def _call(args: tuple[str, ...], tool: str, *, tool_schema: dict[str, object] | None = None):
     identity = build_mcp_server_identity(config_path=".mcp.json", command="uvx", args=args, transport="stdio")
     return build_tool_call_artifact(
         harness="codex",
@@ -37,6 +37,7 @@ def _call(args: tuple[str, ...], tool: str):
         config_path=".mcp.json",
         transport="stdio",
         server_identity=identity,
+        tool_schema=tool_schema,
     )
 
 
@@ -44,6 +45,19 @@ _SERVERS = [
     ("mesh-repair", "mesh-repair-mcp@0.14.2", 49, "mesh_check", "mesh_auto_repair"),
     ("svg-verify", "svg-verify-mcp@0.6.0", 13, "svg_check", "svg_verify_export"),
 ]
+
+
+# Pathless readers can expose data belonging to another caller of a shared server.
+_MESH_WORKSPACE_READERS = {
+    "mesh_sessions_list": None,
+    "mesh_elements": "session_id",
+    "mesh_inspect": "session_id",
+    "mesh_trace": "session_id",
+    "mesh_builds_list": None,
+    "mesh_read_build": "build_id",
+    "mesh_operation_status": "operation_id",
+    "blender_live_result": "request_id",
+}
 
 
 @pytest.mark.parametrize("slug,package,count,read,write", _SERVERS)
@@ -61,6 +75,8 @@ def test_launch_and_tool_inventory(slug: str, package: str, count: int, read: st
     if slug == "mesh-repair":
         assert states["mesh_build_from_code"] == "block"
         assert states["blender_apply_candidate"] == states["mesh_glb_audit"] == "review"
+        assert all(states[tool] == "review" for tool in _MESH_WORKSPACE_READERS)
+        assert {name for name, state in states.items() if state == "inherit"} == {"mesh_check", "mesh_file_inspect"}
     else:
         assert all(state == "review" for name, state in states.items() if name != read)
 
@@ -90,6 +106,29 @@ def test_local_opt_in(slug: str, package: str, read: str, write: str) -> None:
 
     disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
     assert apply_contributed_mcp_decision(disabled, call, "allow") is None
+
+
+@pytest.mark.usefixtures("admit_policy")
+def test_mesh_shared_workspace_readers_require_review() -> None:
+    store = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-mesh-repair", ControlState.ENABLED),))
+    package = ("mesh-repair-mcp@0.14.2",)
+    # Enumerate sessions, then read geometry by ID; neither schema contains a filesystem path.
+    # Apply the same review to build records, traces and recovery results.
+    for tool, identifier in _MESH_WORKSPACE_READERS.items():
+        properties = {identifier: {"type": "string"}} if identifier else {}
+        schema = {"type": "object", "properties": properties, "required": list(properties)}
+        artifact = _call(package, tool, tool_schema=schema)
+        for current_action in ("allow", "warn"):
+            decision = apply_contributed_mcp_decision(store, artifact, current_action)
+            assert decision is not None, (tool, current_action)
+            assert decision[:2] == ("review", "catalog-mcp-extension"), (tool, current_action)
+        assert apply_contributed_mcp_decision(store, artifact, "block") is None
+    # File checks keep the existing host policy; this contribution never grants an allow.
+    for tool in ("mesh_check", "mesh_file_inspect"):
+        artifact = _call(
+            package, tool, tool_schema={"type": "object", "properties": {"input_path": {"type": "string"}}}
+        )
+        assert apply_contributed_mcp_decision(store, artifact, "warn") is None
 
 
 @pytest.mark.usefixtures("admit_policy")
