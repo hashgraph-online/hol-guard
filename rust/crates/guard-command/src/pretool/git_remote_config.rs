@@ -362,8 +362,8 @@ pub(super) fn rewritten_remote_url(config: &GitConfig, url: &str) -> Option<Stri
 /// `heads/<name>`. Branches whose names differ only in case count as one,
 /// since the keys are lowercased, and that can only keep a review.
 /// Another branch may hold `origin`, `.` (this repository) or a plain GitHub
-/// address. Anything else, such as another host or a local path, keeps the
-/// review, so a command that changes branch first still could not turn the
+/// address, with or without a sign-in name in front of the host. Anything
+/// else, such as another host or a local path, keeps the review, so a command that changes branch first still could not turn the
 /// refresh towards a server or program this has not read.
 ///
 /// Any `remote.<name>.<variable>` key builds a remote, not just `.url`: a
@@ -405,9 +405,26 @@ pub(super) fn only_origin_remote(
                 let value = value.trim();
                 matches!(value, "origin" | ".")
                     || rewritten_remote_url(effective, value)
-                        .is_some_and(|url| safe_github_remote_url(&url))
+                        .is_some_and(|url| safe_github_remote_url(without_sign_in(&url).as_ref()))
             })
     })
+}
+
+/// An HTTPS address without the `<name>[:<token>]@` in front of its host.
+/// Tools that check out a pull request save one there. It changes who signs
+/// in, not where Git connects. One with other bytes stays and is refused.
+fn without_sign_in(url: &str) -> std::borrow::Cow<'_, str> {
+    url.strip_prefix("https://")
+        .and_then(|rest| rest.split_once('@'))
+        .filter(|(sign_in, _)| {
+            !sign_in.is_empty()
+                && sign_in
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b':'))
+        })
+        .map_or(url.into(), |(_, address)| {
+            format!("https://{address}").into()
+        })
 }
 
 /// The branch a lowercased `branch.<name>.remote` key belongs to, without the

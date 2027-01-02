@@ -106171,6 +106171,36 @@
       "expect": "review"
     },
     {
+      "id": "git-fetch-beside-a-signed-in-fork-branch",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_signed_in_fork_branch",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-fetch-beside-a-branch-signed-in-elsewhere",
+      "fix_area": "git",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git fetch -q"
+      },
+      "cwd": "org_signed_in_elsewhere_branch",
+      "expect": "review"
+    },
+    {
       "id": "neg-git-switch-then-fetch-a-fork-branch",
       "fix_area": "git",
       "harnesses": [

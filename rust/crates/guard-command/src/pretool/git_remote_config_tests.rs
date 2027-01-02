@@ -349,6 +349,8 @@ fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
     for remote in [
         "https://github.com/contributor/app.git",
         "git@github.com:contributor/app.git",
+        "https://contributor@github.com/contributor/app.git",
+        "https://contributor:placeholder@github.com/contributor/app.git",
         ".",
     ] {
         assert!(
@@ -373,6 +375,13 @@ fn a_branch_that_is_not_checked_out_does_not_choose_the_remote() {
     }
     for remote in [
         "https://example.invalid/app.git",
+        "https://github.com@example.invalid/contributor/app.git",
+        "https://github.com:443@example.invalid/contributor/app.git",
+        "https://contributor@example.invalid/contributor/app.git",
+        "https://contributor@example.invalid@github.com/contributor/app.git",
+        "https://example.invalid/contributor@github.com/contributor/app.git",
+        "http://contributor@github.com/contributor/app.git",
+        "https://@github.com/contributor/app.git",
         "ext::sh -c id",
         "/srv/app.git",
         "../app.git",

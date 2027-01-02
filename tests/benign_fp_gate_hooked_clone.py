@@ -30,6 +30,11 @@ plain ``git fetch`` reaches ``origin``. In the second the fork's branch is
 checked out, as it is in two others, where its name has capital letters or is
 also a tag. In the last the address is not on GitHub. All but the first stay
 reviewed.
+
+Two others save that address with a sign-in name in front of the host, as
+tools that check out a pull request do. One is on GitHub, so a fetch from
+``main`` stays quiet. The other only uses GitHub's name to sign in elsewhere,
+so it stays reviewed.
 """
 
 from __future__ import annotations
@@ -65,6 +70,8 @@ def hooked_cwds(org: Path) -> dict[str, Path]:
         "org_on_cased_fork_branch": org.parent / "app-portal-on-cased-fork-branch",
         "org_on_tagged_fork_branch": org.parent / "app-portal-on-tagged-fork-branch",
         "org_other_host_branch": org.parent / "app-portal-other-host-branch",
+        "org_signed_in_fork_branch": org.parent / "app-portal-signed-in-fork-branch",
+        "org_signed_in_elsewhere_branch": org.parent / "app-portal-signed-in-elsewhere-branch",
         # Folders that hold Git's own data, where an agent may also start.
         "git_folder": org.parent / "app-portal-git-data" / ".git",
         "git_hooks_folder": org.parent / "app-portal-git-data" / ".git" / "hooks",
@@ -131,6 +138,8 @@ def write_hooked_clone(org: Path, home: Path, git: Callable[..., str]) -> None:
         ("org_on_cased_fork_branch", "Fork-Topic", fork_url),
         ("org_on_tagged_fork_branch", "fork-topic", fork_url),
         ("org_other_host_branch", "fork-topic", "https://example.invalid/app-portal.git"),
+        ("org_signed_in_fork_branch", "fork-topic", fork_url.replace("//", "//example-contributor:placeholder@")),
+        ("org_signed_in_elsewhere_branch", "fork-topic", "https://github.com@example.invalid/example/app-portal.git"),
     ):
         forked = hooked_cwds(org)[name]
         git(home, "clone", "--quiet", str(org / "app-portal"), str(forked), home=home)
