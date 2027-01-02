@@ -189,7 +189,7 @@ impl Resident {
         deadline: Instant,
     ) -> Result<mpsc::Receiver<Vec<u8>>, EnqueueError> {
         let (sender, receiver) = mpsc::channel();
-        let Some(pending) = self
+        let Some(()) = self
             .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -200,7 +200,6 @@ impl Resident {
         else {
             return Err(EnqueueError::Closed);
         };
-        let _ = pending;
         match self.send(Queued { id, deadline, call }) {
             Ok(()) => Ok(receiver),
             Err(error) => {
