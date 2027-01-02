@@ -165,6 +165,28 @@ pub(crate) fn check_executable(file: &File, max_bytes: usize) -> io::Result<Iden
 /// handle, and a source that changed meanwhile is an error.
 #[cfg(any(windows, test))]
 pub(crate) fn copy_executable(file: &mut File, max_bytes: usize, target: &Path) -> io::Result<()> {
+    copy_contents(file, max_bytes, target, |_| ())
+}
+
+/// [`copy_executable`], with the digest of the bytes that were written.
+#[cfg(any(windows, test))]
+pub(crate) fn copy_digested(
+    file: &mut File,
+    max_bytes: usize,
+    target: &Path,
+) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    copy_contents(file, max_bytes, target, |bytes| hash.update(bytes))?;
+    Ok(hex::encode(hash.finalize()))
+}
+
+#[cfg(any(windows, test))]
+fn copy_contents(
+    file: &mut File,
+    max_bytes: usize,
+    target: &Path,
+    mut written: impl FnMut(&[u8]),
+) -> io::Result<()> {
     let before = admitted(file, max_bytes, true)?;
     file.seek(SeekFrom::Start(0))?;
     let mut copy = File::create_new(target)?;
@@ -181,6 +203,7 @@ pub(crate) fn copy_executable(file: &mut File, max_bytes: usize, target: &Path) 
             return Err(changed());
         }
         copy.write_all(&buffer[..length])?;
+        written(&buffer[..length]);
     }
     if total != before.size || identity(file)? != before {
         return Err(changed());

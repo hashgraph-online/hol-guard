@@ -1,7 +1,8 @@
 //! What a run changed in one root's copy, as ordered steps.
 use super::{git_data, Hold, Result, Withhold};
-use crate::bound_fs::{Directory, ReadFile};
+use crate::bound_fs::Directory;
 use crate::windows::publish_changes::{aliased, linked};
+use crate::windows::tree_files::{self, Bytes};
 use guard_undo_journal::write_ahead::State;
 use guard_undo_journal::{Budget, Limit};
 use std::collections::BTreeMap;
@@ -30,10 +31,15 @@ impl Meter {
         }
     }
 
-    pub(super) fn entry(&mut self) -> Result<()> {
-        if Instant::now() > self.until {
-            return Err(Hold::OverBudget(Limit::Time));
+    pub(super) fn in_time(&self) -> Result<()> {
+        match Instant::now() > self.until {
+            true => Err(Hold::OverBudget(Limit::Time)),
+            false => Ok(()),
         }
+    }
+
+    pub(super) fn entry(&mut self) -> Result<()> {
+        self.in_time()?;
         self.entries = self
             .entries
             .checked_sub(1)
@@ -41,21 +47,16 @@ impl Meter {
         Ok(())
     }
 
-    pub(super) fn fits(&self, len: u64) -> Result<()> {
-        match len <= self.bytes {
-            true => Ok(()),
-            false => Err(Hold::OverBudget(Limit::Bytes)),
-        }
+    /// What is left of the bytes, for the threads that read the files.
+    pub(super) fn bytes(&self) -> Bytes {
+        Bytes::new(0, usize::try_from(self.bytes).unwrap_or(usize::MAX))
     }
 
-    pub(super) fn bytes(&mut self, len: usize) -> Result<()> {
-        self.fits(len as u64)?;
-        self.bytes -= len as u64;
-        Ok(())
-    }
-
-    pub(super) fn bytes_left(&self) -> usize {
-        usize::try_from(self.bytes).unwrap_or(usize::MAX)
+    /// Counts what those threads read. Each looks at the time only before a
+    /// file, so files that were slow to read are noticed here.
+    pub(super) fn spend(&mut self, bytes: Bytes) -> Result<()> {
+        self.bytes = self.bytes.saturating_sub(bytes.used() as u64);
+        self.in_time()
     }
 
     pub(super) fn entries_left(&self) -> usize {
@@ -83,15 +84,8 @@ impl Tree {
         self.insert(path, State::Directory)
     }
 
-    pub(super) fn file(&mut self, path: PathBuf, file: ReadFile) -> Result<()> {
-        let len = file.bytes.len() as u64;
-        self.insert(
-            path,
-            State::File {
-                digest: file.digest,
-                len,
-            },
-        )
+    pub(super) fn file(&mut self, path: PathBuf, len: u64, digest: String) -> Result<()> {
+        self.insert(path, State::File { digest, len })
     }
 
     /// Whether `path` is a folder here, in any letter case.
@@ -118,10 +112,11 @@ impl Tree {
 pub(super) fn survey(copy: &Path, meter: &mut Meter) -> Result<Tree> {
     let root = Directory::open(copy)?;
     let mut tree = Tree::default();
+    let mut files = Vec::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(directory) = pending.pop() {
-        for name in root
-            .entries(&directory, meter.entries_left())
+        for (name, metadata) in root
+            .listed(&directory, meter.entries_left())
             .map_err(|error| meter.weigh(error))?
         {
             let child = match directory == Path::new(".") {
@@ -129,7 +124,6 @@ pub(super) fn survey(copy: &Path, meter: &mut Meter) -> Result<Tree> {
                 false => directory.join(&name),
             };
             meter.entry()?;
-            let metadata = root.metadata(&child)?;
             if aliased(&name) || name.to_str().is_none() || linked(&metadata) {
                 return Err(Hold::UnsafeEntry(child));
             }
@@ -137,20 +131,29 @@ pub(super) fn survey(copy: &Path, meter: &mut Meter) -> Result<Tree> {
                 tree.directory(child.clone())?;
                 pending.push(child);
             } else if metadata.is_file() {
-                meter.fits(metadata.len())?;
-                let file = root.read(&child, meter.bytes_left()).map_err(|error| {
-                    match error.kind() {
-                        // A second name, or a file that changed as it was read.
-                        io::ErrorKind::InvalidData => Hold::UnsafeEntry(child.clone()),
-                        _ => Hold::Io(error),
-                    }
-                })?;
-                meter.bytes(file.bytes.len())?;
-                tree.file(child, file)?;
+                files.push(child);
             } else {
                 return Err(Hold::UnsafeEntry(child));
             }
         }
+    }
+    let bytes = meter.bytes();
+    let read = tree_files::each(&files, |file| {
+        meter.in_time()?;
+        match tree_files::digest(&root, file, &bytes) {
+            Ok(Some(read)) => Ok(read),
+            Ok(None) => Err(Hold::OverBudget(Limit::Bytes)),
+            // A second name, or a file that changed as it was read.
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                Err(Hold::UnsafeEntry(file.to_path_buf()))
+            }
+            Err(error) => Err(Hold::Io(error)),
+        }
+    })?;
+    meter.spend(bytes)?;
+    root.verify()?;
+    for (file, (len, digest)) in files.into_iter().zip(read) {
+        tree.file(file, len, digest)?;
     }
     Ok(tree)
 }
@@ -208,5 +211,34 @@ pub(super) fn changes(before: &Tree, after: &Tree, withhold: Withhold<'_>) -> Re
     {
         Some(change) => Err(Hold::WithheldName(change.path.clone())),
         None => Ok(changes),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn files_that_were_slow_to_read_run_out_of_time() {
+        let meter = |time| {
+            Meter::new(&Budget {
+                entries: 10,
+                bytes: 10,
+                time,
+            })
+        };
+        let mut slow = meter(Duration::from_millis(1));
+        let bytes = slow.bytes();
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(matches!(
+            slow.spend(bytes),
+            Err(Hold::OverBudget(Limit::Time))
+        ));
+        let mut quick = meter(Duration::from_secs(600));
+        let bytes = quick.bytes();
+        assert!(bytes.take(4));
+        assert!(quick.spend(bytes).is_ok());
+        assert_eq!(quick.bytes, 6);
     }
 }

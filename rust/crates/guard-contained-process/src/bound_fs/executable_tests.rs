@@ -18,6 +18,10 @@ fn a_copied_executable_holds_every_byte_of_its_source() {
     let target = root.join("copy.exe");
     copy_executable(&mut file, bytes.len(), &target).unwrap();
     assert!(fs::read(&target).unwrap() == bytes);
+    let again = root.join("again.exe");
+    let digest = copy_digested(&mut file, bytes.len(), &again).unwrap();
+    assert!(fs::read(&again).unwrap() == bytes);
+    assert_eq!(digest, hex::encode(Sha256::digest(&bytes)));
 }
 
 #[test]

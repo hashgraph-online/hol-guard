@@ -103,6 +103,44 @@ impl Directory {
         Ok(metadata)
     }
 
+    /// The names in a folder with what the folder itself records of each, all
+    /// taken while the folder is held. That costs no open per name. A record
+    /// only sorts a name: whoever reads the file judges its open handle.
+    #[cfg(windows)]
+    pub(crate) fn listed(
+        &self,
+        path: &Path,
+        remaining: usize,
+    ) -> io::Result<Vec<(OsString, Metadata)>> {
+        // This folder is held already, so only what lies below it is opened.
+        // No handle shares delete: the pathname names the held folder
+        // throughout.
+        relative_components(path)?;
+        let held = self.binding.hold_directories_below(path)?;
+        let mut found = Vec::new();
+        for entry in fs::read_dir(self.path.join(path))? {
+            if found.len() >= remaining {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "directory entry budget exceeded",
+                ));
+            }
+            let entry = entry?;
+            found.push((entry.file_name(), entry.metadata()?));
+        }
+        drop(held);
+        Ok(found)
+    }
+
+    /// Open a file below this folder for reading, with every folder on the way
+    /// held and nobody else able to write to it. Whether a
+    /// file with a second name will do is for the caller to judge.
+    #[cfg(windows)]
+    pub(crate) fn open_below(&self, path: &Path) -> io::Result<File> {
+        relative_components(path)?;
+        self.binding.open_executable_below(path)
+    }
+
     pub fn entries(&self, path: &Path, remaining: usize) -> io::Result<Vec<OsString>> {
         let directory = self.directory(path)?;
         let mut names = Vec::new();

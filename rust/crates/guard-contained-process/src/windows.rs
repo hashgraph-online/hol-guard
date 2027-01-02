@@ -59,6 +59,7 @@ mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 mod restricted;
+mod tree_files;
 pub(crate) mod withheld_left;
 use restricted::{create_process, restricted_token};
 

@@ -69,14 +69,13 @@ fn visit(
     left: &mut usize,
     scratch: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
-    for name in root.entries(relative, *left)? {
+    for (name, metadata) in root.listed(relative, *left)? {
         *left = left.saturating_sub(1);
         let child = if relative == Path::new(".") {
             PathBuf::from(&name)
         } else {
             relative.join(&name)
         };
-        let metadata = root.metadata(&child)?;
         // A link is never followed; the publish refuses it.
         let plain_directory = metadata.is_dir() && metadata.file_attributes() & REPARSE_POINT == 0;
         if withhold(&child) {
