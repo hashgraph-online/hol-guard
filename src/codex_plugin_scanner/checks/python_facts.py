@@ -371,7 +371,7 @@ def collect(content):
         root = facts.node(tree)
     except (FactLimitError, RecursionError, OverflowError):
         # A legitimate Python parse can exceed the transport's fact shape.
-        # The historical scanner still owns this positive compatibility case.
+        # Preserve the incomplete state so the scanner refuses an unchecked result.
         return {"state": "native_fact_limit"}
     return {"state": "parsed", "root": root, "functions": facts.functions}
 

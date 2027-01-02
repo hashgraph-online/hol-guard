@@ -30,6 +30,7 @@ def test_large_file_uses_the_dedicated_contained_scanner_frame() -> None:
         ("import os\n" + "x+" * 1400 + "os.getenv('SYNTHETIC_TOKEN')\n", 2),
         ("import os\n" + "x=(a,b,c)\n" * 13000 + "os.getenv('SYNTHETIC_TOKEN')\n", 13002),
     ],
+    ids=("deep-unary", "deep-addition", "dense-assignments"),
 )
 def test_deep_and_dense_python_facts_remain_complete(source: str, expected_line: int) -> None:
     result = receipt(Path("fixture.py"), source)
