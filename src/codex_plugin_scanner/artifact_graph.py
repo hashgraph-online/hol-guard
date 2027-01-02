@@ -6,8 +6,8 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Sequence
-from typing import cast
+from collections.abc import Mapping, Sequence
+from typing import TypedDict, cast
 
 from .artifact_graph_wire import graph_input, without_private_endpoints
 from .models import ScanResult
@@ -195,7 +195,7 @@ def _graph(value: object, artifact_kind: str) -> dict[str, object]:
     }
 
 
-def _take(rows: Sequence[object], start: int, base: dict[str, object], field: str) -> int:
+def _take(rows: Sequence[object], start: int, base: Mapping[str, object], field: str) -> int:
     """Bound the actual encoded request, including the current native state."""
     size = len(json.dumps({"schema": _SCHEMA, **base, field: []}, ensure_ascii=True, separators=(",", ":")))
     end = start
@@ -212,6 +212,12 @@ def _take(rows: Sequence[object], start: int, base: dict[str, object], field: st
         size += item + int(end > start)
         end += 1
     return end
+
+
+class _GraphState(TypedDict):
+    seen: list[str]
+    edges: int
+    truncated: bool
 
 
 def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str, object], list[str]]:
@@ -251,7 +257,11 @@ def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str,
         start = end
     chosen = {} if state is None else state["chosen"]
     ordered = [{"id": key, "package": packages[index]} for key, index in sorted(chosen.items())]
-    graph_state = {"seen": ["root"], "edges": 0, "truncated": False if state is None else state["truncated"]}
+    graph_state: _GraphState = {
+        "seen": ["root"],
+        "edges": 0,
+        "truncated": False if state is None else state["truncated"],
+    }
     nodes = [{"id": "root", "kind": "artifact", "artifactKind": result.scope}]
     edges = []
     for phase in ("packages", "surfaces", "dependencies"):
@@ -266,13 +276,14 @@ def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str,
             if not isinstance(new_nodes, list) or not isinstance(new_edges, list) or not isinstance(candidate, dict):
                 raise ArtifactGraphUnavailableError("Invalid graph fragment.")
             new_ids = [n.get("id") for n in new_nodes if isinstance(n, dict)]
+            if len(new_ids) != len(new_nodes) or not all(isinstance(k, str) for k in new_ids):
+                raise ArtifactGraphUnavailableError("Invalid native graph node identity.")
+            typed_ids = cast(list[str], new_ids)
             if (
-                len(new_ids) != len(new_nodes)
-                or not all(isinstance(k, str) for k in new_ids)
-                or len(set(new_ids)) != len(new_ids)
-                or set(new_ids) & set(graph_state["seen"])
+                len(set(typed_ids)) != len(typed_ids)
+                or set(typed_ids) & set(graph_state["seen"])
                 or set(candidate) != {"seen", "edges", "truncated"}
-                or candidate["seen"] != sorted(set(graph_state["seen"]) | set(new_ids))
+                or candidate["seen"] != sorted(set(graph_state["seen"]) | set(typed_ids))
                 or len(candidate["seen"]) > 512
                 or type(candidate["edges"]) is not int
                 or candidate["edges"] != graph_state["edges"] + len(new_edges)
@@ -283,7 +294,7 @@ def _batch_graph(result: ScanResult, declared: Sequence[str]) -> tuple[dict[str,
                 raise ArtifactGraphUnavailableError("Invalid native graph phase state.")
             nodes.extend(new_nodes)
             edges.extend(new_edges)
-            graph_state = candidate
+            graph_state = cast(_GraphState, candidate)
             start = end
     graph = {
         "schemaVersion": "artifact-graph.v1",
