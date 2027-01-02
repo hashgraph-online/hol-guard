@@ -53,7 +53,7 @@ After successful sign-in, use "$G" connect --headless --guard-home "$P" --inbox-
 3. Wait for my setup confirmation in this conversation. Add only the saved join_request to that join object. Before submitting, atomically save the full pinned object as private pending-join.json (0600) beside inbox.json. If interrupted, retry the identical join object. Only joined means success. On joined, atomically save the confirmed network_id in inbox.json before removing pending-join.json. Reload inbox.json. ${verifyInbox(id)} Report the state. Do not start a schedule.`;
   const recover = `Recover only my existing Cluster inbox for profile ${id}. Run once in the original private setup chat, never in a schedule. Ask me to confirm this recovery first. Never sign in, pair, join or change permissions.
 Use only this provider account's persistent private settings. Require exactly one saved connection with this profile and the original private Guard directory P. Never guess paths, scan directories, follow links, use chat history as settings or print private values. Stop on ambiguity or conflicting records.
-If network_id or hosted_network is missing, ask me to open the Cluster overview, expand “Let two agents ask each other”, choose the project and open this agent’s direct questions setup. Ask for “Inbox details for recovery”. Use only its network_id and device_key_id as expected values. Require both and reject conflicts with saved values. Never change an existing network choice.
+If network_id or hosted_network is missing, ask me to open Agents → Cluster inboxes → How to get replies under this agent → Recover an older inbox. Ask for “Inbox details for recovery”. Use only its network_id and device_key_id as expected values. Require both and reject conflicts with saved values. Never change an existing network choice.
 Keep P and the previous executable intact. Use a separate private environment for the verified executable G.
 ${installSteps(release)}
 Run "$G" connect --headless --guard-home "$P" --inbox-setup --json. Pass one JSON object on stdin and close it. Use --hosted-network when saved true. If the choice is missing, use that flag only if the provider requires a proxy and supplies HTTPS_PROXY and SSL_CERT_FILE. Never display them or disable certificate checks. Check {"action":"check_connection"} first. For a missing choice only, on use_managed_network omit the flag and check again. Require reachable. Keep this choice for the inbox check.
@@ -119,7 +119,7 @@ On any other error or unexpected result, stop and tell me privately only that th
     <summary className="cursor-pointer py-3 font-medium">{summary}</summary>
     <p>Paste these instructions into the private chat where you connected this agent. For Grok, check the account before opening Main Bot.</p>
     <p>If your agent needs an update, open Agents → Set up or manage profiles → Devices beside its name, then Recover an existing connection.</p>
-    {direct && !profile && <details>
+    {!profile && network && device && <details>
       <summary className="cursor-pointer py-2">Recover an older inbox</summary>
       <p>Only share these details if this agent asks for them during recovery. They identify its inbox without granting access.</p>
       <CopyValue id={"inbox-recovery-" + id} label="Inbox details for recovery"
