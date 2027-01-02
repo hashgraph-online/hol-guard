@@ -80,18 +80,27 @@ fn verify_path(path: &Path, expected: Identity) -> Result<(), Issue> {
     {
         return Err(Issue::DirectoryLink);
     }
-    let ancestors: Vec<_> = path.ancestors().collect();
-    for ancestor in ancestors.iter().rev() {
-        let stat = fs::symlink_metadata(ancestor).map_err(|_| Issue::Unavailable)?;
-        if stat.file_type().is_symlink() {
-            return Err(Issue::DirectoryLink);
+    let canonical = path.canonicalize().map_err(|_| Issue::Unavailable)?;
+    // The original exact-spelling case needs no repeated ancestor stats.
+    // A different spelling is only accepted after checking every prefix;
+    // an inaccessible prefix is unavailable, never proof of no link.
+    if canonical.as_os_str() != path.as_os_str() {
+        for ancestor in path.ancestors().skip(1) {
+            let stat = fs::symlink_metadata(ancestor).map_err(|_| Issue::Unavailable)?;
+            if stat.file_type().is_symlink() {
+                return Err(Issue::DirectoryLink);
+            }
+            if !stat.is_dir() {
+                return Err(Issue::Unavailable);
+            }
         }
-        if !stat.is_dir() {
-            return Err(Issue::Unavailable);
-        }
-        if *ancestor == path && metadata_identity(&stat) != expected {
-            return Err(Issue::Unavailable);
-        }
+    }
+    let stat = fs::symlink_metadata(path).map_err(|_| Issue::Unavailable)?;
+    if stat.file_type().is_symlink() {
+        return Err(Issue::DirectoryLink);
+    }
+    if !stat.is_dir() || metadata_identity(&stat) != expected {
+        return Err(Issue::Unavailable);
     }
     Ok(())
 }
@@ -215,6 +224,22 @@ mod tests {
             inspect(&actual.join("..").join("actual").join("scripts"), true),
             Some(Issue::DirectoryLink)
         );
+    }
+
+    #[test]
+    fn readable_resource_does_not_require_listing_its_ancestor() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap();
+        let ancestor = path.join("ancestor");
+        let folder = ancestor.join("scripts");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("fixture.txt"), b"synthetic").unwrap();
+        let original = fs::metadata(&ancestor).unwrap().permissions();
+        fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o111)).unwrap();
+        let result = inspect(&folder, true);
+        fs::set_permissions(&ancestor, original).unwrap();
+        assert_eq!(result, None);
     }
 
     #[test]
