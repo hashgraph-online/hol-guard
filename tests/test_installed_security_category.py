@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from zipfile import ZipFile
@@ -21,6 +20,9 @@ pytestmark = [
         reason="requires the isolated candidate wheel",
     ),
     pytest.mark.usefixtures("native_hook_force"),
+    # The fake-runtime fixture would replace the selected bundled launcher
+    # with the pinned prior binary, which cannot parse the new large-file frame.
+    pytest.mark.native_launcher_unpinned,
 ]
 
 
@@ -66,19 +68,18 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     projection_errors: list[str] = []
     original_result = native_runtime._run_native_process_result
     original_popen = subprocess.Popen
-    large_launches: list[dict[str, object]] = []
-    capture = None
+    large_launches: list[bool] = []
+    observing_large = False
     expected_helper = native_runtime._bundled_runtime_candidate().resolve()
 
     def observe_popen(args, *positional, **kwargs):
         if (
-            capture is not None
+            observing_large
             and isinstance(args, (tuple, list))
             and len(args) == 3
             and list(args[1:]) == ["hook-launch", "--stdin"]
         ):
-            large_launches.append({"launcher_is_bundled": Path(args[0]).resolve() == expected_helper})
-            kwargs["stderr"] = capture
+            large_launches.append(Path(args[0]).resolve() == expected_helper)
         return original_popen(args, *positional, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", observe_popen)
@@ -117,7 +118,7 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
     monkeypatch.setattr(security_scan_batch, "batch_results", observe_projection(security_scan_batch.batch_results))
 
     def observe(path, args, **kwargs):
-        nonlocal capture
+        nonlocal observing_large
         if args in ((security_transport.COMMAND, "--stdin"), (security_transport.LARGE_COMMAND, "--stdin")):
             request = json.loads(kwargs["input_text"])
             if request["schema"] == "guard.scanner-security-batch.v1":
@@ -131,30 +132,11 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
             calls.append((Path(path).resolve(), args[0], names))
         if args != (security_transport.LARGE_COMMAND, "--stdin"):
             return original(path, args, **kwargs)
-        # Only the synthetic large-file launch: collect a fixed error code, never raw stderr.
-        with tempfile.TemporaryFile() as stream:
-            capture = stream
-            try:
-                return original(path, args, **kwargs)
-            finally:
-                capture = None
-                stream.seek(0)
-                error = stream.read(4096)
-                allowed_codes = (
-                    b"hook_launch_request_invalid",
-                    b"hook_launch_request_too_large",
-                    b"hook_launch_request_unreadable",
-                    b"hook_launch_scanner_frame_invalid",
-                    b"hook_launch_scanner_frame_timed_out",
-                    b"hook_launch_response_encode_failed",
-                )
-                large_launches.append(
-                    {
-                        "requested_bundled": Path(path).resolve() == expected_helper,
-                        "fixed_error_codes": [code.decode("ascii") for code in allowed_codes if code in error],
-                        "stderr_present": bool(error),
-                    }
-                )
+        observing_large = True
+        try:
+            return original(path, args, **kwargs)
+        finally:
+            observing_large = False
 
     monkeypatch.setattr(native_runtime, "_run_native_process", observe)
     actual_literals, actual_runtime = security.check_credential_access(tmp_path)
@@ -192,6 +174,7 @@ def test_installed_security_category_current_or_prior(tmp_path: Path, monkeypatc
         assert helper.identity is not None and helper.manifest is not None
         expected_path = helper.identity.path.resolve()
     assert calls and all(path == expected_path for path, _, _ in calls)
+    assert large_launches == [True], "Large-file scan must use the actual bundled launcher."
     assert [names for _, command, names in calls if command == security_transport.LARGE_COMMAND] == [["large.txt"]]
     assert any("zzz-deep.py" in names for _, _, names in calls)
     assert _selected_identity(kind) == selected
