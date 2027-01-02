@@ -94,6 +94,30 @@ pub fn answer(bytes: &[u8]) -> Value {
 mod tests {
     use super::*;
     #[test]
+    fn codex_wrapper_kind_is_bound_to_large_manifest_observation() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(temp.path()).unwrap();
+        let dir = root.join(".codex-plugin");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("plugin.json"),
+            json!({"name":"valid","version":"1.0.0","description":"😀".repeat(250_000)})
+                .to_string(),
+        )
+        .unwrap();
+        let body = json!({"op":"parse","root":super::super::path_codec::encode(root.as_os_str()),"manifest":".codex-plugin/plugin.json","ecosystem":"codex","kind":"single-plugin"});
+        let frame = serde_json::to_vec(
+            &json!({"schema":SCHEMA,"body":STANDARD.encode(body.to_string()),"offset":0}),
+        )
+        .unwrap();
+        let reply = answer(&frame);
+        assert_eq!(reply["result"], "page");
+        // The wrapper receipt, projected from the same full manifest, is
+        // present without shipping the description in a second request.
+        let result = super::super::fs_parse::run(&body).unwrap();
+        assert_eq!(result["native_wrapper_kind"], "compatible");
+    }
+    #[test]
     fn large_escaped_marketplace_entry_fits_bounded_wire() {
         let temp = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(temp.path()).unwrap();

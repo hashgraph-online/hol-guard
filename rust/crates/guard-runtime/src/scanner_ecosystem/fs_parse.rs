@@ -251,6 +251,11 @@ pub fn run(d: &Value) -> Option<Value> {
     // Output raw manifest as a lossless string so the existing model decoder
     // preserves key order, nonfinite values and genuine surrogate spellings.
     let mut result = result;
+    if eco == "codex" {
+        // Bind wrapper classification to the very same manifest observation.
+        // The host never sends the entire manifest back through a request frame.
+        result["native_wrapper_kind"] = super::fs_dedupe::wrapper_kind(&root, &m);
+    }
     if eco != "claude" {
         result["raw_manifest_json"] = json!(raw);
     }

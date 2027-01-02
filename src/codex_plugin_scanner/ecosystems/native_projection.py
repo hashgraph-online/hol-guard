@@ -286,6 +286,12 @@ def parse_adapter(candidate: PackageCandidate) -> NormalizedPackage:
     )
     if not isinstance(answer, dict):
         raise _fail()
+    if candidate.ecosystem is Ecosystem.CODEX and answer.get("native_wrapper_kind") not in (
+        "authored",
+        "compatible",
+        "invalid",
+    ):
+        raise _fail()
     if answer.get("manifest_parse_error_reason") == "manifest-too-large" and candidate.ecosystem in (
         Ecosystem.CODEX,
         Ecosystem.CLAUDE,

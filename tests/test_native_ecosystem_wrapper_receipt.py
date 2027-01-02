@@ -1,0 +1,49 @@
+"""Native scanner receipts preserve wrapper and adapter semantics."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.ecosystems.native_projection import parse_adapter
+from codex_plugin_scanner.ecosystems.types import Ecosystem, PackageCandidate
+
+
+def test_large_codex_wrapper_uses_same_native_manifest_receipt(tmp_path: Path) -> None:
+    manifest = tmp_path / ".codex-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    description = "😀" * 250_000
+    manifest.write_text(
+        json.dumps({"name": "valid", "version": "1.0.0", "description": description}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    package = parse_adapter(PackageCandidate(Ecosystem.CODEX, "single-plugin", tmp_path, manifest))
+    assert package.native_wrapper_kind == "compatible"
+    assert package.raw_manifest["description"] == description
+
+
+@pytest.mark.parametrize(
+    ("ecosystem", "filename"),
+    [(Ecosystem.AGENT_PLUGINS, "plugin.json"), (Ecosystem.CURSOR, ".cursor-plugin/plugin.json")],
+)
+def test_explicit_candidate_loads_default_manifest(tmp_path: Path, ecosystem: Ecosystem, filename: str) -> None:
+    manifest = tmp_path / filename
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text('{"name":"valid","version":"1.0.0"}', encoding="utf-8")
+    package = parse_adapter(PackageCandidate(ecosystem, "single-plugin", tmp_path))
+    assert package.manifest_path == manifest
+    assert package.name == "valid"
+    assert package.raw_manifest["version"] == "1.0.0"
+
+
+def test_gemini_hook_events_keep_the_public_tuple_shape(tmp_path: Path) -> None:
+    manifest = tmp_path / "gemini-extension.json"
+    manifest.write_text('{"name":"demo"}', encoding="utf-8")
+    hooks = tmp_path / "hooks" / "hooks.json"
+    hooks.parent.mkdir()
+    hooks.write_text(
+        '{"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"echo demo"}]}]}}',
+        encoding="utf-8",
+    )
+    package = parse_adapter(PackageCandidate(Ecosystem.GEMINI, "extension", tmp_path, manifest))
+    assert package.component_manifests == ({"hooks": ("BeforeTool",)},)
