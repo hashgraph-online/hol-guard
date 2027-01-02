@@ -13,6 +13,9 @@ use std::os::unix::{
 };
 use std::path::{Component, Path, PathBuf};
 mod directory;
+#[cfg(test)]
+#[path = "bound_fs/executable_tests.rs"]
+mod executable_tests;
 mod operations;
 #[path = "promotion.rs"]
 mod promotion;
@@ -137,15 +140,55 @@ pub fn read_file(file: &mut File, max_bytes: usize) -> io::Result<ReadFile> {
 pub fn read_executable(file: &mut File, max_bytes: usize) -> io::Result<ReadFile> {
     read_contents(file, max_bytes, true)
 }
-fn read_contents(file: &mut File, max_bytes: usize, executable: bool) -> io::Result<ReadFile> {
+/// `file`'s identity, once it is a regular file of at most `max_bytes`.
+fn admitted(file: &File, max_bytes: usize, executable: bool) -> io::Result<Identity> {
     regular(file, executable)?;
-    let before = identity(file)?;
-    if before.size > max_bytes as u64 {
+    let identity = identity(file)?;
+    if identity.size > max_bytes as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "file byte budget exceeded",
         ));
     }
+    Ok(identity)
+}
+
+/// The checks of [`digest_executable`] without the digest, for a launch that
+/// holds `file` against writers and never compares one.
+#[cfg(windows)]
+pub(crate) fn check_executable(file: &File, max_bytes: usize) -> io::Result<Identity> {
+    admitted(file, max_bytes, true)
+}
+
+/// Copies `file` to `target`, which must not exist, with the checks of
+/// [`read_executable`]. Nothing is hashed: the copy is read from the held
+/// handle, and a source that changed meanwhile is an error.
+#[cfg(any(windows, test))]
+pub(crate) fn copy_executable(file: &mut File, max_bytes: usize, target: &Path) -> io::Result<()> {
+    let before = admitted(file, max_bytes, true)?;
+    file.seek(SeekFrom::Start(0))?;
+    let mut copy = File::create_new(target)?;
+    let mut buffer = vec![0u8; 1024 * 1024];
+    let mut total = 0u64;
+    loop {
+        let length = file.read(&mut buffer)?;
+        if length == 0 {
+            break;
+        }
+        total += length as u64;
+        if total > before.size {
+            return Err(changed());
+        }
+        copy.write_all(&buffer[..length])?;
+    }
+    if total != before.size || identity(file)? != before {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+fn read_contents(file: &mut File, max_bytes: usize, executable: bool) -> io::Result<ReadFile> {
+    let before = admitted(file, max_bytes, executable)?;
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::with_capacity(before.size as usize);
     (&mut *file)
@@ -169,14 +212,7 @@ pub fn digest_executable(file: &mut File, max_bytes: usize) -> io::Result<String
     digest_contents(file, max_bytes, true)
 }
 fn digest_contents(file: &mut File, max_bytes: usize, executable: bool) -> io::Result<String> {
-    regular(file, executable)?;
-    let before = identity(file)?;
-    if before.size > max_bytes as u64 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "file byte budget exceeded",
-        ));
-    }
+    let before = admitted(file, max_bytes, executable)?;
     file.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
     let mut total = 0usize;

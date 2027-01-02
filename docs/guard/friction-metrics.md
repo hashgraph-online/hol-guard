@@ -104,9 +104,10 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   number and bytes of the files it maps, and the kind of place its programs come from (`system`,
   `usr_local`, `tool_cache`, `home`, `workspace` or `other`, never the folder). Counts, durations and
   those fixed words only; a record holds no command, path or payload. A run recorded before stages were timed, or one that never reported an exit, counts for
-  none. On Windows only a list that Guard's runtime starts itself is timed: `box_programs` is checking its
-  programs, `box_workspace_index` the private copy, `box_plan` working out its
-  steps (after `sink_receipt`) and `teardown` the copy back; a list started through Python records no stages. Measurement only: no stage changes a decision.
+  none. On Windows only a run that Guard's runtime starts itself is timed: `box_programs` is checking its
+  programs and copying the one it runs beside the project copy, `box_workspace_index` the private copy of the project,
+  `box_plan` working out a list's steps (after `sink_receipt`), `spawn` granting the copies and starting the program,
+  and `teardown` the copy back and the removal of the copies; a run started through Python records no stages. Measurement only: no stage changes a decision.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on
   Guard's own review summary text, so they are good for proportions, not exact counts.

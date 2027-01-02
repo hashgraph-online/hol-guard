@@ -174,12 +174,11 @@ pub(crate) fn capture(
     cancel: &AtomicBool,
     isolation: Isolation,
 ) -> io::Result<CapturedOutput> {
-    let started = std::cell::Cell::new(false);
-    capture_noted(command, input, cap, deadline, cancel, isolation, &started)
+    capture_noted(command, input, cap, deadline, cancel, isolation, &|| {})
 }
 
-/// [`capture`], which also sets `started` once the program may have run. An
-/// error with it unset is one the launch itself ended with.
+/// [`capture`], which also calls `started` once the program may have run. An
+/// error without that call is one the launch itself ended with.
 pub(crate) fn capture_noted(
     command: PinnedCommand,
     input: &[u8],
@@ -187,7 +186,7 @@ pub(crate) fn capture_noted(
     deadline: Instant,
     cancel: &AtomicBool,
     mut isolation: Isolation,
-    started: &std::cell::Cell<bool>,
+    started: &dyn Fn(),
 ) -> io::Result<CapturedOutput> {
     if isolation.resources.is_some() {
         return Err(io::Error::new(
@@ -232,7 +231,7 @@ fn capture_native(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
-    started: &std::cell::Cell<bool>,
+    started: &dyn Fn(),
 ) -> io::Result<CapturedOutput> {
     let container = isolation.app_container.as_ref();
     let job_limits = isolation.job_limits;
@@ -366,7 +365,7 @@ fn capture_native(
         deadline,
         cancel,
     )?;
-    started.set(true);
+    started();
     guard_runtime_windows_process::capture_owned_child(
         guard, pipes, input, cap, per_stream, deadline, cancel,
     )

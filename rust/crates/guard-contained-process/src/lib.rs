@@ -136,6 +136,9 @@ pub struct PinnedCommand {
     source_directory: bound_fs::Directory,
     selectors: Vec<runtime_resources::SourceBinding>,
     cwd: bound_fs::Directory,
+    /// Windows holds the executable against writers from here to the start and
+    /// compares its identity, so no launch there reads a digest.
+    #[cfg(not(windows))]
     pub executable_digest: String,
     argument_zero: OsString,
     arguments: Vec<OsString>,
@@ -143,6 +146,9 @@ pub struct PinnedCommand {
     #[cfg(target_os = "macos")]
     image: unix::PinnedImage,
 }
+
+/// The largest executable a launch pins.
+const MAX_PINNED_BYTES: usize = 256 * 1024 * 1024;
 
 impl PinnedCommand {
     pub fn new(
@@ -168,8 +174,15 @@ impl PinnedCommand {
             bound_fs::Directory::open(executable_path.parent().ok_or_else(bound_fs::changed)?)?;
         #[cfg(target_os = "macos")]
         let source_directory = std::sync::Arc::new(source_directory);
+        #[cfg(windows)]
+        let source = bound_fs::open_executable(&executable_path)?;
+        #[cfg(windows)]
+        let source_identity = bound_fs::check_executable(&source, MAX_PINNED_BYTES)?;
+        #[cfg(not(windows))]
         let mut source = bound_fs::open_executable(&executable_path)?;
-        let digest = bound_fs::digest_executable(&mut source, 256 * 1024 * 1024)?;
+        #[cfg(not(windows))]
+        let digest = bound_fs::digest_executable(&mut source, MAX_PINNED_BYTES)?;
+        #[cfg(not(windows))]
         let source_identity = bound_fs::identity(&source)?;
         #[cfg(target_os = "linux")]
         let executable_file = unix::seal_executable(source.try_clone()?, &digest)?;
@@ -195,6 +208,7 @@ impl PinnedCommand {
             source_identity,
             source_directory,
             cwd: bound_fs::Directory::open(cwd)?,
+            #[cfg(not(windows))]
             executable_digest: digest,
             selectors,
             argument_zero,
@@ -424,8 +438,8 @@ pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
     run_readonly_snapshot, run_readonly_snapshot_noted, BuildRun, GitMetadata, NodePreload,
-    ReadonlySnapshotRun, StagedEnvironment, StagedPython, ENVIRONMENT_FOLDER, PYTHON_FOLDER,
-    REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
+    ReadonlySnapshotRun, ReadonlyStep, StagedEnvironment, StagedPython, ENVIRONMENT_FOLDER,
+    PYTHON_FOLDER, REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::withheld_left::{PROTECTED_LEFT, WITHHELD_LEFT};

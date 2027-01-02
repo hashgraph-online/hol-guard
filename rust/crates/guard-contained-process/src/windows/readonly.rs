@@ -210,7 +210,7 @@ struct Budget {
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
-    run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
+    run_readonly_snapshot_noted(run, &|_| {})
 }
 
 /// The temporary folder by its long name, in the plain `C:\\...` spelling; the
@@ -226,12 +226,29 @@ fn long_temporary_folder() -> PathBuf {
         .unwrap_or(named)
 }
 
-/// [`run_readonly_snapshot`], which also sets `started` once the program may
-/// have run, so a caller can tell a launch that failed from a run that did.
+/// What a run does next, in order. A run that ends early skips the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadonlyStep {
+    /// Makes the container and copies the workspace.
+    Workspace,
+    /// Copies the program and what it loads beside the snapshot.
+    Program,
+    /// Grants the copies and starts the program.
+    Launch,
+    /// The program may have run from here on.
+    Running,
+    /// The program ended: its writes are applied and the copies removed.
+    Ended,
+}
+
+/// [`run_readonly_snapshot`], which also names each step to `note` as it
+/// begins. A caller that never hears [`ReadonlyStep::Running`] had a launch
+/// that failed, not a run that did.
 pub fn run_readonly_snapshot_noted(
     run: ReadonlySnapshotRun<'_>,
-    started: &std::cell::Cell<bool>,
+    note: &dyn Fn(ReadonlyStep),
 ) -> io::Result<CapturedOutput> {
+    note(ReadonlyStep::Workspace);
     let workspace = Directory::open(run.workspace)?;
     let cwd = run
         .cwd
@@ -290,6 +307,7 @@ pub fn run_readonly_snapshot_noted(
     if let Some(git) = &run.git_metadata {
         git::copy_git_metadata(run.workspace, &snapshot, git);
     }
+    note(ReadonlyStep::Program);
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
@@ -367,6 +385,7 @@ pub fn run_readonly_snapshot_noted(
         }
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
+    note(ReadonlyStep::Launch);
     // Each tree gets its own budget: a large base installation must not
     // leave the snapshot's own native modules without activation contexts.
     if let Some(installation) = executable.parent() {
@@ -462,8 +481,9 @@ pub fn run_readonly_snapshot_noted(
             errors_to_output: run.errors_to_output,
             ..Isolation::default()
         },
-        started,
+        &|| note(ReadonlyStep::Running),
     )?;
+    note(ReadonlyStep::Ended);
     if let Some(node) = &run.node_preload {
         node.refused.set(preload.is_some() && !untouched(&refusal));
         if node.refused.get() {
@@ -508,10 +528,9 @@ pub fn run_readonly_snapshot_noted(
 fn stage_executable(source: &Path, directory: &Path) -> io::Result<PathBuf> {
     let name = source.file_name().ok_or_else(bound_fs::changed)?;
     let mut file = bound_fs::open_executable(source)?;
-    let image = bound_fs::read_executable(&mut file, MAX_EXECUTABLE_BYTES)?;
     fs::create_dir(directory)?;
     let target = directory.join(name);
-    fs::write(&target, &image.bytes)?;
+    bound_fs::copy_executable(&mut file, MAX_EXECUTABLE_BYTES, &target)?;
     Ok(target)
 }
 
