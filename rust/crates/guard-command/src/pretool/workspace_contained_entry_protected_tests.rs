@@ -331,7 +331,24 @@ fn a_gnupg_lock_hides_no_second_name() {
     std::fs::hard_link(&lock, store.join(".#lk0x1.example.1")).unwrap();
     let proven = || proven(&ws, Some(&home), std::time::Duration::from_secs(5));
     assert!(proven());
-    for name in ["recovery.locked.key", "recovery.lock"] {
+    // A lock left behind by a crash, renamed and moved below by a repair.
+    std::fs::create_dir_all(store.join("old")).unwrap();
+    for (kept, moved) in [
+        ("pubring.db.lock.stale-1", ".#lk0x2.example.2.stale-1"),
+        (".#lk0x3.example.3", "old/pubring.db.lock.bak-1"),
+    ] {
+        std::fs::write(store.join(kept), "1\n").unwrap();
+        std::fs::hard_link(store.join(kept), store.join(moved)).unwrap();
+        assert!(proven(), "{kept}");
+    }
+    // A key with a second name below is not one, whatever that is called.
+    let key = store.join("secring.gpg");
+    std::fs::write(&key, "SYNTHETIC_MARKER_ONLY\n").unwrap();
+    std::fs::hard_link(&key, store.join("old/secring.lock.bak")).unwrap();
+    assert!(!proven());
+    std::fs::remove_file(key).unwrap();
+    std::fs::remove_file(store.join("old/secring.lock.bak")).unwrap();
+    for name in ["recovery.locked.key", "recovery.lock", "recovery.lock.bak"] {
         let key = store.join(name);
         std::fs::write(&key, "SYNTHETIC_MARKER_ONLY\n").unwrap();
         assert!(proven(), "{name}");
