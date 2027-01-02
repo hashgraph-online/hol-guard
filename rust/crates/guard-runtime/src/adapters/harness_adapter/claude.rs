@@ -49,7 +49,7 @@ const UNINSTALL_EVENTS: [&str; 8] = [
 ];
 
 /// `claude_managed_settings_path`: hooks are always installed globally.
-fn settings_path(ctx: &Ctx) -> PathBuf {
+pub(super) fn settings_path(ctx: &Ctx) -> PathBuf {
     ctx.home.join(".claude").join("settings.json")
 }
 

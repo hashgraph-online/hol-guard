@@ -29,6 +29,7 @@ mod authorized_write;
 mod caller;
 mod claude;
 mod claude_argv;
+mod claude_hooks_intact;
 mod claude_install_target;
 mod claude_install_target_text;
 pub(crate) mod claude_lean;

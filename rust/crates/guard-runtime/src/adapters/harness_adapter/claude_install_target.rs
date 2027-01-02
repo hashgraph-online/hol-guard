@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::claude_install_target_text as text;
-use super::{path_text, Ctx};
+use super::{claude_sandbox_exclusion, path_text, Ctx};
 
 const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
 /// Settings files are small. A project can point `.claude/settings.json` at a
@@ -52,6 +52,27 @@ fn managed_settings(ctx: &Ctx) -> PathBuf {
     PathBuf::from("/etc/claude-code/managed-settings.json")
 }
 
+/// The managed settings files, highest precedence first. Claude Code reads
+/// `managed-settings.json`, then each visible `*.json` file of the
+/// `managed-settings.d` folder beside it in name order, and a later file wins.
+fn managed_files(ctx: &Ctx) -> Vec<PathBuf> {
+    let base = managed_settings(ctx);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(ctx.absolute(&base.with_extension("d")))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.ends_with(".json") && !name.starts_with('.')
+        })
+        .map(|entry| entry.path())
+        .collect();
+    files.sort_unstable_by(|left, right| right.cmp(left));
+    files.push(base);
+    files
+}
+
 /// The bytes of a regular settings file no larger than
 /// [`MAX_SETTINGS_BYTES`]. Devices, FIFOs, directories and oversized files are
 /// not read.
@@ -69,44 +90,72 @@ fn read_settings(path: &Path) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_SETTINGS_BYTES).then_some(bytes)
 }
 
-/// The boolean `key` in the file, when it is a JSON object that sets one.
-/// Unreadable or malformed files set nothing; Claude Code reports those itself.
-fn flag(ctx: &Ctx, path: &Path, key: &str) -> Option<bool> {
+/// The settings in the file. Unreadable or malformed files set nothing;
+/// Claude Code reports those itself.
+fn parsed(ctx: &Ctx, path: &Path) -> Value {
     read_settings(&ctx.absolute(path))
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|value| value.get(key).and_then(Value::as_bool))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 struct Layer {
     scope: &'static str,
     path: PathBuf,
     guard_writes: bool,
+    settings: Value,
 }
 
-/// Highest precedence first, as Claude Code documents it.
-fn layers(ctx: &Ctx, settings: &Path) -> Vec<Layer> {
-    let mut layers = vec![Layer {
-        scope: "managed",
-        path: managed_settings(ctx),
+impl Layer {
+    /// The boolean `key`, when this file sets one.
+    fn flag(&self, key: &str) -> Option<bool> {
+        self.settings.get(key)?.as_bool()
+    }
+
+    /// Whether this file reaches every project, not only one.
+    fn everywhere(&self) -> bool {
+        matches!(self.scope, "managed" | "user")
+    }
+
+    /// A switch whose `true` restricts Claude Code, when this file sets it. In
+    /// managed settings a quoted boolean counts as that boolean and any other
+    /// unreadable value as on; Claude Code skips both elsewhere.
+    fn restriction(&self, pointer: &str) -> Option<bool> {
+        match self.settings.pointer(pointer)? {
+            Value::Bool(on) => Some(*on),
+            Value::Null => None,
+            other => (self.scope == "managed").then(|| other.as_str() != Some("false")),
+        }
+    }
+
+    /// Claude's sandbox switch, when this file sets it.
+    fn sandbox(&self) -> Option<bool> {
+        self.restriction("/sandbox/enabled")
+    }
+}
+
+/// Highest precedence first, as Claude Code documents it. `user` is the
+/// content of the user file at `settings`.
+fn layers(ctx: &Ctx, settings: &Path, user: Value) -> Vec<Layer> {
+    let other = |scope, path: PathBuf| Layer {
+        scope,
+        settings: parsed(ctx, &path),
+        path,
         guard_writes: false,
-    }];
+    };
+    let mut layers: Vec<Layer> = managed_files(ctx)
+        .into_iter()
+        .map(|path| other("managed", path))
+        .collect();
     if let Some(workspace) = &ctx.workspace {
         let project = workspace.join(".claude");
-        layers.push(Layer {
-            scope: "project_local",
-            path: project.join("settings.local.json"),
-            guard_writes: false,
-        });
-        layers.push(Layer {
-            scope: "project",
-            path: project.join("settings.json"),
-            guard_writes: false,
-        });
+        layers.push(other("project_local", project.join("settings.local.json")));
+        layers.push(other("project", project.join("settings.json")));
     }
     layers.push(Layer {
         scope: "user",
         path: settings.to_path_buf(),
         guard_writes: true,
+        settings: user,
     });
     layers
 }
@@ -132,7 +181,7 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
     // project `false` re-enables hooks that user settings turned off.
     let effective = layers
         .iter()
-        .find_map(|layer| flag(ctx, &layer.path, "disableAllHooks").map(|value| (layer, value)));
+        .find_map(|layer| Some((layer, layer.flag("disableAllHooks")?)));
     if let Some((layer, true)) = effective {
         found.push(json!({
             "code": "disable_all_hooks",
@@ -144,8 +193,11 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
             ),
         }));
     }
-    let managed = &layers[0];
-    if flag(ctx, &managed.path, "allowManagedHooksOnly") == Some(true) {
+    let managed_only = layers
+        .iter()
+        .filter(|layer| layer.scope == "managed")
+        .find_map(|layer| Some((layer, layer.restriction("/allowManagedHooksOnly")?)));
+    if let Some((managed, true)) = managed_only {
         found.push(json!({
             "code": "managed_hooks_only",
             "scope": managed.scope,
@@ -169,6 +221,35 @@ fn overrides(ctx: &Ctx, layers: &[Layer], settings: &Path) -> Vec<Value> {
         }));
     }
     found
+}
+
+/// Whether a setting keeps the Guard hooks in `user`, the content of the user
+/// file at `settings`, from working: one that turns hooks off, or Claude's own
+/// sandbox without the exclusions Guard's box needs.
+pub(super) fn hooks_blocked(ctx: &Ctx, settings: &Path, user: &Value) -> bool {
+    let layers = layers(ctx, settings, user.clone());
+    !overrides(ctx, &layers, settings).is_empty() || (!ctx.windows && sandbox_blocks(&layers))
+}
+
+/// Whether Claude's sandbox is on without an exclusion that covers the hooks.
+/// The highest-precedence file that sets the switch decides. Guard's hooks run
+/// in every project, so a sandbox that is on everywhere needs an exclusion
+/// that applies everywhere; Claude Code can also ignore a project's
+/// exclusions when managed settings turn the sandbox on. A project that turns
+/// it on by itself may bring its own.
+fn sandbox_blocks(layers: &[Layer]) -> bool {
+    if layers.iter().find_map(Layer::sandbox) != Some(true) {
+        return false;
+    }
+    let everywhere = layers
+        .iter()
+        .filter(|layer| layer.everywhere())
+        .find_map(Layer::sandbox)
+        == Some(true);
+    !layers
+        .iter()
+        .filter(|layer| layer.everywhere() || !everywhere)
+        .any(|layer| claude_sandbox_exclusion::present(&layer.settings))
 }
 
 /// The uninstall command for this install. It names the same home and Guard
@@ -199,7 +280,7 @@ fn rollback_command(ctx: &Ctx) -> Vec<String> {
 /// The install target answer: the one file Guard writes, the precedence it
 /// sits in, the overrides that would silence it, and the rollback.
 pub(super) fn target(ctx: &Ctx, settings: &Path) -> Value {
-    let layers = layers(ctx, settings);
+    let layers = layers(ctx, settings, parsed(ctx, settings));
     let overrides = overrides(ctx, &layers, settings);
     let precedence: Vec<Value> = layers
         .iter()

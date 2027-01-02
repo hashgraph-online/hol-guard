@@ -9,7 +9,10 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{codex_live_read, describe, grok_protection_checks, proof, route, Ctx, Failure, Step};
+use super::{
+    claude_hooks_intact, codex_live_read, describe, grok_protection_checks, proof, route, Ctx,
+    Failure, Step,
+};
 
 pub(super) fn handles(op: &str) -> bool {
     op == "live_hook_verification"
@@ -74,6 +77,15 @@ fn proven(ctx: &Ctx, harness: &str, install: &Value, codex: &Map<String, Value>)
             .ok()?
             .get("verified")?
             .as_bool(),
+        // The person and other tools write Claude Code's settings too, and
+        // Guard's own SessionStart refresh rewrites its entries there.
+        "claude-code" => Some(
+            proof::verify_or(
+                ctx,
+                install.get("manifest").unwrap_or(&Value::Null),
+                |path| claude_hooks_intact::intact(ctx, install, path),
+            ) == Some(true),
+        ),
         _ => {
             Some(proof::verify(ctx, install.get("manifest").unwrap_or(&Value::Null)) == Some(true))
         }

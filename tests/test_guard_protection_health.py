@@ -202,7 +202,7 @@ def test_unproven_live_hooks_are_left_out_not_reported_inactive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = GuardStore(tmp_path / "guard-home")
-    installs = [{"harness": "cursor", "active": True, "manifest": {}}]
+    installs = [{"harness": "cursor", "active": True, "manifest": {}, "workspace": "/workspace/app"}]
     asked: list[dict[str, object]] = []
 
     def fake_ask(op: str, _context: object, **fields: object) -> dict[str, object]:
@@ -212,7 +212,9 @@ def test_unproven_live_hooks_are_left_out_not_reported_inactive(
     monkeypatch.setattr("codex_plugin_scanner.guard.native_harness_client.ask", fake_ask)
     assert approvals_module._live_hook_verification(installs, store) == {"grok": True}
     assert asked[0]["op"] == "live_hook_verification"
-    assert asked[0]["managed_installs"] == [{"harness": "cursor", "active": True, "manifest": {}}]
+    assert asked[0]["managed_installs"] == [
+        {"harness": "cursor", "active": True, "manifest": {}, "workspace": "/workspace/app"}
+    ]
     assert "codex" not in asked[0]
 
     def refusing_ask(*_args: object, **_fields: object) -> dict[str, object]:
