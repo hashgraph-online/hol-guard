@@ -49,7 +49,11 @@ pub(super) fn may_assign(
     if sets(first) {
         return true;
     }
+    // Reading the command word spends budget, so only when it matters.
+    if !words.iter().any(sets) {
+        return false;
+    }
     let program = word_text(chars, *first, bindings, budget)
         .is_some_and(|name| name != "export" && !listed(KEYWORDS, &name));
-    !program && words.iter().any(sets)
+    !program
 }

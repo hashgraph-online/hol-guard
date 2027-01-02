@@ -5,10 +5,9 @@
 //! written in place, so each step stayed opaque. Here every use is written out
 //! and the setting dropped, so each step is judged on the words it runs.
 //!
-//! zsh splits `${=K}` and bash splits `$K`. zsh keeps `$K` whole and looks for
-//! a program whose name holds spaces: on `PATH`, beside the program the value
-//! names, or, when a later word holds a slash, in a folder a chain could
-//! create. So a plain `$K` with such a word stays opaque.
+//! Only zsh's `${=K}` is read: it always splits, and bash refuses it and runs
+//! nothing. A plain `$K` stays opaque, because zsh keeps it whole and would
+//! run a program whose name holds the spaces.
 //!
 //! The name must be set once, in a step that always runs, and every other
 //! mention must be a whole command word after it. Anything else returns `None`.
@@ -49,6 +48,17 @@ pub(super) fn project(command: &str) -> Option<String> {
     {
         return None;
     }
+    // The setting leaves status 0, so a later read of the status would see an
+    // earlier step's once the setting is dropped.
+    if position > 0
+        && (command.contains("$?")
+            || command.contains("${?")
+            || names_variable(command, |name| {
+                matches!(name, "status" | "pipestatus" | "PIPESTATUS")
+            }))
+    {
+        return None;
+    }
     let (name, value) = setting(&text(list[position].0[0][0]))?;
     let mut edits = vec![(
         list[position].0[0][0].0,
@@ -71,17 +81,15 @@ pub(super) fn project(command: &str) -> Option<String> {
             };
             let header = index == 0 && words[0] == "for";
             let closer = index == 0 && matches!(words[0].as_str(), "done" | "fi");
-            if at > position && !header && !closer {
-                if let Some(split) = words.get(skip).and_then(|word| use_of(word, &name)) {
-                    // Only zsh's explicit split is sure to part a path from the program.
-                    if !split && value.split(' ').skip(1).any(|word| word.contains('/')) {
-                        return None;
-                    }
-                    let (from, to) = stage[skip];
-                    edits.push((from, to, value.clone()));
-                    words[skip] = String::new();
-                    used = true;
-                }
+            if at > position
+                && !header
+                && !closer
+                && words.get(skip).is_some_and(|word| splits(word, &name))
+            {
+                let (from, to) = stage[skip];
+                edits.push((from, to, value.clone()));
+                words[skip] = String::new();
+                used = true;
             }
             if words
                 .iter()
@@ -150,15 +158,9 @@ fn plain_word(word: &str) -> bool {
     !value.is_empty() && start::literal(option) && start::literal(value)
 }
 
-/// Whether `word` is exactly a use of `name`, and whether it asks zsh to split.
-fn use_of(word: &str, name: &str) -> Option<bool> {
-    let rest = word.strip_prefix('$')?;
-    if rest == name {
-        return Some(false);
-    }
-    let inner = rest.strip_prefix('{')?.strip_suffix('}')?;
-    match inner.strip_prefix('=') {
-        Some(inner) => (inner == name).then_some(true),
-        None => (inner == name).then_some(false),
-    }
+/// Whether `word` is exactly `${=NAME}`, which zsh splits into words.
+fn splits(word: &str, name: &str) -> bool {
+    word.strip_prefix("${=")
+        .and_then(|rest| rest.strip_suffix('}'))
+        == Some(name)
 }

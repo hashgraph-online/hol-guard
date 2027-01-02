@@ -161,7 +161,17 @@ fn a_cluster_file_setting_does_not_hide_a_change_or_an_untrusted_file() {
         ],
         false,
     );
-    // An older shell reads the exported tilde as a folder of that name.
+    // An older shell looks for a folder named `~` where `kubectl` runs.
+    write(f.project.join("sub/~/clusters/web.yaml"), RUNS);
+    each(
+        &f,
+        &[
+            "export KUBECONFIG=~/clusters/web.yaml; cd sub && kubectl get pods",
+            "export KUBECONFIG=~/clusters/web.yaml; cp -R sub/. .; kubectl get pods",
+        ],
+        false,
+    );
+    // So does a working directory that already holds one.
     write(f.project.join("~/clusters/web.yaml"), RUNS);
     each(
         &f,
@@ -176,10 +186,10 @@ fn a_program_kept_with_its_options_is_written_out() {
     each(
         &f,
         &[
-            "K=\"kubectl -n web\"; $K get pods",
+            "K=\"kubectl -n web\"; ${=K} get pods",
             "K=\"kubectl -n web\"; ${=K} get pods; ${=K} logs web-1 --tail=20 | tail -5",
             "K=\"kubectl --kubeconfig $HOME/clusters/web.yaml -n web\"; ${=K} get pods",
-            "K='kubectl -n web' && $K get deploy web",
+            "K='kubectl -n web' && ${=K} get deploy web",
             "K=\"kubectl -n web\"; for p in web-1 web-2; do ${=K} get pod $p; done",
         ],
         true,
@@ -192,14 +202,14 @@ fn a_program_kept_with_its_options_keeps_its_stops() {
     each(
         &f,
         &[
-            "K=\"kubectl -n web\"; $K delete pod web-1",
+            "K=\"kubectl -n web\"; ${=K} delete pod web-1",
             "K=\"kubectl -n web\"; ${=K} get secret web -o yaml",
             "K=\"kubectl -n web\"; ${=K} exec web-1 -- id",
-            "K=\"kubectl -n web\"; $K get pods; $K delete pod web-1",
+            "K=\"kubectl -n web\"; ${=K} get pods; ${=K} delete pod web-1",
             "K=\"kubectl -n web delete\"; ${=K} pod web-1",
             "K=\"kubectl --kubeconfig $HOME/clusters/plugin.yaml\"; ${=K} get pods",
             "K=\"rm -rf\"; ${=K} /",
-            "K=\"eval kubectl\"; $K delete pod web-1",
+            "K=\"eval kubectl\"; ${=K} delete pod web-1",
             // The name may hold something else by the time it is used.
             "K=\"kubectl -n web\"; K=\"kubectl delete\"; ${=K} pod web-1",
             "K=\"kubectl -n web\"; read K; ${=K} get pods",
@@ -207,8 +217,14 @@ fn a_program_kept_with_its_options_keeps_its_stops() {
             "K=\"kubectl -n web\"; eval \"$X\"; ${=K} get pods",
             "K=\"kubectl -n web\"; printf -v $n %s x; ${=K} get pods",
             "false && K=\"kubectl -n web\"; ${=K} get pods",
-            "K=\"kubectl -n web\"; for K in rm ls; do $K web; done",
-            // zsh would run a program below a folder named after the value.
+            "K=\"kubectl -n web\"; for K in rm ls; do ${=K} web; done",
+            // The status a later step reads is the setting's, not an earlier step's.
+            "false; K=\"kubectl -n web\"; echo $?; ${=K} get pods",
+            "false; K=\"kubectl -n web\"; echo ${?}; ${=K} get pods",
+            // zsh would run a program whose own name holds the spaces.
+            "K=\"kubectl -n web\"; $K get pods",
+            "K=\"kubectl -n web\"; ${K} get pods",
+            "K=\"kubectl -n web\"; ${=K} get pods; $K get pods",
             "K=\"kubectl --kubeconfig $HOME/clusters/web.yaml\"; $K get pods",
         ],
         false,

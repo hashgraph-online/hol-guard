@@ -10,6 +10,11 @@
 
 use super::lex::{items, tokenize_ordered};
 use super::pwd::project_uses;
+use super::{assignment, listed, KEYWORDS};
+
+/// Programs that neither leave the working directory nor create a folder.
+const STAYING_PROGRAMS: &str = "[ awk cat column cut date echo egrep export false fgrep grep head \
+     jq kubectl printf rg sed sleep sort tail test tr true uniq wc";
 
 /// The command with each home-directory expansion replaced by `home`; `None`
 /// when nothing is replaced, the directory is not a plain absolute literal,
@@ -24,18 +29,34 @@ pub(super) fn project(command: &str, home: &str, cwd: Option<&str>) -> Option<St
 /// `export KUBECONFIG=~/FILE` written as the `$HOME` it expands to, so the
 /// file passes the same trust check as its full path. Every shell expands a
 /// bare tilde that starts a word. An older `sh` keeps the one after `export
-/// NAME=` and would read a folder named `~`, so that form also needs the
-/// working directory to hold no such folder and no step to leave it first.
+/// NAME=` and looks for a folder named `~` whenever `kubectl` runs, so that
+/// form also needs the working directory to hold no such folder and every
+/// step to be one that cannot create one or leave the directory.
 fn cluster_file_spelled(command: &str, cwd: Option<&str>) -> Option<String> {
     const SETTING: &str = "KUBECONFIG=";
     let chars: Vec<char> = command.chars().collect();
     let list = items(&tokenize_ordered(&chars)?)?;
     let text = |(from, to): (usize, usize)| chars[from..to].iter().collect::<String>();
     let mut tildes = Vec::new();
-    let mut stayed = cwd.is_some_and(|cwd| {
-        std::fs::symlink_metadata(std::path::Path::new(cwd).join("~"))
-            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    });
+    let stays = |stage: &[(usize, usize)]| {
+        let words: Vec<String> = stage.iter().map(|&word| text(word)).collect();
+        let program = words.iter().find(|word| {
+            !listed(KEYWORDS, word) && assignment(&word.chars().collect::<Vec<_>>()).is_none()
+        });
+        !words.iter().any(|word| word.contains(['(', '`']))
+            && program.is_none_or(|word| {
+                let base = word.rsplit('/').next().unwrap_or(word);
+                listed(STAYING_PROGRAMS, base)
+            })
+    };
+    let stayed = list
+        .iter()
+        .flat_map(|(stages, _)| stages)
+        .all(|stage| stays(stage))
+        && cwd.is_some_and(|cwd| {
+            std::fs::symlink_metadata(std::path::Path::new(cwd).join("~"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        });
     for (stages, _) in &list {
         for stage in stages {
             let exports = text(stage[0]) == "export";
@@ -50,7 +71,6 @@ fn cluster_file_spelled(command: &str, cwd: Option<&str>) -> Option<String> {
                     tildes.push(word.0 + SETTING.len());
                 }
             }
-            stayed &= exports;
         }
     }
     if tildes.is_empty() {
