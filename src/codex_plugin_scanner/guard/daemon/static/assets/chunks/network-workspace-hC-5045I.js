@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-COMSmEsT.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-DGplxqJr.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-D3MJklBD.js","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-cloud-connector-Zxenv9SH.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DyBWJH4S.js","assets/chunks/network-thread-BcYj1tcp.js","assets/chunks/release-notes-DW1Gu6gC.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-COMSmEsT.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/composer-DGplxqJr.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-BltW26aQ.js","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-cloud-connector-Zxenv9SH.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/swarm-workspace-DyBWJH4S.js","assets/chunks/network-thread-GjeDLAnE.js","assets/chunks/release-notes-DW1Gu6gC.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, B as BrandHero, i as BrandHeroFacts, k as Badge, m as harnessDisplayName, C as ContextAssistanceApiError, w as waitForStatusRetry, l as listContextWorkspaces, n as ask, p as parseContextScope, o as fetchContextData, f as fetchContextAssistance, q as fetchWithGuardAuth, s as createAgentNetwork, t as registerAgentNetworkAgent, v as fetchAgentNetworkAgents, x as fetchSettings, y as withLocalProtectionDeadline, z as fetchAgentNetworkStatus, D as controlContextAssistance, r as reactExports, E as HiMiniCheck, S as SettingsSaveProofModal, F as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, G as updateAgentNetworkWork, I as normalizeHarnessSlug, J as isConnectableAppHarness, K as listContextAgentSessions, L as lazyWorkspace, M as AgentNetworkContextApprovalStaleError, N as prepareAgentNetworkContext, O as cancelAgentNetworkContextSend, P as submitAgentNetworkHookEffect, Q as ConfirmDialog, R as previewAgentNetworkContext, U as updateAgentNetworkContextProposal, V as HiMiniComputerDesktop, W as HiMiniArrowLeft, X as HiMiniChevronDown, Y as applyAgentNetworkMembershipUpdate, Z as refreshAgentNetworkKeys, $ as listAgentNetworkMembershipUpdates, a0 as createAgentNetworkJoinRequest, a1 as connectAgentNetworkRelay, a2 as prepareAgentNetworkInvite, a3 as clusterDevices, a4 as removeClusterDevice, a5 as HiMiniChevronRight, a6 as fetchAgentNetworkContextProposals, a7 as fetchAgentNetworkAudit, a8 as fetchAgentNetworkRecovery, a9 as NetworkUnavailable, aa as acknowledgeAgentNetworkRecovery, ab as reactDomExports, ac as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { l as listFolders, c as cigarBusyHold, s as sameCigarPreferences, a as saveCigarPreference, b as activateAndVerifyCigar, d as loadCigarVersionsData, i as isCigarProofError, e as cigarSetupReason, C as CigarSetupError, f as CONNECTABLE_APPS, g as approvedNoteText, Q as QRCode } from "./index-BJ6lLwqS.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-tEhII144.js";
@@ -2222,8 +2222,8 @@ function PrivateInbox({ network, device, suggestion, inactive, signIn, done, ref
     !consent && !invitation.current && network && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: inactive || busy, onClick: () => showListed(true), children: "Reconnect a listed agent" })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D3MJklBD.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D3MJklBD.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 const cloudTeam = ["grok-bot", "muse-cloud", "codex"];
 const localTeam = ["omp", "codex"];
 function confirmsLocalApp(roster, network, receipt) {
@@ -4750,7 +4750,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D3MJklBD.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([9,1,2,10,11,12,13,14,15,3]) : void 0));
 function NetworkContextPanel({ ask: ask$1, unavailableStatus, answer, request, initialProject, suggestion, setup, chooseAgent, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);
@@ -7044,7 +7044,7 @@ function useFirstConnect(route, status, network, roster) {
     }
   };
 }
-const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-BcYj1tcp.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
+const OverviewConversation = reactExports.lazy(() => __vitePreload(() => import("./network-thread-GjeDLAnE.js"), true ? __vite__mapDeps([17,1,2,10,11,18,13,14,15,3]) : void 0));
 let notifyNetworkSaved;
 const unconfirmedSetup = /* @__PURE__ */ new Set();
 const setupListeners = /* @__PURE__ */ new Set();

@@ -22,10 +22,19 @@ pub(crate) struct InboxChoice {
 pub(super) struct Grant {
     route: Route,
     epoch: u64,
-    generation: u64,
-    sender_scope: String,
+    pub(super) generation: u64,
+    pub(super) sender_scope: String,
     revision: String,
     pub(super) until: DateTime<Utc>,
+}
+
+pub(crate) fn approved_generation(home: &Path) -> Result<u64, &'static str> {
+    saved(home)
+        .ok()
+        .flatten()
+        .and_then(|c| c.inbox)
+        .map(|g| g.generation)
+        .ok_or("native_context_assistance_context_scope_denied")
 }
 
 impl Grant {
@@ -38,6 +47,30 @@ impl Grant {
 }
 
 impl Engine {
+    pub(crate) fn live_inbox_sender(&self, id: &str) -> Result<bool, RuntimeError> {
+        let Some(c) = saved(&self.home)? else {
+            return Ok(false);
+        };
+        let Some(grant) = &c.inbox else {
+            return Ok(false);
+        };
+        Ok(
+            !self.ask_withheld
+                && id == grant.sender_scope
+                && self.inbox_sender(&c, grant).is_some(),
+        )
+    }
+
+    fn inbox_sender(&self, consent: &Consent, grant: &Grant) -> Option<String> {
+        let s = self.scopes.get(&grant.sender_scope)?;
+        (s.app == "dashboard"
+            && !s.revoked
+            && s.revision == grant.revision
+            && s.root.path() == consent.workspace
+            && s.root.identity_digest() == consent.root)
+            .then(|| grant.sender_scope.clone())
+    }
+
     /// A person's choice from the approval-gated dashboard route. It can only
     /// name projects that person already opened for these apps.
     pub(super) fn allow_cluster_ask(
@@ -89,13 +122,17 @@ impl Engine {
         runtime: &mut VerifiedRuntime,
         consent: Consent,
     ) -> Result<Value, RuntimeError> {
-        let before = saved(&self.home).ok().flatten();
+        let before = saved(&self.home)?;
+        // Keep the round available for cancellation retries. A prior Stop
+        // may have withdrawn the choice before the journal became writable.
+        if before.as_ref() != Some(&consent) {
+            let networks: Vec<_> = self.threads.keys().cloned().collect();
+            for network in networks {
+                self.end_app_question(runtime, &network)?;
+            }
+        }
         save(&self.home, Some(&consent))?;
         self.ask_withheld = false;
-        // A question under the earlier choice must not outlive it.
-        if let Some(before) = before.filter(|before| *before != consent) {
-            self.end_app_question(runtime, &before.network);
-        }
         Ok(json!({"state":"on","apps":consent.apps,"workspace":consent.workspace}))
     }
 
@@ -164,20 +201,11 @@ impl Engine {
         // Only a previously picked dashboard folder can send. Never open
         // a project on behalf of the asking process or grant it file access.
         self.restore_picked(runtime);
-        let (id, _) = self
-            .scopes
-            .iter()
-            .find(|(id, s)| {
-                *id == &grant.sender_scope
-                    && s.app == "dashboard"
-                    && !s.revoked
-                    && s.revision == grant.revision
-                    && s.root.path() == consent.workspace
-                    && s.root.identity_digest() == consent.root
-            })
+        let sender_scope = self
+            .inbox_sender(consent, grant)
             .ok_or(RuntimeError::ScopeDenied)?;
         Ok(Some(inbox::Plan {
-            sender_scope: id.clone(),
+            sender_scope,
             routes: vec![grant.route.clone()],
             epoch: grant.epoch,
             project_brief: None,

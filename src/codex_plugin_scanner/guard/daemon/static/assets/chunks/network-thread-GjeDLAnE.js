@@ -1,6 +1,6 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-D3MJklBD.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-BWuTHdgl.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-project-setup-BltW26aQ.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/index-BJ6lLwqS.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/project-files-picker-R_sNhhKC.js","assets/chunks/network-workspace-hC-5045I.js","assets/chunks/connect-guard-cloud-button-tEhII144.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-cloud-connector-Zxenv9SH.js"])))=>i.map(i=>d[i]);
 import { r as reactExports, n as ask, j as jsxRuntimeExports, A as ActionButton, m as harnessDisplayName, ab as reactDomExports, S as SettingsSaveProofModal, x as fetchSettings, h4 as ensureGuardOverlayRoot, C as ContextAssistanceApiError, y as withLocalProtectionDeadline, P as submitAgentNetworkHookEffect, M as AgentNetworkContextApprovalStaleError, _ as __vitePreload, l as listContextWorkspaces, h5 as contextAgentAvailability, K as listContextAgentSessions, B as BrandHero, E as HiMiniCheck, h6 as HiOutlineClipboard } from "../guard-dashboard.js";
-import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-BWuTHdgl.js";
+import { r as recipientLabels, I as InboxChecks, l as localName, s as sha256, u as useExpired, m as matchesNetwork, a as ambiguousLabels, b as setupClusterTeam, c as readProjectStatus, p as projectSessions, d as appList, f as focusNetworkName, e as useAppAsk, g as useAskingApps } from "./network-workspace-hC-5045I.js";
 import { i as isCigarProofError, e as cigarSetupReason } from "./index-BJ6lLwqS.js";
 import { R as ReleaseNotes } from "./release-notes-DW1Gu6gC.js";
 import { c as connectorStatus, C as CloudConnector } from "./network-cloud-connector-Zxenv9SH.js";
@@ -838,14 +838,19 @@ function Allow({ network, device, epoch, route, project, reread }) {
   const [gate, setGate] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
+  const pending = reactExports.useRef(null);
+  reactExports.useLayoutEffect(() => () => pending.current?.abort(), []);
   const detail = "For one hour, any local app connected to Guard can send questions that name " + route.local_label + " to that agent. Its provider can read them. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
   async function save(proof) {
-    if (busy) return;
+    if (pending.current) return;
+    const attempt = new AbortController();
+    pending.current = attempt;
     setBusy(true);
     setError("");
     try {
       if (!proof) {
-        const config = (await withLocalProtectionDeadline((signal) => fetchSettings({ signal }), 12e3, "Couldn’t load settings.")).settings.approval_gate;
+        const config = (await withLocalProtectionDeadline((signal) => fetchSettings({ signal: AbortSignal.any([signal, attempt.signal]) }), 12e3, "Couldn’t load settings.")).settings.approval_gate;
+        if (attempt.signal.aborted) return;
         if (config?.enabled) {
           setGate(config);
           return;
@@ -858,13 +863,15 @@ function Allow({ network, device, epoch, route, project, reread }) {
         apps: [],
         workspace: project.workspace,
         inbox: { sender_scope: project.scope_id, route, epoch }
-      }, proof);
+      }, proof, attempt.signal);
       setGate(void 0);
       reread();
     } catch {
+      if (attempt.signal.aborted) return;
       setError("Couldn’t confirm access. Check the project and agent before trying again.");
       reread();
     } finally {
+      pending.current = null;
       setBusy(false);
     }
   }
@@ -912,12 +919,12 @@ function AppInboxPermission({ network, device, epoch, peers, senders, setup, pro
         {
           ...{ network, device, epoch, route, project, reread }
         },
-        JSON.stringify([target, scope, project.workspace])
+        JSON.stringify([network, device, epoch, target, scope, project.workspace, project.policy_revision])
       )
     ] })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D3MJklBD.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function ProjectChoice({ label, senders, selected, onChange }) {
   if (!senders.length) return null;
   if (selected && senders.length === 1) return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
@@ -1242,7 +1249,7 @@ function DeliveryReview({ missing, full, occupied, fresh, retry, names, hasNote,
     missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only for bots that already check Guard. This won’t wake them. Closing Guard or disconnecting ends the wait." })
   ] });
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-D3MJklBD.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-BltW26aQ.js"), true ? __vite__mapDeps([0,1,2,3,4,5,6,7,8,9,10]) : void 0));
 function TeamFolder({ network, device, apps, settings, choose, refresh, refreshing, enough, focus, linked }) {
   const [saving2, setSaving] = reactExports.useState(false);
   if (enough && !saving2) return null;
@@ -1621,7 +1628,7 @@ function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear, rechec
     if (asks.inbox_until) {
       const end = new Date(asks.inbox_until);
       if (!(end.getTime() > Date.now())) return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { title: "Permission ended", action: "Check again", press: reread, children: "Choose who can answer next." });
-      return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { title: "Ask " + answering[0] + " until " + end.toLocaleTimeString(), action: "", more: off, children: [
+      return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice, { title: "Ask " + answering[0] + " until " + end.toLocaleTimeString(), action: "", more: others, children: [
         "In ",
         appList(apps, "disjunction"),
         ", say “Ask ",

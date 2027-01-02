@@ -102,8 +102,13 @@ impl Service {
             let mut input = input;
             if let Input::AskCluster { arguments, .. } = &mut input {
                 if arguments.recipient.is_some() {
-                    arguments.generation =
-                        Some(store.network_dispatch_generation().map_err(str::to_owned)?);
+                    use crate::context_assistance_engine::cluster_ask::approved_generation;
+                    let approved = approved_generation(home).map_err(str::to_owned)?;
+                    arguments.generation = Some(
+                        store
+                            .context_delivery_generation(approved)
+                            .map_err(str::to_owned)?,
+                    );
                 }
             }
             input

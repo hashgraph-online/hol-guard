@@ -107,7 +107,7 @@ export function AppAskPanel({ asks, unread, reread, failed, stop, apps, unclear,
     if (asks.inbox_until) {
       const end = new Date(asks.inbox_until);
       if (!(end.getTime() > Date.now())) return <Notice title="Permission ended" action="Check again" press={reread}>Choose who can answer next.</Notice>;
-      return <Notice title={"Ask " + answering[0] + " until " + end.toLocaleTimeString()} action="" more={off}>
+      return <Notice title={"Ask " + answering[0] + " until " + end.toLocaleTimeString()} action="" more={others}>
         In {appList(apps, "disjunction")}, say “Ask <bdi>{answering[0]}</bdi> through my Cluster what’s ready for review.” The reply comes back there.
       </Notice>;
     }

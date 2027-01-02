@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings, withLocalProtectionDeadline } from "./guard-api";
@@ -12,27 +12,37 @@ function Allow({ network, device, epoch, route, project, reread }: Target) {
   const [gate, setGate] = useState<GuardApprovalGatePublicConfig>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
   const detail = "For one hour, any local app connected to Guard can send questions that name " + route.local_label
     + " to that agent. Its provider can read them. Other Cluster members have the group keys and could read a copy. This replaces your current choice of who answers and ends any pending app question. No files are attached.";
   async function save(proof?: ContextProof) {
-    if (busy) return;
+    if (pending.current) return;
+    const attempt = new AbortController();
+    pending.current = attempt;
     setBusy(true);
     setError("");
     try {
       if (!proof) {
-        const config = (await withLocalProtectionDeadline(signal => fetchSettings({ signal }), 12000, "Couldn’t load settings.")).settings.approval_gate;
+        const config = (await withLocalProtectionDeadline(signal =>
+          fetchSettings({ signal: AbortSignal.any([signal, attempt.signal]) }), 12000, "Couldn’t load settings.")).settings.approval_gate;
+        if (attempt.signal.aborted) return;
         if (config?.enabled) { setGate(config); return; }
       }
       await requestContextWorkspace("workspace-grant", {
         action: "allow_cluster_ask", network_id: network, device_ref: device, apps: [], workspace: project.workspace,
         inbox: { sender_scope: project.scope_id, route, epoch },
-      }, proof);
+      }, proof, attempt.signal);
       setGate(undefined);
       reread();
     } catch {
+      if (attempt.signal.aborted) return;
       setError("Couldn’t confirm access. Check the project and agent before trying again.");
       reread();
-    } finally { setBusy(false); }
+    } finally {
+      pending.current = null;
+      setBusy(false);
+    }
   }
   return <>
     <p>{detail}</p>
@@ -65,7 +75,7 @@ export function AppInboxPermission({ network, device, epoch, peers, senders, set
       </label>
       {senders.length ? <ProjectChoice label="Project for app questions" senders={senders} selected={project} onChange={choose} /> : setup}
       {epoch == null && <p role="status">Checking membership…</p>}
-      {route && project && epoch != null && <Allow key={JSON.stringify([target, scope, project.workspace])}
+      {route && project && epoch != null && <Allow key={JSON.stringify([network, device, epoch, target, scope, project.workspace, project.policy_revision])}
         {...{ network, device, epoch, route, project, reread }} />}
     </div>}
   </details>;

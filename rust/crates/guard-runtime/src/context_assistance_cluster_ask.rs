@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "context_assistance_ask_choice.rs"]
 mod choice;
-pub(crate) use choice::InboxChoice;
+pub(crate) use choice::{approved_generation, InboxChoice};
 
 const WINDOW: u64 = 3600;
 /// A lost reply makes an app send the same question again this soon.
@@ -177,12 +177,22 @@ pub(crate) fn offered(home: &Path) -> bool {
 
 /// What the dashboard shows. It reads only the saved choice, so a person can
 /// see it while Guard's context is turned off.
-pub(crate) fn status(home: &Path, network: &str, device: &str) -> Result<Value, RuntimeError> {
+pub(crate) fn status(
+    home: &Path,
+    network: &str,
+    device: &str,
+    live: impl FnOnce(String, u64) -> Result<bool, RuntimeError>,
+) -> Result<Value, RuntimeError> {
     if crate::agent_network_local::draft_scope(home, network, device).is_none() {
         return Err(RuntimeError::ScopeDenied);
     }
     Ok(match current(home)? {
         Some(c) if c.network == network => {
+            if let Some(grant) = &c.inbox {
+                if !live(grant.sender_scope.clone(), grant.generation)? {
+                    return Ok(json!({"state":"off"}));
+                }
+            }
             json!({"state":"on","apps":c.apps,"workspace":c.workspace,"inbox_until":c.inbox.map(|g| g.until)})
         }
         Some(_) => json!({"state":"another_cluster"}),
@@ -258,18 +268,29 @@ impl Engine {
             Request::StopClusterAsk { network_id } => {
                 let state = withdraw(&self.home, &network_id)?;
                 self.ask_withheld &= !matches!(saved(&self.home), Ok(None));
-                self.end_app_question(runtime, &network_id);
+                self.end_app_question(runtime, &network_id)?;
                 Ok(state)
             }
             _ => Err(RuntimeError::RequestInvalid),
         }
     }
 
-    fn end_app_question(&mut self, runtime: &mut VerifiedRuntime, network: &str) {
-        let running = self.threads.get(network);
-        if running.is_some_and(|t| t.from_app && !t.ended()) {
+    fn end_app_question(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<(), RuntimeError> {
+        if let Some(t) = self
+            .threads
+            .get_mut(network)
+            .filter(|t| t.from_app && !t.ended())
+        {
+            if let Some(round) = &mut t.inbox {
+                round.stop()?;
+            }
             self.end_thread(runtime, network, false);
         }
+        Ok(())
     }
 
     /// Projects opened for a question that never started.
@@ -306,7 +327,8 @@ impl Engine {
         if self.answers_from(scope_id) {
             let networks: Vec<_> = self.threads.keys().cloned().collect();
             for network in networks {
-                self.end_app_question(runtime, &network);
+                // Revocation continues while the inbox retries cancellation.
+                let _ = self.end_app_question(runtime, &network);
             }
         }
     }
