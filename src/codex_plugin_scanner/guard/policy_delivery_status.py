@@ -175,14 +175,23 @@ def _frame_delivery(facts: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _project_status_display(operation: str, facts: dict[str, object]) -> dict[str, object]:
+    try:
+        return project_display(operation, facts)
+    except NativePolicyDisplayError as error:
+        raise PolicyStatusUnavailableError from error
+
+
 def local_policy_status(store: GuardStore) -> dict[str, object]:
-    return project_display("local", _frame_local(_local_facts(store)))
+    if not display_available():
+        raise PolicyStatusUnavailableError
+    return _project_status_display("local", _frame_local(_local_facts(store)))
 
 
 def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
     if not display_available():
         raise PolicyStatusUnavailableError
-    return project_display("delivery", _frame_delivery(_read_delivery(store)))
+    return _project_status_display("delivery", _frame_delivery(_read_delivery(store)))
 
 
 def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, object]:
@@ -192,7 +201,7 @@ def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, obje
 
 
 def format_policy_status(payload: dict[str, object]) -> str:
-    answer = project_display("render", payload)
+    answer = _project_status_display("render", payload)
     if set(answer) != {"text"} or not isinstance(answer["text"], str):
         raise PolicyStatusUnavailableError
     return answer["text"]

@@ -69,3 +69,46 @@ def test_native_passive_reports_match_historical_projection(index):
     }
     assert display.project_display("delivery", delivery) == expected["delivery"]
     assert display.project_display("render", expected) == {"text": row["expected"]["text"]}
+
+
+@pytest.mark.parametrize("operation", ["local", "delivery", "render", "offline"])
+def test_status_helpers_convert_native_refusal(monkeypatch, operation):
+    from typing import cast
+
+    from codex_plugin_scanner.guard import policy_delivery_status as status
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    store = cast(GuardStore, object())
+    calls = []
+    monkeypatch.setattr(status, "display_available", lambda: True)
+    monkeypatch.setattr(status, "_local_facts", lambda _store: historical()[0]["local"])
+    monkeypatch.setattr(status, "_read_delivery", lambda _store: {"reason": "unavailable"})
+
+    def refuse(kind, _facts):
+        calls.append(kind)
+        raise display.NativePolicyDisplayError("fixture")
+
+    monkeypatch.setattr(status, "project_display", refuse)
+    with pytest.raises(status.PolicyStatusUnavailableError):
+        if operation == "local":
+            status.local_policy_status(store)
+        elif operation == "delivery":
+            status.fetch_policy_delivery(store)
+        elif operation == "render":
+            status.format_policy_status({})
+        else:
+            status.policy_status_payload(store, offline=True)
+    assert calls == ["local" if operation == "offline" else operation]
+
+
+def test_offline_status_refuses_before_reading_store_without_display(monkeypatch):
+    from typing import cast
+
+    from codex_plugin_scanner.guard import policy_delivery_status as status
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    monkeypatch.setattr(status, "display_available", lambda: False)
+    monkeypatch.setattr(status, "_local_facts", lambda _store: pytest.fail("must not read store"))
+    monkeypatch.setattr(status, "_read_delivery", lambda _store: pytest.fail("must not read Cloud"))
+    with pytest.raises(status.PolicyStatusUnavailableError):
+        status.policy_status_payload(cast(GuardStore, object()), offline=True)
