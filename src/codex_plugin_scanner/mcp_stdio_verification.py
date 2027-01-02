@@ -10,7 +10,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .integrations.scanner_subprocess import run_bounded_scanner_process, scrubbed_scanner_env
+from .integrations.scanner_process_io import ScannerProcessResult
+from .integrations.scanner_subprocess import (
+    run_bounded_scanner_process,
+    scrubbed_scanner_env,
+)
 from .mcp_skill_integrity import SkillSnapshot, agrees_with_catalog, skill_origin
 from .mcp_stdio_capabilities import (
     _DISCOVERY_FIELDS,
@@ -47,7 +51,10 @@ def _resolve_mcp_stdio_command(plugin_dir: Path, server: object) -> tuple[list[s
         return None, "MCP stdio server args must be a string array"
     configured_env = server.get("env")
     if configured_env:
-        return None, "MCP stdio behavior probes never pass configured environment variables"
+        return (
+            None,
+            "MCP stdio behavior probes never pass configured environment variables",
+        )
     executable = Path(command_parts[0])
     if not executable.is_absolute():
         resolved = shutil.which(command_parts[0])
@@ -83,7 +90,11 @@ def probe_mcp_stdio_server(
     if command is None:
         return [
             VerificationCase(
-                "mcp", f"stdio execution:{name}", False, command_error or "Unsafe MCP stdio command", "sandbox"
+                "mcp",
+                f"stdio execution:{name}",
+                False,
+                command_error or "Unsafe MCP stdio command",
+                "sandbox",
             )
         ], None
     origin = skill_origin(name, command, skill_uri) if skill_uri is not None else None
@@ -98,8 +109,27 @@ def probe_mcp_stdio_server(
             )
         ], None
     launch_failure = VerificationCase(
-        "mcp", f"stdio execution:{name}", False, "Bounded behavior probe could not start safely", "sandbox"
+        "mcp",
+        f"stdio execution:{name}",
+        False,
+        "Bounded behavior probe could not start safely",
+        "sandbox",
     )
+    import time
+
+    from .native_mcp_discovery_stdio import probe_selected
+    from .native_mcp_discovery_transport import DiscoveryDeadlineExpiredError, DiscoveryUnavailableError, select
+
+    try:
+        selected_native = select(deadline=time.monotonic() + 20.0)
+    except (DiscoveryDeadlineExpiredError, DiscoveryUnavailableError):
+        return [launch_failure], None
+    if selected_native is not None:
+        return probe_selected(
+            command, name, skill_uri, origin, selected_native, process_runner=run_bounded_scanner_process
+        )
+    # Only verified older runtime or positive hostless evidence reaches the
+    # unchanged compatibility route below.
     with tempfile.TemporaryDirectory(prefix="hol-guard-mcp-home-") as isolated_home:
         env = scrubbed_scanner_env(
             explicit={
@@ -162,8 +192,40 @@ def probe_mcp_stdio_server(
         if _valid_legacy_mcp_initialization(init_result):
             assert init_result is not None
             protocol_version = str(init_result["protocolVersion"])
+    return _project_capture(
+        result,
+        pages,
+        messages,
+        replies,
+        init_result,
+        protocol_version,
+        name,
+        skill_uri,
+        origin,
+    )
+
+
+def _project_capture(
+    result: ScannerProcessResult,
+    pages: _McpDiscoveryPages,
+    messages: list[dict[str, object]],
+    replies: dict[int, dict[str, object]],
+    init_result: dict[str, object] | None,
+    protocol_version: str | None,
+    name: str,
+    skill_uri: str | None,
+    origin: str | None,
+) -> tuple[list[VerificationCase], RuntimeTrace]:
     capabilities = init_result.get("capabilities") if isinstance(init_result, dict) else None
-    allowed_capabilities = {"tools", "resources", "prompts", "logging", "completions", "tasks", "extensions"}
+    allowed_capabilities = {
+        "tools",
+        "resources",
+        "prompts",
+        "logging",
+        "completions",
+        "tasks",
+        "extensions",
+    }
     capability_names = (
         tuple(sorted(str(key) for key in capabilities if str(key) in allowed_capabilities))
         if isinstance(capabilities, dict)
@@ -179,7 +241,11 @@ def probe_mcp_stdio_server(
     invalid_tools = False
     analyzer_unavailable = False
     if protocol_version and "tools" in required_fields | successful_fields:
-        from .mcp_tool_schema import SchemaAnalyzerUnavailableError, has_tool_schema, valid_tool_schemas
+        from .mcp_tool_schema import (
+            SchemaAnalyzerUnavailableError,
+            has_tool_schema,
+            valid_tool_schemas,
+        )
 
         tools = []
         for request_id in pages.requests["tools"]:
@@ -261,7 +327,13 @@ def probe_mcp_stdio_server(
     inventory = None
     if discovery_complete and "tools" in successful_fields:
         inventory = _tool_inventory(replies, pages.requests["tools"])
-    summary = _mcp_trace_summary(messages, skill_requests, protocol_version, pages.requests["tools"][0], inventory)
+    summary = _mcp_trace_summary(
+        messages,
+        skill_requests,
+        protocol_version,
+        pages.requests["tools"][0],
+        inventory,
+    )
     side_effects = (
         "Probe requested read-only discovery and verification of the selected skill"
         if skill_uri is not None

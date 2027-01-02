@@ -713,6 +713,7 @@ mod grok_user_config_op;
 mod grok_user_config_tests;
 #[cfg(unix)]
 mod group_write_trust;
+mod guard_cli_grammar;
 mod guard_config_coerce;
 mod guard_config_harness;
 mod guard_config_iso;
@@ -1607,6 +1608,8 @@ mod runtime_upgrade_advice;
 mod scanner_analyzer_availability;
 mod scanner_category_validation;
 mod scanner_manifest_validation;
+mod scanner_mcp_discovery;
+mod scanner_mcp_discovery_op;
 mod scanner_mcp_manifest_trust;
 mod scanner_packaged_binary;
 mod scanner_packaged_binary_op;

@@ -3,6 +3,13 @@ use super::core::{load, save};
 use super::delivery::{audit_event, bounded_ascii, is_digest};
 use super::*;
 
+pub(super) fn private_peer(package: &AgentNetworkContextPackageV1) -> bool {
+    matches!(
+        package.disclosure_class.as_str(),
+        "cluster-peer-v1" | "peer-question-v1" | "peer-answer-v1"
+    )
+}
+
 /// Register a runtime using metadata only. The private runtime key and any
 /// bearer material remain outside this local dashboard adapter.
 pub(crate) fn register_agent(home: &Path, body: &Value) -> (u16, Value) {
@@ -404,7 +411,15 @@ pub(crate) fn context_action(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     #[cfg(feature = "agent_network_mls")]
     if action == "preview" {
-        return super::context_workspace::preview_verified_context(&load(home), package_id);
+        let state = load(home);
+        if state
+            .context_proposals
+            .iter()
+            .any(|p| p.package.package_id == package_id && private_peer(&p.package))
+        {
+            return (404, json!({"error":"not_found"}));
+        }
+        return super::context_workspace::preview_verified_context(&state, package_id);
     }
     let next_state = match action {
         "admit" => "admitted",
@@ -441,7 +456,7 @@ pub(crate) fn transition_context(
     let Some(proposal) = state
         .context_proposals
         .iter_mut()
-        .find(|item| item.package.package_id == package_id)
+        .find(|item| item.package.package_id == package_id && !private_peer(&item.package))
     else {
         return Err((404, json!({"error":"not_found"})));
     };

@@ -9,8 +9,9 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
-import codex_plugin_scanner
 import pytest
+
+import codex_plugin_scanner
 from codex_plugin_scanner.guard import native_daemon_handler as handler
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from tests import test_native_daemon_handler as handler_vectors
@@ -354,6 +355,74 @@ def _published_owner(guard_home: Path, expected_digest: str):
     return paths[0], generation, process, state["runtime_sha256"]
 
 
+def _mixed_owner_diagnostics(guard_home: Path, owner, candidate_digest: str) -> dict:
+    """Bounded synthetic state categories; do not expose process IDs or paths."""
+    import stat
+    import time
+    from itertools import islice
+
+    from codex_plugin_scanner.guard.cli.doctor_native_runtime import _read_state_json
+    from codex_plugin_scanner.guard.native_resident_client import resident_state_files
+    from codex_plugin_scanner.guard.native_resident_watchdog import published_resident_process
+
+    def digest_kind(digest: object) -> str:
+        if digest == owner[3]:
+            return "prior"
+        if digest == candidate_digest:
+            return "candidate"
+        return "other"
+
+    state_dir = guard_home / "native-runtime"
+    published = []
+    for path in islice(resident_state_files(state_dir), 4):
+        state = _read_state_json(path)
+        if not isinstance(state, dict):
+            published.append(("unreadable", False, False))
+        else:
+            published.append(
+                (
+                    digest_kind(state.get("runtime_sha256")),
+                    state.get("generation") == owner[1],
+                    published_resident_process(state) == owner[2],
+                )
+            )
+    leases = []
+    try:
+        with os.scandir(state_dir / "resident-client-leases.v1") as entries:
+            for entry in islice(entries, 65):
+                if not entry.name.startswith("client-") or not entry.name.endswith(".lease"):
+                    continue
+                if not entry.is_file(follow_symlinks=False):
+                    leases.append(("non-file", "unknown"))
+                    continue
+                try:
+                    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+                    flags |= getattr(os, "O_BINARY", 0)
+                    descriptor = os.open(entry.path, flags)
+                    try:
+                        metadata = os.fstat(descriptor)
+                        if not stat.S_ISREG(metadata.st_mode):
+                            leases.append(("non-file", "unknown"))
+                            continue
+                        raw = os.read(descriptor, 513)
+                    finally:
+                        os.close(descriptor)
+                    rows = raw.decode("ascii").splitlines()
+                    age = time.time_ns() - metadata.st_mtime_ns
+                    freshness = "future" if age < 0 else "expired" if age > 1_000_000_000 else "fresh"
+                    leases.append(
+                        (
+                            digest_kind(rows[2]) if len(raw) <= 512 and len(rows) == 3 else "malformed",
+                            freshness,
+                        )
+                    )
+                except (OSError, UnicodeError):
+                    leases.append(("unreadable", "unknown"))
+    except OSError:
+        leases.append(("directory-unavailable", "unknown"))
+    return {"published": published, "leases": sorted(leases)}
+
+
 def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_path: Path, monkeypatch) -> None:
     import time
 
@@ -405,7 +474,9 @@ def test_installed_headless_receipt_foreign_owner_refusal_keeps_old_write(tmp_pa
                 result={"package_shims": {}, "installed_managers": []},
                 workspace_id=None,
             )
-        assert writes == [("record_headless_receipt", True), ("add_receipt", False)]
+        assert writes == [("record_headless_receipt", True), ("add_receipt", False)], _mixed_owner_diagnostics(
+            guard_home, owner, candidate.identity.sha256
+        )
         receipt_id = receipt["id"]
         assert isinstance(receipt_id, str)
         row = store.get_receipt(receipt_id)

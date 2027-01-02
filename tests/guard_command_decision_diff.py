@@ -145,6 +145,8 @@ _EVIDENCE_SOURCE_PATHS: Final = (
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "models.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_parser.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_parser_local.py",
+    REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "command_grammar.py",
+    REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "contracts" / "data" / "cli" / "local.v1.json",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_router.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_support.py",
     REPO_ROOT / "src" / "codex_plugin_scanner" / "guard" / "cli" / "commands_verified_read.py",
