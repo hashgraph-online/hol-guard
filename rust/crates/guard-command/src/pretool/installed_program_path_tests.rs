@@ -122,6 +122,30 @@ fn a_launcher_directory_inside_the_checkout_is_not_an_installation() {
     assert!(!proven(&root, "vendor/bin/kubectl"));
 }
 
+/// A neighbouring project's `bin` holds what that project wrote, whether the
+/// entry lies there or only leads there. A home folder kept in Git and
+/// `~/.asdf` are installations; another hidden checkout is not.
+#[cfg(unix)]
+#[test]
+fn a_cluster_client_in_another_project_is_not_an_installation() {
+    let root = root("sibling");
+    std::fs::create_dir_all(root.join("code/other/.git")).unwrap();
+    installed(&root, "code/other/bin", "kubectl", "code/other/out/kubectl");
+    installed(&root, "sdk/bin", "kubectl", "code/other/out/kubectl");
+    installed(&root, "tools/bin", "kubectl", "tools/platform/kubectl");
+    installed(&root, ".asdf/bin", "kubectl", ".asdf/installs/kubectl");
+    installed(&root, ".scratch/bin", "kubectl", ".scratch/out/kubectl");
+    std::fs::create_dir_all(root.join(".asdf/.git")).unwrap();
+    std::fs::create_dir_all(root.join(".scratch/.git")).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    assert!(!proven(&root, "~/code/other/bin/kubectl"));
+    assert!(!proven(&root, "../code/other/bin/kubectl"));
+    assert!(!proven(&root, "~/sdk/bin/kubectl"));
+    assert!(!proven(&root, "~/.scratch/bin/kubectl"));
+    assert!(proven(&root, "~/tools/bin/kubectl"));
+    assert!(proven(&root, "~/.asdf/bin/kubectl"));
+}
+
 /// The entry is a link into the version the installer unpacked, and that link
 /// keeps the program's name. A link that renames another program into it says
 /// nothing about what would run.

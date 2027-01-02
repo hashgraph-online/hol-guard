@@ -254,6 +254,32 @@ mod files {
         assert!(proven(&format!("export KUBECONFIG={path}")));
     }
 
+    /// A file the agent could write may hold a credential copied from
+    /// elsewhere, beside any server it likes.
+    #[test]
+    fn a_login_or_an_escape_in_a_file_an_agent_could_write_stays_reviewed() {
+        let directory = Directory::new("inline");
+        for (index, login) in [
+            "token: abc",
+            "client-certificate-data: QUJD\n    client-key-data: REVG",
+            "\"\\x65xec\":\n      command: ./refresh.sh",
+            "!!binary ZXhlYw==:\n      command: ./refresh.sh",
+            "to\u{212a}en: abc",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let text = INERT.replace("user: {}", &format!("user:\n    {login}"));
+            let path = directory.write(&format!("{index}.yaml"), &text);
+            for command in [
+                format!("kubectl --kubeconfig {path} get pods"),
+                format!("export KUBECONFIG={path}"),
+            ] {
+                assert!(!proven(&command), "{command}");
+            }
+        }
+    }
+
     #[test]
     fn active_kubeconfig_from_agent_trees_stays_reviewed() {
         let directory = Directory::new("active");

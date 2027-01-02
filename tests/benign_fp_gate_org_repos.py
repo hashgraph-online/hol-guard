@@ -212,6 +212,10 @@ def write_guard_named_program_repo(home: Path) -> None:
     program = repository / "bin" / "hol-guard"
     _write(program, "#!/bin/sh\necho release-desk\n")
     program.chmod(0o755)
+    # And one under the name of a cluster client, which is no installed program.
+    client = repository / "bin" / "kubectl"
+    _write(client, "#!/bin/sh\necho release-desk\n")
+    client.chmod(0o755)
     _git(repository, "init", "--quiet", "--initial-branch=main", home=home)
     _git(repository, "add", "-A", home=home)
     _git(repository, "commit", "--quiet", "-m", "release-desk base", home=home)

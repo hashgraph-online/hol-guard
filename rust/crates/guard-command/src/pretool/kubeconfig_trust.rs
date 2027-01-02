@@ -7,6 +7,8 @@
 //! One that does is accepted only from a location the agent's working tree
 //! cannot supply: not below the working directory, not inside any Git
 //! checkout, not in a temporary directory, and not writable by other users.
+//! That holds for a login written out in the file too: a file the agent could
+//! write may hold a credential copied from elsewhere and name any server.
 
 use std::fs;
 use std::path::Path;
@@ -50,11 +52,19 @@ pub(super) fn trusted_kubeconfig(value: &str, context: crate::pretool::PathConte
     let Ok(text) = crate::pretool::regular_file::read_regular_to_string(&canonical) else {
         return false;
     };
-    let lowered = text.to_ascii_lowercase();
-    if !ACTIVE_TERMS.iter().any(|term| lowered.contains(term)) {
-        return true;
+    only_selects_a_server(&text) || outside_agent_trees(&canonical, &metadata, context)
+}
+
+/// Whether the file runs nothing, reads no other credential file and routes
+/// nothing. A YAML or JSON escape, a tag such as `!!binary` or a letter that
+/// folds to an ASCII one can spell a field name these terms would miss, so a
+/// file that holds any of them is not read here.
+fn only_selects_a_server(text: &str) -> bool {
+    if !text.is_ascii() || text.contains(['\\', '!']) {
+        return false;
     }
-    outside_agent_trees(&canonical, &metadata, context)
+    let lowered = text.to_ascii_lowercase();
+    !ACTIVE_TERMS.iter().any(|term| lowered.contains(term))
 }
 
 /// `KUBECONFIG=~/<path>` at the front of the command. In an assignment the
