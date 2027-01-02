@@ -1,0 +1,479 @@
+[
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "reason": "offline"
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": false,
+          "reason": "offline"
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 7\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud delivery: unavailable (offline)"
+    }
+  },
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "reason": "not_signed_in"
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": false,
+          "reason": "not_signed_in"
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 7\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud delivery: unavailable (not_signed_in)"
+    }
+  },
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "reason": "unavailable"
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": false,
+          "reason": "unavailable"
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 7\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud delivery: unavailable (unavailable)"
+    }
+  },
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "response": {
+        "versionNumber": 8,
+        "deviceCount": 600,
+        "stateCounts": {
+          "applied": 598,
+          "pending": 2,
+          "rejected": 0
+        },
+        "inactiveDeviceCount": 1,
+        "devices": [
+          {
+            "id": " fixture-device ",
+            "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00 extra",
+            "state": "applied"
+          },
+          {
+            "id": "fixture-alt",
+            "name": "second",
+            "state": "unknown",
+            "reason": "  updating  "
+          }
+        ]
+      },
+      "installation_id": "fixture-device"
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": true,
+          "versionNumber": 8,
+          "devices": [
+            {
+              "id": "fixture-device",
+              "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00 ",
+              "state": "applied",
+              "reason": null
+            },
+            {
+              "id": "fixture-alt",
+              "name": "second",
+              "state": "pending",
+              "reason": "updating"
+            }
+          ],
+          "deviceCount": 600,
+          "stateCounts": {
+            "applied": 598,
+            "pending": 2,
+            "rejected": 0
+          },
+          "inactiveDeviceCount": 1,
+          "thisDevice": {
+            "id": "fixture-device",
+            "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00 ",
+            "state": "applied",
+            "reason": null
+          }
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 8 (bundle 7)\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud version 8: 598 applied, 2 pending, 0 rejected (1 inactive device not counted)\nThis device: applied"
+    }
+  },
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "response": {
+        "versionNumber": 3,
+        "devices": [
+          {
+            "id": null,
+            "name": "fixture",
+            "state": "unknown"
+          }
+        ]
+      },
+      "installation_id": null
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": true,
+          "versionNumber": 3,
+          "devices": [
+            {
+              "id": null,
+              "name": "fixture",
+              "state": "pending",
+              "reason": null
+            }
+          ],
+          "deviceCount": null,
+          "stateCounts": null,
+          "inactiveDeviceCount": null,
+          "thisDevice": {
+            "id": null,
+            "name": "fixture",
+            "state": "pending",
+            "reason": null
+          }
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 7\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud version 3: 0 applied, 1 pending, 0 rejected\nThis device: pending"
+    }
+  },
+  {
+    "local": {
+      "document": {
+        "documentId": "synthetic-doc",
+        "digest": "abababababababababababababababababababababababababababababababab",
+        "rules": 2
+      },
+      "bundle": {
+        "bundleVersion": "7",
+        "bundleHash": "abababababababababababababababababababababababababababababababab",
+        "rolloutState": "active"
+      },
+      "ack": {
+        "bundleVersion": "7",
+        "status": "applied",
+        "appliedAt": "2026-01-01T00:00:00Z",
+        "observedAt": null
+      },
+      "stored_error": {
+        "reason": null,
+        "ruleId": null,
+        "message": null
+      },
+      "mode": "enforce",
+      "last_sync": "2026-01-01T00:00:00Z",
+      "rejection": null,
+      "enforced": true
+    },
+    "delivery": {
+      "response": {
+        "versionNumber": -3,
+        "deviceCount": -1,
+        "stateCounts": {
+          "applied": true,
+          "pending": 1,
+          "rejected": 0
+        },
+        "inactiveDeviceCount": -1,
+        "devices": []
+      },
+      "installation_id": "other"
+    },
+    "expected": {
+      "payload": {
+        "local": {
+          "documentId": "synthetic-doc",
+          "digest": "abababababababababababababababababababababababababababababababab",
+          "rules": 2
+        },
+        "live": {
+          "version": "7",
+          "numbered": false,
+          "bundleHash": "abababababababababababababababababababababababababababababababab",
+          "mode": "enforce",
+          "rolloutState": "active",
+          "enforced": true
+        },
+        "lastSync": "2026-01-01T00:00:00Z",
+        "lastAck": {
+          "status": "applied",
+          "appliedAt": "2026-01-01T00:00:00Z",
+          "version": "7",
+          "currentVersion": true
+        },
+        "rejectionReason": null,
+        "rejectionRuleId": null,
+        "rejectionMessage": null,
+        "delivery": {
+          "available": true,
+          "versionNumber": -3,
+          "devices": [],
+          "deviceCount": null,
+          "stateCounts": null,
+          "inactiveDeviceCount": null,
+          "thisDevice": null
+        }
+      },
+      "text": "Local policy: synthetic-doc (2 rules)\nLive version: 7\nMode: enforce\nLast sync: 2026-01-01T00:00:00Z\nLast ACK: applied at 2026-01-01T00:00:00Z\nRejection: none\nCloud version -3: 0 applied, 0 pending, 0 rejected"
+    }
+  }
+]

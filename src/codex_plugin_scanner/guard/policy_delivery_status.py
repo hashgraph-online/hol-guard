@@ -7,16 +7,16 @@ import urllib.parse
 from collections.abc import Mapping
 from typing import Final, cast
 
-from . import policy_delivery_status_legacy as legacy
 from .native_context import _native_runtime_status_memo
-from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
+from .native_policy_display import NativePolicyDisplayError, display_available, project_display
 from .policy_decision_explain import ACTIVE_POLICY_ERRORS, active_policy_document
 from .policy_document import policy_document_digest
 from .store import GuardStore
 from .synced_policy import synced_policy_bundle_validation
 
 DELIVERY_PATH: Final = "/api/guard/policy/delivery"
-FEATURE: Final = "policy-delivery-status-v1"
+FEATURE: Final = "native-policy-passive-display-v1"
+_MAX_DEVICES = 500
 
 
 class PolicyStatusUnavailableError(RuntimeError):
@@ -108,11 +108,7 @@ def _read_delivery(store: GuardStore) -> dict[str, object]:
     cloud["stateCounts"] = _select(response.get("stateCounts"), "applied", "pending", "rejected")
     devices = response.get("devices")
     cloud["devices"] = (
-        [
-            _select(item, "id", "name", "state", "reason")
-            for item in devices[: legacy.MAX_DEVICES]
-            if isinstance(item, dict)
-        ]
+        [_select(item, "id", "name", "state", "reason") for item in devices[:_MAX_DEVICES] if isinstance(item, dict)]
         if isinstance(devices, list)
         else []
     )
@@ -180,11 +176,13 @@ def _frame_delivery(facts: dict[str, object]) -> dict[str, object]:
 
 
 def local_policy_status(store: GuardStore) -> dict[str, object]:
-    return legacy.project_local(_local_facts(store))
+    return project_display("local", _frame_local(_local_facts(store)))
 
 
 def fetch_policy_delivery(store: GuardStore) -> dict[str, object]:
-    return legacy.project_delivery(_read_delivery(store))
+    if not display_available():
+        raise PolicyStatusUnavailableError
+    return project_display("delivery", _frame_delivery(_read_delivery(store)))
 
 
 def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, object]:
@@ -193,25 +191,23 @@ def policy_status_payload(store: GuardStore, *, offline: bool) -> dict[str, obje
     return payload
 
 
-format_policy_status = legacy.format_policy_status
+def format_policy_status(payload: dict[str, object]) -> str:
+    answer = project_display("render", payload)
+    if set(answer) != {"text"} or not isinstance(answer["text"], str):
+        raise PolicyStatusUnavailableError
+    return answer["text"]
 
 
 def policy_status_report(store: GuardStore, *, offline: bool) -> tuple[dict[str, object], str]:
     status = _native_runtime_status_memo()
-    if not status.compatible or status.capabilities is None:
-        # Policy trust rows already require a compatible native store. Avoid a
-        # Cloud read when the local half of the historical report cannot load.
+    if not status.compatible or status.capabilities is None or not display_available():
+        # The local store must remain the selected native owner. The pure
+        # report command has no state or Cloud access of its own.
         raise PolicyStatusUnavailableError
-    if FEATURE not in status.capabilities.features:
-        payload = policy_status_payload(store, offline=offline)
-        return payload, format_policy_status(payload)
     local = _local_facts(store)
     delivery: dict[str, object] = {"reason": "offline"} if offline else _read_delivery(store)
     try:
-        answer = native_runner_authority(
-            "policy_delivery_status",
-            {"local": _frame_local(local), "delivery": _frame_delivery(delivery)},
-        )
+        answer = project_display("report", {"local": _frame_local(local), "delivery": _frame_delivery(delivery)})
         payload, text = answer.get("payload"), answer.get("text")
         if (
             isinstance(payload, dict)
@@ -219,6 +215,6 @@ def policy_status_report(store: GuardStore, *, offline: bool) -> tuple[dict[str,
             and isinstance(text, str)
         ):
             return cast(dict[str, object], payload), text
-    except NativeRunnerAuthorityError as error:
+    except NativePolicyDisplayError as error:
         raise PolicyStatusUnavailableError from error
     raise PolicyStatusUnavailableError

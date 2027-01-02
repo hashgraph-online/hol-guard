@@ -16,9 +16,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
-import pytest
-
 import codex_plugin_scanner
+import pytest
 from codex_plugin_scanner.guard import store_policy_projection as projection
 from codex_plugin_scanner.guard.native_guard_store import POLICY_PROJECTION_FEATURE, NativeGuardStoreUnavailable
 from codex_plugin_scanner.guard.native_policy_integrity_rows import PolicyRowSignItem, native_sign_policy_rows
@@ -363,3 +362,42 @@ def test_installed_workspace_policy_publication_without_retired_clients(
         assert kind == "previous" and len(helper_paths) == 1
         assert called_path == helper_paths[0].resolve() and called_path != selected.identity.path
     assert native_runtime_status().identity == selected.identity
+
+
+def test_native_policy_display_current_or_prior(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    from codex_plugin_scanner.guard import native_policy_display as display
+    from codex_plugin_scanner.guard import native_runtime
+    from codex_plugin_scanner.guard import policy_delivery_status as delivery
+
+    from tests.test_native_policy_display import historical
+
+    kind = _installed_kind()
+    selection = native_runtime_status()
+    assert selection.identity is not None
+    selected = selection.identity
+    helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
+    assert helper.manifest is not None and helper.identity is not None
+    expected = selected if kind == "current" else helper.identity
+    with ZipFile(Path(os.environ["HOL_GUARD_MCP_INSTALLED_WHEEL"])) as archive:
+        assert "codex_plugin_scanner/guard/policy_delivery_status_legacy.py" not in archive.namelist()
+        assert Path(display.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/native_policy_display.py"
+        )
+
+    calls = []
+    original = native_runtime._run_native_process
+
+    def observe(path, args, **kwargs):
+        if args == ("policy-passive-display", "--stdin"):
+            assert Path(path).resolve() == expected.path.resolve()
+            calls.append(json.loads(kwargs["input_text"])["operation"])
+        return original(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    row = historical()[3]
+    facts = {"local": delivery._frame_local(row["local"]), "delivery": delivery._frame_delivery(row["delivery"])}
+    assert display.project_display("report", facts) == row["expected"]
+    assert calls == ["report"]
+    assert native_runtime_status().identity == selected

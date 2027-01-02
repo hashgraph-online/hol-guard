@@ -75,6 +75,17 @@ pub(super) fn route(args: &[String]) -> Option<Result<(), String>> {
         {
             crate::scanner_mcp_discovery_op::project
         }
+        [command, flag]
+            if command == crate::aibom_report_summaries_op::DISPLAY_COMMAND
+                && flag == "--stdin" =>
+        {
+            crate::aibom_report_summaries_op::project_display
+        }
+        [command, flag]
+            if command == crate::policy_delivery_status::COMMAND && flag == "--stdin" =>
+        {
+            crate::policy_delivery_status::project
+        }
         _ => return None,
     };
     Some(read_stdin_bounded().and_then(|bytes| write_json(&project(&bytes)?)))

@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
-
 from codex_plugin_scanner.guard import native_aibom_attribution as bridge
 from codex_plugin_scanner.guard.aibom_scanner_attribution import (
     _cisco_layer_requests,
@@ -81,4 +80,49 @@ def test_installed_aibom_attribution_current_or_prior(tmp_path: Path, monkeypatc
         )
         assert layers == legacy_layers
         assert security is not None and security["findings"] == expected
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_native_aibom_report_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    import time
+
+    from codex_plugin_scanner.guard import native_aibom_presentation as display
+    from codex_plugin_scanner.guard import native_runtime
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    with ZipFile(Path(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"])) as archive:
+        assert "codex_plugin_scanner/guard/aibom_report_compat.py" not in archive.namelist()
+        assert Path(display.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/native_aibom_presentation.py"
+        )
+    helper = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 20)
+    assert helper.manifest is not None and helper.identity is not None
+    expected = selected[0] if kind == "current" else helper.identity.path.resolve()
+    calls = []
+    original = native_runtime._run_native_process
+
+    def observe(path, args, **kwargs):
+        if args == ("aibom-report-display", "--stdin"):
+            assert Path(path).resolve() == expected
+            calls.append(json.loads(kwargs["input_text"])["operation"]["kind"])
+        return original(path, args, **kwargs)
+
+    monkeypatch.setattr(native_runtime, "_run_native_process", observe)
+    assert display.aggregate_redaction_report(()) == {
+        "rawValuesIncluded": False,
+        "redactedFields": [],
+        "symlinkItems": 0,
+        "snapshots": 0,
+    }
+    header, footer = display.markdown_frame({}, {"eligible": 0, "covered": 0, "coverage_percent": 100})
+    assert "# HOL Guard AIBOM" in header and "Coverage: 100%" in footer
+    assert (
+        display.markdown_page(
+            {"markdown_rows": [{"cells": ["<img>|", "codex", "skill", "global", "allow"], "present": True}]}
+        )
+        == "| &lt;img&gt;\\| | codex | skill | global | allow | yes |\n"
+    )
+    assert calls == ["redaction", "frame", "rows"]
     assert _selected_identity(kind) == selected

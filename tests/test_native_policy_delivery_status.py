@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
-
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import policy_delivery_status as status
 from codex_plugin_scanner.guard.runtime import cloud_bundle_sync, runner
@@ -69,21 +67,14 @@ def test_public_status_native_and_legacy_are_identical(
     runtime = status._native_runtime_status_memo()
     assert runtime.capabilities is not None and status.FEATURE in runtime.capabilities.features
 
-    def no_legacy(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("The matching runtime must compose and render policy status.")
+    def no_second_projection(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("The native report command must compose and render policy status in one request.")
 
     with monkeypatch.context() as current:
-        current.setattr(status, "policy_status_payload", no_legacy)
-        current.setattr(status.legacy, "project_local", no_legacy)
-        current.setattr(status.legacy, "project_delivery", no_legacy)
+        current.setattr(status, "policy_status_payload", no_second_projection)
         payload, text = run()
     expected_call_count = 2 if cloud_state in {"active", "unavailable"} else 0
     assert calls == ["https://guard.example/api/guard/policy/delivery"] * expected_call_count
-    capabilities = replace(
-        runtime.capabilities, features=tuple(x for x in runtime.capabilities.features if x != status.FEATURE)
-    )
-    monkeypatch.setattr(status, "_native_runtime_status_memo", lambda: replace(runtime, capabilities=capabilities))
-    assert (payload, text) == run()
     delivery = cast(dict[str, object], payload["delivery"])
     if cloud_state == "active":
         assert delivery["available"] is True
@@ -126,19 +117,18 @@ def test_passive_report_failure_does_not_repeat_cloud_read_or_run_legacy(
         return {"reason": "unavailable"}
 
     def refusal(kind: str, _args: object) -> dict[str, object]:
-        assert kind == "policy_delivery_status"
+        assert kind == "report"
         calls.append("native")
         if malformed:
             return {"payload": {"delivery": {}}, "text": "bad payload"}
-        raise status.NativeRunnerAuthorityError("fixture unavailable")
+        raise status.NativePolicyDisplayError("fixture unavailable")
 
     def no_legacy(*_args: object, **_kwargs: object) -> None:
         pytest.fail("A failed request to a capable runtime must not fall back.")
 
     monkeypatch.setattr(status, "_read_delivery", delivery)
-    monkeypatch.setattr(status, "native_runner_authority", refusal)
+    monkeypatch.setattr(status, "project_display", refusal)
     monkeypatch.setattr(status, "policy_status_payload", no_legacy)
-    monkeypatch.setattr(status.legacy, "project_local", no_legacy)
     assert main(["guard", "policy", "status", "--home", str(tmp_path / "fixture-home"), "--format", "json"]) == 4
     payload = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert payload["error"] == "native_policy_delivery_status_unavailable"
