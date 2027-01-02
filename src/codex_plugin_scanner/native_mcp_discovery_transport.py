@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import time
 from dataclasses import dataclass
 
@@ -10,7 +13,7 @@ from codex_plugin_scanner.guard.native_process_stop_scope import native_process_
 from codex_plugin_scanner.guard.native_runtime_absence import native_runtime_hostless
 from codex_plugin_scanner.guard.native_runtime_values import NativeRuntimeIdentity, NativeRuntimeStatus
 
-FEATURE = "native-scanner-mcp-discovery-v1"
+FEATURE = "native-scanner-mcp-discovery-deep-v2"
 COMMAND = "scanner-mcp-discovery"
 MAX_WIRE = 2 * 1024 * 1024
 
@@ -142,3 +145,54 @@ def select(*, deadline: float) -> PinnedDiscoveryTransport | None:
     ):
         return None
     raise DiscoveryUnavailableError("Native scanner selection failed")
+
+
+_DIAGNOSTIC_SCHEMA = "guard.scanner-mcp-discovery-diagnostic.v1"
+_DIAGNOSTIC_MESSAGES = frozenset(
+    {
+        "MCP stdio output exceeded the message budget",
+        "MCP stdio output is not valid UTF-8",
+        "MCP stdio output exceeded the parser work budget",
+        "MCP stdio Content-Length header is invalid",
+        "MCP stdio Content-Length header is not ASCII",
+        "MCP stdio Content-Length frame is truncated",
+        "MCP stdio Content-Length frame is not valid UTF-8",
+        "MCP stdio Content-Length frame is not valid JSON",
+        "MCP stdio output contains a non-JSON message",
+        "Expected one HTTP response body",
+        "Unexpected MCP batch",
+        "MCP stdio output contains an invalid JSON-RPC message",
+        "Invalid MCP discovery batch member",
+        "Invalid MCP stdio JSON field or number",
+    }
+)
+
+
+def diagnose_capture(call, capture: bytes, *, session: bool) -> str | None:
+    from .guard.strict_json_pairs import unique_json_object
+
+    if len(capture) > 256 * 1024:
+        return None
+    wire = json.dumps(
+        {
+            "schema": _DIAGNOSTIC_SCHEMA,
+            "operation": "diagnose",
+            "capture_base64": base64.b64encode(capture).decode("ascii"),
+            "session": session,
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
+    ).encode("ascii")
+    raw = call(wire)
+    if not isinstance(raw, bytes) or len(raw) > 4096:
+        raise DiscoveryUnavailableError("Invalid native diagnostic response")
+    result = json.loads(raw, object_pairs_hook=unique_json_object)
+    if (
+        not isinstance(result, dict)
+        or set(result) != {"schema", "request_sha256", "message"}
+        or result["schema"] != _DIAGNOSTIC_SCHEMA
+        or result["request_sha256"] != hashlib.sha256(wire).hexdigest()
+        or (result["message"] is not None and result["message"] not in _DIAGNOSTIC_MESSAGES)
+    ):
+        raise DiscoveryUnavailableError("Unbound native diagnostic reply")
+    return result["message"]

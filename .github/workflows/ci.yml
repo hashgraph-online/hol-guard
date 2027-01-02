@@ -2513,11 +2513,12 @@ jobs:
         run: uv run --no-sync python -m pytest --noconftest tests/test_ci_source_ids.py tests/test_ci_source_identity_windows.py tests/test_ci_source_workers.py --tb=short -rs
 
   cross-platform:
-    needs: [plan, native-command-evaluators, windows-native-runtime]
+    needs: [plan, native-command-evaluators, windows-native-runtime, macos-native-runtime]
     if: >-
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
       needs.windows-native-runtime.result == 'success' &&
+      needs.macos-native-runtime.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: ${{ matrix.os }}

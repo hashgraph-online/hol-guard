@@ -134,7 +134,8 @@ Two settings can stop Claude from running Guard's handlers:
 
 Install reads, and never writes, the managed settings file (`/Library/Application Support/ClaudeCode/`
 on macOS, `/etc/claude-code/` on Linux, `%ProgramFiles%\ClaudeCode\` on Windows, each
-`managed-settings.json`), the user file, and, with `--workspace`, the project's `settings.json` and
+`managed-settings.json` with the `*.json` files of the `managed-settings.d` folder beside it, where a
+later file name wins), the user file, and, with `--workspace`, the project's `settings.json` and
 `settings.local.json`. It warns for each of these settings that takes effect. A file that is missing, unreadable,
 not JSON, not a regular file or larger than 1 MiB is not reported. Doctor does not run this check, so it can still report Guard's entries as
 present while Claude ignores them. Treat a Claude Code protection state as proven only from a live block

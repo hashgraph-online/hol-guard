@@ -1,0 +1,366 @@
+{
+  "complete": {
+    "writes": [
+      [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 9 bytes; sha256=b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "a8382e5e82fac86321b170f6df66f371b790bd4f21ff60927eb286b5648bb5c2",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 876,
+      "captured_stderr_bytes": 9,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    }
+  },
+  "no_final_callback": {
+    "writes": [
+      [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+        false
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 0 bytes; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "b5dd6f71452d5c986a2dc10866b0f812428f098764579fbb29ba248dc3024253",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 876,
+      "captured_stderr_bytes": 0,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    }
+  },
+  "explicit_runner": {
+    "writes": [
+      [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 0 bytes; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "b5dd6f71452d5c986a2dc10866b0f812428f098764579fbb29ba248dc3024253",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 876,
+      "captured_stderr_bytes": 0,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    }
+  },
+  "timeout": {
+    "writes": [],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": false,
+        "message": "Bounded stdio process did not exit cleanly",
+        "classification": "runtime"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": false,
+        "message": "MCP discovery timed out",
+        "classification": "runtime"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]}]",
+      "stderr": "[stderr redacted; 0 bytes; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855]",
+      "timed_out": true,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [],
+      "evidence_hash": "7cb58555b0bc58941a266c7b1960e66894d172ea3f21047ab65ddc9676f13dd1",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": false,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": null,
+      "captured_stdout_bytes": 157,
+      "captured_stderr_bytes": 0,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    }
+  },
+  "before_deadline": {
+    "writes": [
+      [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 0 bytes; sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "6ae04c1d3348b9baa2c0aee262770e0da5e3d8692580038e6351cbb168f7e1b7",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 478,
+      "captured_stderr_bytes": 0,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    }
+  },
+  "input": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n"
+}

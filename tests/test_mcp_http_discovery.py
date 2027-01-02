@@ -45,7 +45,7 @@ def test_empty_priming_event_keeps_budget():
 
 
 @pytest.fixture
-def endpoint(tmp_path: Path, monkeypatch):
+def endpoint(tmp_path: Path, monkeypatch, native_hook_force):
     remotes = [{"url": URL}, {"url": endpoint_url("other.example")}]
     (tmp_path / ".mcp.json").write_text(json.dumps({"remotes": remotes}))
     calls = []

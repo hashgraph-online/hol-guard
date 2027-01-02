@@ -1,0 +1,322 @@
+[
+  {
+    "first": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a",
+    "second": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a322c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22746f6f6c73223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c227265736f7572636573223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c2270726f6d707473223a5b5d7d7d0a",
+    "initial": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+    "writes": [
+      [
+        "7b226a736f6e727063223a22322e30222c226964223a322c226d6574686f64223a22746f6f6c732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c226d6574686f64223a227265736f75726365732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c226d6574686f64223a2270726f6d7074732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 9 bytes; sha256=b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "b8349834dbd2a1e03479f270b5cb85465d6592efb888f4a2da8090d0dcc326bf",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 478,
+      "captured_stderr_bytes": 9,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    },
+    "depth": 0
+  },
+  {
+    "first": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a",
+    "initial": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+    "writes": [
+      [
+        "7b226a736f6e727063223a22322e30222c226964223a322c226d6574686f64223a22746f6f6c732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c226d6574686f64223a227265736f75726365732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c226d6574686f64223a2270726f6d7074732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 9 bytes; sha256=b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "a8382e5e82fac86321b170f6df66f371b790bd4f21ff60927eb286b5648bb5c2",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 876,
+      "captured_stderr_bytes": 9,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    },
+    "depth": 160,
+    "second_base": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a322c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22746f6f6c73223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c227265736f7572636573223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c2270726f6d707473223a5b5d7d7d0a"
+  },
+  {
+    "depth": 5000,
+    "first": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a",
+    "initial": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+    "writes": [
+      [
+        "7b226a736f6e727063223a22322e30222c226964223a322c226d6574686f64223a22746f6f6c732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c226d6574686f64223a227265736f75726365732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c226d6574686f64223a2270726f6d7074732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 9 bytes; sha256=b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "6d44ddc7b5f6d741d1588c4c9d612fa155021cbcab54e0d50f33c3a7574593ae",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 10556,
+      "captured_stderr_bytes": 9,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    },
+    "second_base": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a322c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22746f6f6c73223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c227265736f7572636573223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c2270726f6d707473223a5b5d7d7d0a"
+  },
+  {
+    "depth": 9000,
+    "first": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a",
+    "initial": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"hol-plugin-scanner\",\"version\":\"3.63.0\"},\"io.modelcontextprotocol/clientCapabilities\":{\"extensions\":{\"io.modelcontextprotocol/skills\":{}}}}}}\n",
+    "writes": [
+      [
+        "7b226a736f6e727063223a22322e30222c226964223a322c226d6574686f64223a22746f6f6c732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c226d6574686f64223a227265736f75726365732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c226d6574686f64223a2270726f6d7074732f6c697374222c22706172616d73223a7b225f6d657461223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f70726f746f636f6c56657273696f6e223a22323032362d30372d3238222c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e74496e666f223a7b226e616d65223a22686f6c2d706c7567696e2d7363616e6e6572222c2276657273696f6e223a22332e36332e30227d2c22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f636c69656e744361706162696c6974696573223a7b22657874656e73696f6e73223a7b22696f2e6d6f64656c636f6e7465787470726f746f636f6c2f736b696c6c73223a7b7d7d7d7d7d7d0a",
+        false
+      ],
+      [
+        "",
+        true
+      ]
+    ],
+    "cases": [
+      {
+        "component": "mcp",
+        "name": "stdio launch:fixture",
+        "passed": true,
+        "message": "Bounded stdio process exited cleanly",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio initialize:fixture",
+        "passed": true,
+        "message": "MCP discovery returned a result",
+        "classification": "pass"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio protocol:fixture",
+        "passed": true,
+        "message": "MCP protocol 2026-07-28 is supported",
+        "classification": "modern-protocol"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio discovery:fixture",
+        "passed": true,
+        "message": "MCP discovery responses were observed for prompts, resources, tools",
+        "classification": "read-only-probe"
+      },
+      {
+        "component": "mcp",
+        "name": "stdio side effects:fixture",
+        "passed": true,
+        "message": "Probe used initialization and read-only discovery methods only",
+        "classification": "read-only-probe"
+      }
+    ],
+    "trace": {
+      "component": "mcp",
+      "name": "stdio",
+      "command": [],
+      "returncode": 0,
+      "stdout": "[{\"capabilities\":[\"tools\"],\"id\":1,\"resultComplete\":true,\"resultKeys\":[\"capabilities\",\"supportedVersions\"],\"supportedVersions\":[\"2026-07-28\"]},{\"id\":2,\"resultComplete\":true,\"resultKeys\":[\"tools\"],\"toolInventory\":{\"declaredEffects\":{},\"sha256\":\"0e5a4cccabc216f8e39ba30afd3a8b1737ef7afcad36384686c8f651c515dfe7\"},\"toolsCount\":0},{\"id\":3,\"resourcesCount\":0,\"resultComplete\":true,\"resultKeys\":[\"resources\"]},{\"id\":4,\"promptsCount\":0,\"resultComplete\":true,\"resultKeys\":[\"prompts\"]}]",
+      "stderr": "[stderr redacted; 9 bytes; sha256=b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2]",
+      "timed_out": false,
+      "protocol_version": "2026-07-28",
+      "transport": "stdio",
+      "capabilities": [
+        "prompts",
+        "resources",
+        "tools"
+      ],
+      "evidence_hash": "e1946d3fb79aa564331ee76b8df2892fd3c23e0c82058ba939f289ee98a7e68a",
+      "redacted": true,
+      "evidence_type": "behavior",
+      "remote_rate_limit": null,
+      "discovery_complete": true,
+      "skill_manifest_sha256": null,
+      "tool_inventory_sha256": "2c42cc7b48051640bc1ea9ff691409df86eb316858b54b9143e2b4f181db2277",
+      "captured_stdout_bytes": 18556,
+      "captured_stderr_bytes": 9,
+      "skill_snapshot": null,
+      "authorization_metadata": null
+    },
+    "second_base": "7b226a736f6e727063223a22322e30222c226964223a312c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22737570706f7274656456657273696f6e73223a5b22323032362d30372d3238225d2c226361706162696c6974696573223a7b22746f6f6c73223a7b7d7d7d7d0a7b226a736f6e727063223a22322e30222c226964223a322c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c22746f6f6c73223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a332c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c227265736f7572636573223a5b5d7d7d0a7b226a736f6e727063223a22322e30222c226964223a342c22726573756c74223a7b22726573756c7454797065223a22636f6d706c657465222c2274746c4d73223a31302c22636163686553636f7065223a2270726976617465222c2270726f6d707473223a5b5d7d7d0a"
+  }
+]

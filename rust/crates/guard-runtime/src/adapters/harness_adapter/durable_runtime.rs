@@ -105,6 +105,15 @@ fn copy_path(identity: &Identity<'_>, guard_home: &Path) -> Option<PathBuf> {
     Some(guard_home.join(DIRECTORY).join(identity.sha256).join(name))
 }
 
+/// The verified durable copy of `identity` when one is already published.
+/// Writes nothing, so a health check can ask.
+pub(super) fn published_runtime(identity: &Identity<'_>, guard_home: &Path) -> Option<PathBuf> {
+    if !is_digest(identity.sha256) {
+        return None;
+    }
+    copy_path(identity, guard_home).filter(|copy| trusted(copy, identity))
+}
+
 /// The verified durable copy of `identity`, publishing it when absent.
 pub(super) fn hook_runtime(identity: &Identity<'_>, guard_home: &Path) -> Option<PathBuf> {
     if !is_digest(identity.sha256) {

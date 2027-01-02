@@ -16,7 +16,8 @@ def verify(runtime: Path) -> None:
     actions = {
         "list_teammates": {},
         "set_teammate_access": {**peer, "allow": True},
-        "set_teammate_note": {**peer, "task": chat["task"], "text": "working"},
+        "set_teammate_note": {**peer, "task": chat["task"], "local_task": "work-1", "text": "working"},
+        "resolve_teammate_task": {**peer, "project": chat["project"], "local_task": "work-1"},
         "ask_teammate": {**request, "text": "request_review"},
         "pending_teammate_questions": chat,
         "check_teammate": request,
