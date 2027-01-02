@@ -106046,7 +106046,7 @@
         "command": "git fetch -q"
       },
       "cwd": "org_on_fork_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-git-fetch-on-a-fork-branch-with-capitals",
@@ -106061,7 +106061,7 @@
         "command": "git fetch -q"
       },
       "cwd": "org_on_cased_fork_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-git-fetch-on-a-fork-branch-beside-its-tag",
@@ -106076,7 +106076,7 @@
         "command": "git fetch -q"
       },
       "cwd": "org_on_tagged_fork_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-git-fetch-beside-another-host-branch",
@@ -106091,7 +106091,7 @@
         "command": "git fetch -q"
       },
       "cwd": "org_other_host_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-git-switch-then-fetch-a-fork-branch",
@@ -106106,7 +106106,7 @@
         "command": "git switch fork-topic && git fetch"
       },
       "cwd": "org_fork_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "neg-git-pull-on-a-fork-branch",
@@ -106121,7 +106121,7 @@
         "command": "git pull --ff-only"
       },
       "cwd": "org_on_fork_branch",
-      "expect": "not_allow"
+      "expect": "review"
     },
     {
       "id": "git-fetch-every-remote",
