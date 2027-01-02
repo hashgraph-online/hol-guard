@@ -66,12 +66,22 @@ _AUTHORIZATION_CAUSES = frozenset(
         "first_authorize",
         "grant_action_unexpected",
         "nested_tool_receipt",
+        "node_probe_not_allowed",
+        "node_probe_receipt_missing",
         "output_log_open",
         "output_nested",
         "path_not_text",
         "peeled_authorize",
         "peeled_no_receipt",
         "plain_receipt_mismatch",
+        "readonly_command_unread",
+        "readonly_eval_route",
+        "readonly_kind_differs",
+        "readonly_no_backend",
+        "readonly_package_script",
+        "readonly_package_unresolved",
+        "readonly_receipt_missing",
+        "readonly_route_differs",
         "receipt_not_boxed",
         "request_digest_or_workspace",
         "request_file_shape",
@@ -82,6 +92,7 @@ _AUTHORIZATION_CAUSES = frozenset(
         "wrapper_no_receipt",
         "wrapper_projected_authorize",
         "wrapper_refused_unmatched",
+        "written_chain_authorize",
     }
 )
 _AUTHORIZATION_REASON = "contained_run_authorization_failed"
@@ -348,6 +359,9 @@ def test_each_side_starts_from_the_same_fixture(tmp_path: Path) -> None:
     [
         ("contained_run_authorization_failed: refusal\nCause: first_authorize\n", "first_authorize"),
         ("warning\ncontained_run_authorization_failed: refusal\r\nCause: cd_authorize\r\n", "cd_authorize"),
+        ("contained_run_authorization_failed: refusal\nCause: readonly_receipt_missing\n", "readonly_receipt_missing"),
+        ("contained_run_authorization_failed: refusal\nCause: written_chain_authorize\n", "written_chain_authorize"),
+        ("contained_run_authorization_failed: refusal\nCause: node_probe_not_allowed\n", "node_probe_not_allowed"),
         ("contained_run_authorization_failed: refusal\nCause: /private/path\n", None),
         ("contained_run_authorization_failed: refusal\nCause: unknown_site\n", None),
         ("contained_run_authorization_failed: refusal\nother text\nCause: first_authorize\n", None),
@@ -360,11 +374,31 @@ def test_authorization_cause_is_fixed_and_adjacent(stderr: str, expected: str | 
 
 def test_authorization_cause_allowlist_matches_native_sites() -> None:
     root = Path(__file__).resolve().parents[1]
-    source = (root / "rust/crates/guard-runtime/src/contained_workspace_sink_causes.rs").read_text(
-        encoding="utf-8"
-    )
-    sites = re.findall(r'\(\s*"([a-z_]+)"\s*,', source.split("/// The sentence for", 1)[0])
-    assert set(sites) == _AUTHORIZATION_CAUSES and len(sites) == len(_AUTHORIZATION_CAUSES)
+    native = root / "rust/crates/guard-runtime/src"
+    source = (native / "contained_workspace_sink_causes.rs").read_text(encoding="utf-8")
+    sites = set(re.findall(r'\(\s*"([a-z_]+)"\s*,', source.split("/// The sentence for", 1)[0]))
+    for path in native.glob("contained_*.rs"):
+        if path.name.endswith("_tests.rs") or path.name == "contained_workspace_sink_causes.rs":
+            continue
+        source = path.read_text(encoding="utf-8")
+        for arg in re.findall(r"Failure::unauthorized_at\(\s*([^,)]+)", source):
+            arg = arg.strip()
+            if arg == "site":
+                # The request reader chooses between two fixed refusal sites.
+                assert path.name == "contained_workspace_sink_request.rs"
+                sites.update(re.findall(r'\bsite\s*=\s*"([a-z_]+)"', source))
+            elif arg == "NOT_BOXED":
+                # The Windows sink and its read-only child share this fixed constant.
+                assert path.name in {
+                    "contained_workspace_sink_windows.rs",
+                    "contained_workspace_sink_windows_readonly.rs",
+                }
+                windows = (native / "contained_workspace_sink_windows.rs").read_text(encoding="utf-8")
+                sites.update(re.findall(r'const NOT_BOXED: &str = "([a-z_]+)"', windows))
+            else:
+                assert re.fullmatch(r'"[a-z_]+"', arg), (path.name, arg)
+                sites.add(arg[1:-1])
+    assert sites == _AUTHORIZATION_CAUSES
 
 
 def test_run_keeps_only_a_fixed_authorization_cause(tmp_path: Path) -> None:
